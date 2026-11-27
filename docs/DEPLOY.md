@@ -40,3 +40,33 @@ docker compose up -d --build
 - `get_lis_tests&Search=<часть кода или названия>` — список тестов. Ответ может начинаться с текстового префикса; JSON-массив приходит упакованным в строку `[{"result":"[...]"}]`. Бэкенд разбирает оба варианта.
 
 Ключ передаётся только в заголовке `Authorization: Bearer …`, вызовы выполняются только с бэкенда.
+
+## Запуск с тестовым API ЛИС (mock)
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.mock.yml -p kv_lab_stat_analys up -d --build
+```
+
+Затем: «Администрирование → Настройки → API ЛИС» → адрес `http://mock-lis:8080`, API-ключ — любой непустой
+(или значение `MOCK_LIS_API_KEY` из `.env`, если задано) → «Проверить соединение». Порт mock-lis наружу не публикуется.
+Тесты mock: 64-01, 10-D, 11-ALT, 12-HGB, 13-TSH, 14-CREA, 15-CHOL. Данные детерминированные; в ISO-неделях с номером,
+кратным 4, значения смещены вверх на 5–15 % — сдвиг виден в «Сравнении» и «Динамике». Формат ответа — как у реальной ЛИС
+(`filterParams, count, minValue, maxValue, avgValue, medianValue, normalCount, lowCount, highCount, noNormCount, values[...]`).
+
+## Мониторинг КВАНИТОРИГ
+
+1. «Администрирование → Настройки → Мониторинг (КВАНИТОРИГ)» → включить экспорт (токен выпускается автоматически).
+2. Скопировать базовый URL `http://<хост>:<FRONTEND_PORT>/api/v1/log-export` и токен, указать их в КВАНИТОРИГ.
+3. Проверка:
+
+```bash
+# Описание системы, подсистем и структуры логов
+curl -H "Authorization: Bearer <token>" http://<хост>:23100/api/v1/log-export/info
+# Состояние системы (версии, модули, нагрузка, ресурсы)
+curl -H "Authorization: Bearer <token>" http://<хост>:23100/api/v1/log-export/status
+# Логи за последние 7 дней (только ошибки и предупреждения)
+curl -H "Authorization: Bearer <token>" "http://<хост>:23100/api/v1/log-export/logs?days=7&filter=errors&limit=100"
+```
+
+Необязательные переменные backend: `APP_COMMIT`, `APP_BUILT_AT` (попадают в `build` ответов info/status).
+Срок хранения журнала и статистики, минимальный уровень записи в БД — раздел «Журнал событий» в Настройках.

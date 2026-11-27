@@ -48,3 +48,27 @@ export interface SettingItem { key: string; value: string; isSecret: boolean; is
 export interface CheckResult { ok: boolean; error?: string; details?: string; elapsedMs?: number; count?: number }
 export interface LisTest { lisId: number; code: string; name: string; unit: string; removed: boolean; inCatalog: boolean }
 export interface ImportResult { inserted: number; updated: number; skipped: number }
+
+
+// --- Журнал событий, статистика, экспорт логов (КВАНИТОРИГ) ---
+export interface LogExportConfig { enabled: boolean; hasToken: boolean; basePath: string; endpoints: string[] }
+export interface SystemLog {
+  id: number; ts: string; level: string; module: string; message: string; details: unknown;
+  requestId?: string; userId?: number | null; username?: string; path?: string; status?: number | null;
+}
+export interface Paged<T> { items: T[]; total: number; limit: number; offset: number }
+export type LogsResponse = Paged<SystemLog>;
+export interface LogsMeta { levels: string[]; modules: string[]; retentionDays: number; statsRetentionDays: number; minLevel: string; total: number; errors24h: number; dropped: number }
+export interface LoginEvent { id: number; ts: string; username: string; userId: number | null; success: boolean; reason: string; authSource: string; ip: string; userAgent: string }
+export type LoginStatsResponse = Paged<LoginEvent>;
+export interface LoginSummary {
+  total: number; success: number; failed: number; uniqueUsers: number;
+  byDay: { day: string; success: number; failed: number }[];
+  byUser: { username: string; success: number; failed: number; lastSuccess: string | null; lastFailure: string | null; authSource: string }[];
+  failedByIp: { ip: string; failed: number }[];
+}
+export interface QueryEvent { id: number; ts: string; userId: number | null; username: string; kind: string; testCode: string; params: unknown; durationMs: number; rows: number; success: boolean; error: string }
+export type QueryStatsResponse = Paged<QueryEvent>;
+export interface AggRow { key: string; label?: string; count: number; failed: number; avgMs: number; rows: number }
+export interface QuerySummary { total: number; failed: number; avgDurationMs: number; p95DurationMs: number; totalRows: number; byKind: AggRow[]; byDay: AggRow[]; topTests: AggRow[]; byUser: AggRow[] }
+export interface LogExportToken { token: string }

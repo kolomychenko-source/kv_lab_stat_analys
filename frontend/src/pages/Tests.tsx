@@ -8,7 +8,7 @@ import { fmtDateTime } from '../lib/format';
 import { useIsAdmin, useTests } from '../lib/hooks';
 import DataTable, { Column } from '../components/DataTable';
 import Modal from '../components/Modal';
-import { ErrorBox, Field, PageHeader } from '../components/ui';
+import { CheckField, ErrorBox, Field, PageHeader } from '../components/ui';
 
 function ImportResultBox({ r }: { r: ImportResult | null }) {
   if (!r) return null;
@@ -36,13 +36,13 @@ function TestModal({ item, onClose }: { item: TestItem | null; onClose: () => vo
         <button className="btn" disabled={!code.trim() || !name.trim() || m.isPending} onClick={() => m.mutate()}>{t('common.save')}</button>
       </>}>
       <div className="grid gap-4">
-        <div className="grid grid-cols-3 gap-3">
+        <div className="form-grid grid-cols-3">
           <Field label={t('tests.code')}><input className="input font-mono" value={code} onChange={(e) => setCode(e.target.value)} /></Field>
-          <div className="col-span-2"><Field label={t('tests.name')}><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field></div>
+          <Field label={t('tests.name')} className="col-span-2"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field>
         </div>
         <Field label={t('tests.unit')}><input className="input" value={unit} onChange={(e) => setUnit(e.target.value)} /></Field>
-        <Field label={t('tests.description')}><textarea className="input min-h-[80px]" value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
-        <label className="flex items-center gap-2 text-[14px]"><input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} /> {t('common.active')}</label>
+        <Field label={t('tests.description')}><textarea className="input input-area min-h-[80px]" value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+        <CheckField bare label={t('common.active')} checked={isActive} onChange={setIsActive} />
         <ErrorBox error={m.error} />
       </div>
     </Modal>
@@ -67,7 +67,7 @@ function CsvImportModal({ onClose }: { onClose: () => void }) {
       <div className="grid gap-3">
         <p className="sub m-0">{t('tests.csvHint')}</p>
         <input type="file" accept=".csv,.txt" onChange={(e) => onFile(e.target.files?.[0])} />
-        <textarea className="input font-mono min-h-[200px]" placeholder={'10-22F;Ферритин;нг/мл'} value={csv} onChange={(e) => setCsv(e.target.value)} />
+        <textarea className="input input-area font-mono min-h-[200px]" placeholder={'10-22F;Ферритин;нг/мл'} value={csv} onChange={(e) => setCsv(e.target.value)} />
         <ImportResultBox r={res} />
         <ErrorBox error={m.error} />
       </div>
@@ -129,7 +129,7 @@ function LisSearchModal({ onClose }: { onClose: () => void }) {
         <button className="btn" disabled={!sel.size || add.isPending} onClick={() => add.mutate()}>{t('tests.addSelected')}</button>
       </>}>
       <div className="flex flex-col h-full gap-3">
-        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (search.trim().length >= 2) find.mutate(); }}>
+        <form className="flex gap-2 items-start" onSubmit={(e) => { e.preventDefault(); if (search.trim().length >= 2) find.mutate(); }}>
           <input className="input" autoFocus placeholder={t('tests.lisSearchPh')} value={search} onChange={(e) => setSearch(e.target.value)} />
           <button className="btn" disabled={search.trim().length < 2 || find.isPending}>{find.isPending ? t('common.loading') : t('common.search')}</button>
         </form>
@@ -183,9 +183,9 @@ export default function Tests() {
           <button className="btn-secondary" onClick={() => setCsvOpen(true)}>{t('tests.importCsv')}</button>
           <button className="btn" onClick={() => setEdit(null)}>{t('tests.new')}</button>
         </> : undefined} />
-      <div className="flex gap-3 mb-3">
-        <input className="input max-w-[320px]" placeholder={t('picker.testSearch')} value={filter} onChange={(e) => setFilter(e.target.value)} />
-        <span className="sub self-center">{t('common.total', { n: rows.length })}</span>
+      <div className="filter-row">
+        <input className="input w-[320px]" placeholder={t('picker.testSearch')} value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <span className="control-text">{t('common.total', { n: rows.length })}</span>
       </div>
       <ErrorBox error={q.error || del.error} />
       <DataTable columns={cols} rows={rows} rowKey={(x) => x.id} loading={q.isLoading} empty={t('tests.empty')} onRowClick={isAdmin ? (x) => setEdit(x) : undefined} />

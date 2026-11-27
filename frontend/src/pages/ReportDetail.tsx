@@ -10,7 +10,7 @@ import { t } from '../i18n';
 import { fmt, fmtDate, fmtDateTime, fmtP, sexLabel } from '../lib/format';
 import DataTable, { Column } from '../components/DataTable';
 import Flags from '../components/Flags';
-import { ErrorBox, Field, Kpi, PageHeader, StatusTag } from '../components/ui';
+import { ActionField, ErrorBox, Field, Kpi, PageHeader, StatusTag } from '../components/ui';
 import { defaultYScale, YScale, YScaleControls, yDomain } from '../components/ChartControls';
 
 const MEDIAN = '#7847c7';
@@ -161,14 +161,14 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
       <div className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
         <div className="panel">
           <h2 className="h2 mb-2">{t('report.scatter')}</h2>
-          <div className="flex flex-wrap items-end gap-3 mb-2">
+          <div className="filter-row mb-2">
             <Field label={t('report.dateFrom')}>
-              <input type="date" className="input py-1" min={minDate} max={dateTo || maxDate} value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+              <input type="date" className="input" min={minDate} max={dateTo || maxDate} value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
             </Field>
             <Field label={t('report.dateTo')}>
-              <input type="date" className="input py-1" min={dateFrom || minDate} max={maxDate} value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+              <input type="date" className="input" min={dateFrom || minDate} max={maxDate} value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
             </Field>
-            {(dateFrom || dateTo) && <button className="btn-secondary" onClick={() => { setDateFrom(''); setDateTo(''); }}>{t('report.resetRange')}</button>}
+            {(dateFrom || dateTo) && <ActionField><button className="btn-secondary" onClick={() => { setDateFrom(''); setDateTo(''); }}>{t('report.resetRange')}</button></ActionField>}
           </div>
           <div style={{ height: 340 }}>
             <ResponsiveContainer>

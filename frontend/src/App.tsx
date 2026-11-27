@@ -13,6 +13,8 @@ import Trend from './pages/Trend';
 import Schedules from './pages/Schedules';
 import Tests from './pages/Tests';
 import AgeRanges from './pages/AgeRanges';
+import Logs from './pages/admin/Logs';
+import Statistics from './pages/admin/Statistics';
 import Settings from './pages/admin/Settings';
 import Users from './pages/admin/Users';
 
@@ -57,6 +59,8 @@ export default function App() {
         <Route path="/age-ranges" element={<AgeRanges />} />
         <Route path="/admin/settings" element={<AdminOnly><Settings /></AdminOnly>} />
         <Route path="/admin/users" element={<AdminOnly><Users /></AdminOnly>} />
+        <Route path="/admin/logs" element={<AdminOnly><Logs /></AdminOnly>} />
+        <Route path="/admin/stats" element={<AdminOnly><Statistics /></AdminOnly>} />
         <Route path="*" element={<Navigate to="/reports" replace />} />
       </Route>
     </Routes>

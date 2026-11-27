@@ -159,3 +159,24 @@ POST /api/admin/settings/test-lis
 POST /api/admin/settings/test-ldap
 GET/POST/PUT/DELETE /api/admin/users[/{id}]
 ```
+
+## Журнал, статистика, мониторинг, mock-ЛИС
+
+```
+backend/
+  migrations/00003_logs_and_stats.sql   таблицы system_logs, login_events, query_events + индексы по полям фильтров
+  internal/applog/                      асинхронная запись журнала в БД и stdout, очистка по сроку хранения
+  internal/sysinfo/                     метрики CPU, RAM, диска, PostgreSQL для /status
+  internal/httpapi/middleware.go        request id, журнал HTTP-ошибок, восстановление после panic
+  internal/httpapi/logs.go              /api/admin/logs, /api/admin/logs/meta
+  internal/httpapi/stats.go             /api/admin/stats/logins[/summary], /api/admin/stats/queries[/summary]
+  internal/httpapi/logexport.go         /api/v1/log-export/{info,status,logs} и /api/admin/log-export/*
+frontend/src/
+  pages/admin/Logs.tsx                  страница «Журнал»
+  pages/admin/Statistics.tsx            страница «Статистика» (вкладки «Входы» и «Запросы»)
+  pages/admin/MonitoringSection.tsx     раздел «Мониторинг (КВАНИТОРИГ)» в Настройках
+  pages/admin/fmt.ts                    форматирование и перевод машинных кодов
+  components/ui.tsx                     Field, ActionField, CheckField, Pager — единая сетка форм
+mock-lis/                               тестовый API ЛИС (Go, только stdlib), Dockerfile на scratch
+docker-compose.mock.yml                 override: сервис mock-lis без публикации портов
+```

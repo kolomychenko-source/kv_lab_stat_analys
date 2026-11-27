@@ -1,0 +1,54 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func get(t *testing.T, h http.Handler, url, key string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, url, nil)
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestStatsDeterministicAndShifted(t *testing.T) {
+	h := handler("")
+	if rec := get(t, h, "/api/v1/query?method=get_lis_tests&Search=", ""); rec.Code != 401 {
+		t.Fatalf("ожидался 401 без ключа, получено %d", rec.Code)
+	}
+	var tl []lisTest
+	if err := json.Unmarshal(get(t, h, "/api/v1/query?method=get_lis_tests&Search=глюк", "k").Body.Bytes(), &tl); err != nil || len(tl) != 1 || tl[0].Code != "10-D" {
+		t.Fatalf("поиск тестов: %v %+v", err, tl)
+	}
+	// 2026-11-16..22 — ISO-неделя 47 (без сдвига), 2026-11-23..29 — неделя 48 (со сдвигом).
+	fetch := func(from, to string) statsResponse {
+		var r statsResponse
+		u := "/api/v1/query?method=get_lis_test_stats_by_sex_age&TestCode=10-D&AgeFrom=18&AgeTo=99&DateFrom=" + from + "&DateTo=" + to
+		if err := json.Unmarshal(get(t, h, u, "k").Body.Bytes(), &r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	a, b := fetch("16.11.2026", "22.11.2026"), fetch("23.11.2026", "29.11.2026")
+	if a.Count == 0 || a.Count != len(a.Values) || a.NormalCount+a.LowCount+a.HighCount != a.Count {
+		t.Fatalf("некорректные счётчики: %+v", a.Count)
+	}
+	if again := fetch("16.11.2026", "22.11.2026"); again.Count != a.Count || *again.MedianValue != *a.MedianValue {
+		t.Fatal("данные не детерминированы")
+	}
+	if *b.MedianValue <= *a.MedianValue*1.04 {
+		t.Fatalf("сдвиг не виден: медиана %v → %v", *a.MedianValue, *b.MedianValue)
+	}
+	var unk statsResponse
+	_ = json.Unmarshal(get(t, h, "/api/v1/query?method=get_lis_test_stats_by_sex_age&TestCode=__ping__&AgeFrom=0&AgeTo=120&DateFrom=01.11.2026&DateTo=01.11.2026", "k").Body.Bytes(), &unk)
+	if unk.Count != 0 || unk.Values == nil {
+		t.Fatalf("неизвестный тест: %+v", unk)
+	}
+}

@@ -188,6 +188,9 @@
 
 #### Ключи настроек
 
+Журнал: `log_db_min_level`, `log_retention_days`, `stats_retention_days`. Экспорт (`log_export_enabled`, `log_export_token`) меняется только через `/api/admin/log-export`.
+
+
 | Ключ | Описание |
 |---|---|
 | `lis_api_url` | URL API ЛИС |
@@ -225,6 +228,53 @@
 | POST | /api/admin/users | Создать локального пользователя |
 | PUT | /api/admin/users/{id} | Обновить пользователя (роль, пароль, активность) |
 | DELETE | /api/admin/users/{id} | Удалить пользователя |
+
+## Журнал событий (только admin)
+
+### GET /api/admin/logs
+Параметры: `level` (список кодов через запятую — точные уровни), `min_level` (debug|info|warning|error|critical — уровень и выше),
+`module` (список), `q` (поиск по тексту), `from`/`to` (YYYY-MM-DD), `limit` (до 1000, по умолчанию 100), `offset`.
+Ответ: `{items:[{id, ts, level, module, message, details, requestId, userId, username, path, status}], total, limit, offset}` — новые сверху.
+
+### GET /api/admin/logs/meta
+`{levels, modules, retentionDays, statsRetentionDays, minLevel, total, errors24h, dropped}`.
+
+## Статистика (только admin)
+
+Без `from`/`to` сводки строятся за последние 30 дней. Даты — `YYYY-MM-DD`.
+
+| Метод | Параметры | Ответ |
+|---|---|---|
+| GET /api/admin/stats/logins | from, to, username, success, limit, offset | `{items:[{id, ts, username, userId, success, reason, authSource, ip, userAgent}], total, limit, offset}` |
+| GET /api/admin/stats/logins/summary | from, to | `{total, success, failed, uniqueUsers, byDay[{day, success, failed}], byUser[...], failedByIp[{ip, failed}]}` |
+| GET /api/admin/stats/queries | from, to, kind, user_id, test_code, success, limit, offset | `{items:[{id, ts, userId, username, kind, testCode, params, durationMs, rows, success, error}], total, limit, offset}` |
+| GET /api/admin/stats/queries/summary | from, to | `{total, failed, avgDurationMs, p95DurationMs, totalRows, byKind, byDay, topTests, byUser}` (элементы `{key, label?, count, failed, avgMs, rows}`) |
+
+Причины неудачного входа (`reason`): invalid_credentials, user_inactive, ldap_unavailable, internal_error, credentials_required.
+Типы запросов (`kind`): lis_stats, lis_tests, report_build, report_rerun, compare, trend, schedule.
+
+## Экспорт журнала для КВАНИТОРИГ
+
+### Управление (только admin)
+| Метод | Описание |
+|---|---|
+| GET /api/admin/log-export | `{enabled, hasToken, basePath, endpoints}` |
+| PUT /api/admin/log-export | `{enabled}`; при первом включении токен выпускается автоматически |
+| GET /api/admin/log-export/token | `{token}` — показать токен (действие пишется в журнал) |
+| POST /api/admin/log-export/token/rotate | `{token}` — перевыпуск, старый перестаёт работать |
+| POST /api/admin/log-export/test | Самопроверка: `{ok, httpStatus, elapsedMs, status, dbVersion, modules}` или `{ok:false, error, details}` |
+
+### Публичные эндпоинты (стандарт экосистемы, как в КВЭИЛ)
+Авторизация: `Authorization: Bearer <токен>` или `X-Log-Export-Token: <токен>`. Токен — 64 hex-символа.
+Ошибки: 403 `log_export_disabled`, 403 `log_export_token_not_set`, 401 `log_export_token_required`, 401 `log_export_token_invalid`.
+
+- `GET /api/v1/log-export/info` — `system{code, name, instance, version, time}`, `build`, `db_version`, `log_levels` (DEBUG, INFO, WARN, ERROR, FATAL),
+  `filters` (all / debug / errors = WARN+ERROR+FATAL), `limits`, `log_schema`, `subsystems`, `endpoints`.
+- `GET /api/v1/log-export/status` — `system`, `status` (ok|degraded), `build`, `builds`, `db_version`, `modules` (настройки по модулям, секреты маскированы),
+  `subsystems`, `resources{cpu, ram, disk, database, goroutines}`, `log_buffer_dropped`.
+- `GET /api/v1/log-export/logs?days=7&filter=errors&limit=100` — параметры `days` 1..90, `limit` 1..1000, `offset`, `since_id`,
+  `filter` all|debug|errors, `level`, `module`. Ответ `{system, days, filter, from, to, limit, offset, count, total, max_id, logs}`,
+  элемент `{id, created_at, level, module, message, context_json, trace_id?, user_id?}`, новые сверху.
 
 ## Коды ошибок
 

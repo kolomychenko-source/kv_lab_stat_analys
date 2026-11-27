@@ -17,17 +17,17 @@ export function YScaleControls({ value, onChange }: { value: YScale; onChange: (
   return (
     <div className="flex flex-wrap items-center gap-3 mb-2 text-[12px]">
       <span className="text-muted">{t('report.yScale')}:</span>
-      <label className="flex items-center gap-1">
+      <label className="flex items-center gap-1 h-[30px] cursor-pointer">
         <input type="checkbox" checked={value.auto} onChange={(e) => onChange({ ...value, auto: e.target.checked })} />
         {t('report.yAuto')}
       </label>
       {!value.auto && (
         <>
           <label className="flex items-center gap-1">{t('report.yMin')}
-            <input type="number" step="any" className="input w-24 py-1" value={value.min} onChange={(e) => onChange({ ...value, min: e.target.value })} />
+            <input type="number" step="any" className="input input-sm w-24" value={value.min} onChange={(e) => onChange({ ...value, min: e.target.value })} />
           </label>
           <label className="flex items-center gap-1">{t('report.yMax')}
-            <input type="number" step="any" className="input w-24 py-1" value={value.max} onChange={(e) => onChange({ ...value, max: e.target.value })} />
+            <input type="number" step="any" className="input input-sm w-24" value={value.max} onChange={(e) => onChange({ ...value, max: e.target.value })} />
           </label>
         </>
       )}

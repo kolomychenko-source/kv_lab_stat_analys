@@ -13,7 +13,7 @@ export function TestPicker({ tests, value, onChange }: { tests: TestItem[]; valu
   return (
     <div className="grid gap-2">
       <input className="input" placeholder={t('picker.testSearch')} value={q} onChange={(e) => setQ(e.target.value)} />
-      <select className="input" size={6} value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
+      <select className="input input-area" size={6} value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
         {list.map((x) => (
           <option key={x.id} value={x.id}>{x.code} — {x.name}{x.unit ? ` (${x.unit})` : ''}</option>
         ))}

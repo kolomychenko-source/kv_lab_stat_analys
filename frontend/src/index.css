@@ -8,12 +8,24 @@ body { margin: 0; background: #f6f8fb; color: #1d2939; font: 15px/1.5 system-ui,
 @layer components {
   .card { @apply bg-white border border-line rounded-card shadow-[0_3px_12px_#1018280a]; }
   .panel { @apply card p-[18px]; }
-  .btn { @apply inline-flex items-center gap-2 rounded-[9px] px-[15px] py-[9px] bg-brand text-white font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed; }
+  /* Единая система форм: высота контролов 38px (sm — 30px), label сверху фиксированной высоты,
+     элементы строки выравниваются по верху поля → поля ввода и кнопки находятся на одном уровне. */
+  .btn { @apply inline-flex items-center justify-center gap-2 h-[38px] rounded-[9px] px-[15px] py-0 bg-brand text-white font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed; }
   .btn-secondary { @apply btn bg-[#eef4ff] text-[#225bb0]; }
   .btn-danger { @apply btn bg-[#fff0f0] text-[#b42318]; }
-  .btn-sm { @apply px-[10px] py-[5px] text-[13px]; }
-  .input { @apply w-full border border-[#d0d5dd] rounded-[9px] px-[10px] py-[8px] text-ink bg-white outline-none focus:border-brand; }
-  .field { @apply grid gap-[6px] text-[13px] text-muted; }
+  .btn-sm { @apply h-[30px] px-[10px] py-0 text-[13px]; }
+  .input { @apply w-full h-[38px] border border-[#d0d5dd] rounded-[9px] px-[10px] py-0 text-[14px] text-ink bg-white outline-none focus:border-brand disabled:bg-[#f9fafb] disabled:text-muted; }
+  .input-sm { @apply h-[30px] text-[13px]; }
+  /* многострочные контролы (textarea, select[size]) — высота по содержимому */
+  .input-area { @apply h-auto py-[8px]; }
+  .field { @apply flex flex-col gap-[6px] min-w-0 text-[13px] text-muted; }
+  .field-label { @apply block h-[18px] leading-[18px] truncate text-[13px] text-muted; }
+  .field-hint { @apply text-[12px] leading-[16px] text-muted; }
+  .form-grid { @apply grid gap-x-4 gap-y-3 items-start; }
+  .filter-row { @apply flex flex-wrap gap-3 items-start mb-3; }
+  .check-control { @apply flex items-center gap-2 h-[38px] text-[14px] text-ink cursor-pointer select-none; }
+  .check-control input { @apply w-4 h-4 m-0 accent-brand; }
+  .control-text { @apply flex items-center h-[38px] text-muted text-[13px] whitespace-nowrap; }
   .label { @apply text-[12px] text-muted; }
   .num { @apply text-[24px] font-bold mt-[5px]; }
   .tag { @apply inline-block rounded-[20px] px-2 py-[2px] text-[11px] whitespace-nowrap; }

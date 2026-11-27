@@ -29,6 +29,8 @@ export default function Layout() {
               <div className="label px-3 pt-4 pb-1">{t('nav.admin')}</div>
               <NavLink to="/admin/settings" className={link}>{t('nav.settings')}</NavLink>
               <NavLink to="/admin/users" className={link}>{t('nav.users')}</NavLink>
+              <NavLink to="/admin/logs" className={link}>{t('nav.logs')}</NavLink>
+              <NavLink to="/admin/stats" className={link}>{t('nav.statistics')}</NavLink>
             </>
           )}
         </nav>

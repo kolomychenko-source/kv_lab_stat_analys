@@ -9,7 +9,7 @@ import { fmt, fmtDate, fmtSigned } from '../lib/format';
 import { useAgeRanges, useTests } from '../lib/hooks';
 import DataTable, { Column } from '../components/DataTable';
 import Flags from '../components/Flags';
-import { ErrorBox, Field, Kpi, PageHeader } from '../components/ui';
+import { ActionField, ErrorBox, Field, Kpi, PageHeader } from '../components/ui';
 import { SexSelect } from '../components/Pickers';
 import { defaultYScale, OutlierFields, OutlierOpts, YScale, YScaleControls, yDomain } from '../components/ChartControls';
 
@@ -79,7 +79,7 @@ export default function Trend() {
   return (
     <>
       <PageHeader title={t('trend.header')} sub={t('trend.sub')} />
-      <div className="card p-4 mb-4 grid gap-3 md:grid-cols-4 items-end">
+      <div className="card p-4 mb-4 form-grid md:grid-cols-4">
         <Field label={t('reports.test')}>
           <select className="input" value={testCode} onChange={(e) => setTestCode(e.target.value)}>
             <option value="">{t('trend.chooseTest')}</option>
@@ -95,7 +95,7 @@ export default function Trend() {
         </Field>
         <Field label={t('trend.limit')}><input type="number" min={3} max={200} className="input" value={limit} onChange={(e) => setLimit(Number(e.target.value))} /></Field>
         <OutlierFields value={opts} onChange={setOpts} />
-        <button className="btn" disabled={!testCode} onClick={apply}>{t('trend.show')}</button>
+        <ActionField><button className="btn" disabled={!testCode} onClick={apply}>{t('trend.show')}</button></ActionField>
       </div>
       <ErrorBox error={q.error} />
       {!applied.test_code && <div className="card p-8 text-center text-muted">{t('trend.hint')}</div>}

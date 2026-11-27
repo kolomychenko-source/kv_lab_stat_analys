@@ -4,13 +4,14 @@ import { api } from '../../lib/api';
 import type { CheckResult, SettingItem } from '../../lib/types';
 import { t } from '../../i18n';
 import PasswordInput from '../../components/PasswordInput';
-import { CheckButton, ErrorBox, Field, PageHeader } from '../../components/ui';
+import { CheckButton, CheckField, ErrorBox, Field, PageHeader } from '../../components/ui';
+import MonitoringSection from './MonitoringSection';
 
 /** Значение-заглушка секрета, которое отдаёт бэкенд (не перезаписывает сохранённый секрет). */
 const MASK = '*'.repeat(8);
 
-type Kind = 'text' | 'number' | 'bool' | 'secret';
-interface Def { key: string; kind: Kind; mono?: boolean; step?: string }
+type Kind = 'text' | 'number' | 'bool' | 'secret' | 'select';
+interface Def { key: string; kind: Kind; mono?: boolean; step?: string; options?: string[] }
 
 const SECTIONS: { id: string; defs: Def[]; check?: 'lis' | 'ldap' }[] = [
   {
@@ -46,6 +47,13 @@ const SECTIONS: { id: string; defs: Def[]; check?: 'lis' | 'ldap' }[] = [
       { key: 'analysis_baseline_points', kind: 'number' },
     ],
   },
+  {
+    id: 'logging', defs: [
+      { key: 'log_db_min_level', kind: 'select', options: ['debug', 'info', 'warning', 'error', 'critical'] },
+      { key: 'log_retention_days', kind: 'number' },
+      { key: 'stats_retention_days', kind: 'number' },
+    ],
+  },
 ];
 
 export default function Settings() {
@@ -62,7 +70,9 @@ export default function Settings() {
   const set = (k: string, v: string) => { setForm((f) => ({ ...f, [k]: v })); setSaved(false); };
 
   const save = useMutation({
-    mutationFn: async () => (await api.put<SettingItem[]>('/admin/settings', form)).data,
+    // Настройки экспорта журнала управляются отдельно (раздел «Мониторинг»), в общий PUT не попадают.
+    mutationFn: async () => (await api.put<SettingItem[]>('/admin/settings',
+      Object.fromEntries(Object.entries(form).filter(([k]) => !k.startsWith('log_export_'))))).data,
     onSuccess: (d) => { qc.setQueryData(['settings'], d); setSaved(true); },
   });
 
@@ -74,10 +84,15 @@ export default function Settings() {
     const hintKey = `settings.hint.${d.key}`;
     const hint = t(hintKey) !== hintKey ? t(hintKey) : undefined;
     if (d.kind === 'bool') {
+      return <CheckField key={d.key} label={label} hint={hint} checked={v === 'true'} onChange={(c) => set(d.key, c ? 'true' : 'false')} />;
+    }
+    if (d.kind === 'select') {
       return (
-        <label key={d.key} className="flex items-center gap-2 text-[14px] self-end pb-2">
-          <input type="checkbox" checked={v === 'true'} onChange={(e) => set(d.key, e.target.checked ? 'true' : 'false')} /> {label}
-        </label>
+        <Field key={d.key} label={label} hint={hint}>
+          <select className="input" value={v} onChange={(e) => set(d.key, e.target.value)}>
+            {(d.options ?? []).map((o) => <option key={o} value={o}>{t(`settings.opt.${d.key}.${o}`)}</option>)}
+          </select>
+        </Field>
       );
     }
     if (d.kind === 'secret') {
@@ -109,7 +124,7 @@ export default function Settings() {
             <section key={s.id} className="card p-5">
               <h2 className="text-[16px] font-semibold m-0 mb-1">{t(`settings.section.${s.id}`)}</h2>
               <p className="sub m-0 mb-4">{t(`settings.sectionHint.${s.id}`)}</p>
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">{s.defs.map(renderField)}</div>
+              <div className="form-grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3">{s.defs.map(renderField)}</div>
               {s.check && (
                 <div className="mt-4 pt-4 border-t border-line">
                   <CheckButton run={check(s.check)} label={t('settings.check')} />
@@ -117,6 +132,7 @@ export default function Settings() {
               )}
             </section>
           ))}
+          <MonitoringSection />
         </div>
       )}
     </>

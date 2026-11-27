@@ -8,7 +8,7 @@ import { fmtDate, fmtDateTime, isoDate, sexLabel } from '../lib/format';
 import { useAgeRanges, useIsAdmin, useTests } from '../lib/hooks';
 import DataTable, { Column } from '../components/DataTable';
 import Modal from '../components/Modal';
-import { ErrorBox, Field, PageHeader, StatusTag } from '../components/ui';
+import { ActionField, ErrorBox, Field, PageHeader, StatusTag } from '../components/ui';
 import { AgeRangePicker, SexSelect, TestPicker } from '../components/Pickers';
 import { OutlierFields, OutlierOpts } from '../components/ChartControls';
 
@@ -38,13 +38,13 @@ function NewReportModal({ onClose }: { onClose: () => void }) {
       </>}>
       <div className="grid gap-4">
         <Field label={t('reports.test')}><TestPicker tests={tests.data ?? []} value={testId} onChange={setTestId} /></Field>
-        <div className="grid grid-cols-3 gap-3">
+        <div className="form-grid grid-cols-3">
           <Field label={t('reports.sex')}><SexSelect value={sex} onChange={setSex} /></Field>
           <Field label={t('reports.dateFrom')}><input type="date" className="input" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} /></Field>
           <Field label={t('reports.dateTo')}><input type="date" className="input" value={dateTo} onChange={(e) => setDateTo(e.target.value)} /></Field>
         </div>
         <Field label={t('reports.ageRanges')}><AgeRangePicker ranges={ranges.data ?? []} value={ageRangeIds} onChange={setAgeRangeIds} /></Field>
-        <div className="grid grid-cols-3 gap-3"><OutlierFields value={opts} onChange={setOpts} /></div>
+        <div className="form-grid grid-cols-3"><OutlierFields value={opts} onChange={setOpts} /></div>
         <Field label={t('reports.title')} hint={t('reports.titleHint')}><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
         <ErrorBox error={m.error} />
       </div>
@@ -87,13 +87,17 @@ export default function Reports() {
   return (
     <>
       <PageHeader title={t('reports.header')} sub={t('reports.sub')} actions={<button className="btn" onClick={() => setOpen(true)}>{t('reports.new')}</button>} />
-      <div className="flex gap-3 mb-3 flex-wrap">
-        <input className="input max-w-[220px]" placeholder={t('reports.filterTest')} value={testCode} onChange={(e) => setTestCode(e.target.value)} />
-        <select className="input max-w-[200px]" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">{t('reports.allStatuses')}</option>
-          {['pending', 'running', 'done', 'partial', 'error'].map((s) => <option key={s} value={s}>{t(`status.${s}`)}</option>)}
-        </select>
-        <span className="sub self-center">{t('common.total', { n: q.data?.total ?? 0 })}</span>
+      <div className="filter-row">
+        <Field label={t('reports.colTest')} className="w-[220px]">
+          <input className="input" placeholder={t('reports.filterTest')} value={testCode} onChange={(e) => setTestCode(e.target.value)} />
+        </Field>
+        <Field label={t('reports.colStatus')} className="w-[200px]">
+          <select className="input" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">{t('reports.allStatuses')}</option>
+            {['pending', 'running', 'done', 'partial', 'error'].map((s) => <option key={s} value={s}>{t(`status.${s}`)}</option>)}
+          </select>
+        </Field>
+        <ActionField><span className="control-text">{t('common.total', { n: q.data?.total ?? 0 })}</span></ActionField>
       </div>
       <ErrorBox error={q.error || del.error} />
       <DataTable columns={cols} rows={q.data?.items ?? []} rowKey={(r) => r.id} loading={q.isLoading} empty={t('reports.empty')} onRowClick={(r) => nav(`/reports/${r.id}`)} />

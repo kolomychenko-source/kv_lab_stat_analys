@@ -6,7 +6,7 @@ import { t } from '../i18n';
 import { useAgeRanges, useIsAdmin } from '../lib/hooks';
 import DataTable, { Column } from '../components/DataTable';
 import Modal from '../components/Modal';
-import { ErrorBox, Field, PageHeader } from '../components/ui';
+import { CheckField, ErrorBox, Field, PageHeader } from '../components/ui';
 
 function AgeRangeModal({ item, nextOrder, onClose }: { item: AgeRange | null; nextOrder: number; onClose: () => void }) {
   const qc = useQueryClient();
@@ -33,17 +33,17 @@ function AgeRangeModal({ item, nextOrder, onClose }: { item: AgeRange | null; ne
         <button className="btn" disabled={!valid || m.isPending} onClick={() => m.mutate()}>{t('common.save')}</button>
       </>}>
       <div className="grid gap-4">
-        <div className="grid grid-cols-3 gap-3">
+        <div className="form-grid grid-cols-3">
           <Field label={t('ageRanges.code')} hint={t('ageRanges.codeHint')}><input className="input font-mono" value={code} onChange={(e) => setCode(e.target.value)} /></Field>
-          <div className="col-span-2"><Field label={t('ageRanges.name')}><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field></div>
+          <Field label={t('ageRanges.name')} className="col-span-2"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field>
         </div>
-        <div className="grid grid-cols-3 gap-3">
+        <div className="form-grid grid-cols-3">
           <Field label={t('ageRanges.ageFrom')}><input className="input" type="number" min={0} max={150} value={ageFrom} onChange={(e) => setAgeFrom(e.target.value)} onBlur={autoName} /></Field>
           <Field label={t('ageRanges.ageTo')}><input className="input" type="number" min={0} max={150} value={ageTo} onChange={(e) => setAgeTo(e.target.value)} onBlur={autoName} /></Field>
           <Field label={t('ageRanges.sortOrder')}><input className="input" type="number" value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} /></Field>
         </div>
         <p className="sub m-0">{t('ageRanges.inclusiveHint')}</p>
-        <label className="flex items-center gap-2 text-[14px]"><input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} /> {t('common.active')}</label>
+        <CheckField bare label={t('common.active')} checked={isActive} onChange={setIsActive} />
         <ErrorBox error={m.error} />
       </div>
     </Modal>

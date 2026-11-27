@@ -8,7 +8,7 @@ import { useAuth } from '../../lib/store';
 import DataTable, { Column } from '../../components/DataTable';
 import Modal from '../../components/Modal';
 import PasswordInput from '../../components/PasswordInput';
-import { ErrorBox, Field, PageHeader } from '../../components/ui';
+import { CheckField, ErrorBox, Field, PageHeader } from '../../components/ui';
 
 function UserModal({ item, onClose }: { item: User | null; onClose: () => void }) {
   const qc = useQueryClient();
@@ -37,7 +37,7 @@ function UserModal({ item, onClose }: { item: User | null; onClose: () => void }
       </>}>
       <div className="grid gap-4">
         {item?.isProtected && <div className="tag-info inline-block">{t('users.protectedHint')}</div>}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="form-grid grid-cols-2">
           <Field label={t('users.username')} hint={item ? t('users.usernameFixed') : undefined}>
             <input className="input font-mono" value={username} disabled={!!item} onChange={(e) => setUsername(e.target.value)} autoComplete="off" />
           </Field>
@@ -48,7 +48,7 @@ function UserModal({ item, onClose }: { item: User | null; onClose: () => void }
             </select>
           </Field>
         </div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="form-grid grid-cols-2">
           <Field label={t('users.displayName')}><input className="input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} /></Field>
           <Field label={t('users.email')}><input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
         </div>
@@ -57,16 +57,14 @@ function UserModal({ item, onClose }: { item: User | null; onClose: () => void }
             <PasswordInput value={password} onChange={setPassword} />
           </Field>
         ) : <p className="sub m-0">{t('users.ldapHint')}</p>}
-        <div className="grid grid-cols-2 gap-3 items-end">
+        <div className="form-grid grid-cols-2">
           <Field label={t('users.role')}>
             <select className="input" value={role} disabled={item?.isProtected} onChange={(e) => setRole(e.target.value)}>
               <option value="user">{t('role.user')}</option>
               <option value="admin">{t('role.admin')}</option>
             </select>
           </Field>
-          <label className="flex items-center gap-2 text-[14px] pb-2">
-            <input type="checkbox" checked={isActive} disabled={item?.isProtected} onChange={(e) => setIsActive(e.target.checked)} /> {t('common.active')}
-          </label>
+          <CheckField label={t('common.active')} checked={isActive} disabled={item?.isProtected} onChange={setIsActive} />
         </div>
         <ErrorBox error={m.error} />
       </div>
@@ -108,9 +106,9 @@ export default function Users() {
   return (
     <>
       <PageHeader title={t('users.header')} sub={t('users.sub')} actions={<button className="btn" onClick={() => setEdit(null)}>{t('users.new')}</button>} />
-      <div className="flex gap-3 mb-3">
-        <input className="input max-w-[320px]" placeholder={t('users.search')} value={filter} onChange={(e) => setFilter(e.target.value)} />
-        <span className="sub self-center">{t('common.total', { n: rows.length })}</span>
+      <div className="filter-row">
+        <input className="input w-[320px]" placeholder={t('users.search')} value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <span className="control-text">{t('common.total', { n: rows.length })}</span>
       </div>
       <ErrorBox error={q.error || del.error} />
       <DataTable columns={cols} rows={rows} rowKey={(u) => u.id} loading={q.isLoading} empty={t('users.empty')} onRowClick={(u) => setEdit(u)} />

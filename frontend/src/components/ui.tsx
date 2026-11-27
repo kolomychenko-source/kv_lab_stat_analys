@@ -62,12 +62,53 @@ export function CheckButton({ run, label }: { run: () => Promise<CheckResult>; l
   );
 }
 
-export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+/** Поле формы: label сверху (фиксированной высоты), контрол, подсказка снизу. */
+export function Field({ label, children, hint, className = '' }: { label: ReactNode; children: ReactNode; hint?: ReactNode; className?: string }) {
   return (
-    <label className="field">
-      <span>{label}</span>
+    <label className={`field ${className}`}>
+      <span className="field-label">{label}</span>
       {children}
-      {hint && <span className="text-[12px] text-muted">{hint}</span>}
+      {hint && <span className="field-hint">{hint}</span>}
     </label>
+  );
+}
+
+/** Ячейка строки формы без подписи (кнопки, текст) — с пустым label, чтобы быть на уровне полей. */
+export function ActionField({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return (
+    <div className={`field ${className}`}>
+      <span className="field-label" aria-hidden="true">&nbsp;</span>
+      <div className="flex items-center gap-2 flex-wrap">{children}</div>
+    </div>
+  );
+}
+
+/** Чекбокс, выровненный с полями ввода в строке формы. */
+export function CheckField({ label, checked, onChange, disabled, hint, className = '', bare }: {
+  label: ReactNode; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; hint?: ReactNode; className?: string;
+  /** bare — без пустой подписи сверху (отдельная строка формы). */ bare?: boolean;
+}) {
+  return (
+    <div className={`field ${className}`}>
+      {!bare && <span className="field-label" aria-hidden="true">&nbsp;</span>}
+      <label className="check-control">
+        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+        <span>{label}</span>
+      </label>
+      {hint && <span className="field-hint">{hint}</span>}
+    </div>
+  );
+}
+
+/** Пагинация: «Показано X–Y из N», кнопки назад/вперёд. */
+export function Pager({ total, limit, offset, onChange }: { total: number; limit: number; offset: number; onChange: (offset: number) => void }) {
+  if (total <= 0) return null;
+  const from = offset + 1, to = Math.min(offset + limit, total);
+  return (
+    <div className="flex items-center justify-end gap-2 mt-2 text-[13px] text-muted">
+      <span>{t('common.shown', { from, to, total })}</span>
+      <button type="button" className="btn-secondary btn-sm" disabled={offset === 0} onClick={() => onChange(Math.max(0, offset - limit))}>{t('common.prev')}</button>
+      <button type="button" className="btn-secondary btn-sm" disabled={to >= total} onClick={() => onChange(offset + limit)}>{t('common.next')}</button>
+    </div>
   );
 }

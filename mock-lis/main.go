@@ -1,0 +1,261 @@
+// mock-lis — тестовый API ЛИС для kv_lab_stat_analys.
+//
+//	GET /api/v1/query?method=get_lis_tests&Search=<часть кода или названия>
+//	GET /api/v1/query?method=get_lis_test_stats_by_sex_age&TestCode=..&AgeFrom=..&AgeTo=..&DateFrom=dd.MM.yyyy&DateTo=dd.MM.yyyy[&Sex=1|2]
+//
+// Данные детерминированные: для каждого теста и дня генерируется один и тот же набор пациентов,
+// поэтому разные возрастные диапазоны — срезы одной выборки. В неделях с номером, кратным 4,
+// значения систематически смещены вверх (имитация сдвига калибровки анализатора).
+package main
+
+import (
+	"encoding/json"
+	"hash/fnv"
+	"log"
+	"math"
+	"math/rand"
+	"net/http"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type norm struct{ low, high float64 }
+
+type testDef struct {
+	ID       int64
+	Code     string
+	Name     string
+	EngName  string
+	Unit     string
+	Male     norm
+	Female   norm
+	PerDay   int     // пациентов в день
+	Decimals int     // знаков после запятой
+	Shift    float64 // относительный сдвиг в «плохие» недели
+}
+
+var tests = []testDef{
+	{1001, "64-01", "Тестостерон общий", "Testosterone total", "нмоль/л", norm{8.64, 29}, norm{0.35, 2.6}, 40, 2, 0.12},
+	{1002, "10-D", "Глюкоза", "Glucose", "ммоль/л", norm{4.1, 5.9}, norm{4.1, 5.9}, 120, 2, 0.08},
+	{1003, "11-ALT", "Аланинаминотрансфераза (АЛТ)", "ALT", "Ед/л", norm{0, 41}, norm{0, 33}, 90, 0, 0.15},
+	{1004, "12-HGB", "Гемоглобин", "Hemoglobin", "г/л", norm{130, 170}, norm{120, 150}, 150, 0, 0.05},
+	{1005, "13-TSH", "Тиреотропный гормон (ТТГ)", "TSH", "мкМЕ/мл", norm{0.4, 4.0}, norm{0.4, 4.0}, 60, 3, 0.12},
+	{1006, "14-CREA", "Креатинин", "Creatinine", "мкмоль/л", norm{62, 106}, norm{44, 80}, 100, 0, 0.1},
+	{1007, "15-CHOL", "Холестерин общий", "Cholesterol total", "ммоль/л", norm{0, 5.2}, norm{0, 5.2}, 80, 2, 0.07},
+}
+
+type value struct {
+	Age         int      `json:"age"`
+	Sex         int      `json:"sex"`
+	RequestDate string   `json:"requestDate"`
+	Value       float64  `json:"value"`
+	ValueRaw    string   `json:"valueRaw"`
+	Unit        string   `json:"unit"`
+	NormLow     *float64 `json:"normLow"`
+	NormHigh    *float64 `json:"normHigh"`
+	NormStatus  string   `json:"normStatus"`
+}
+
+type statsResponse struct {
+	FilterParams string   `json:"filterParams"`
+	Count        int      `json:"count"`
+	MinValue     *float64 `json:"minValue"`
+	MaxValue     *float64 `json:"maxValue"`
+	AvgValue     *float64 `json:"avgValue"`
+	MedianValue  *float64 `json:"medianValue"`
+	NormalCount  int      `json:"normalCount"`
+	LowCount     int      `json:"lowCount"`
+	HighCount    int      `json:"highCount"`
+	NoNormCount  int      `json:"noNormCount"`
+	Values       []value  `json:"values"`
+}
+
+type lisTest struct {
+	ID             int64  `json:"id"`
+	Code           string `json:"code"`
+	Name           string `json:"name"`
+	EngName        string `json:"engName"`
+	Mnemonics      string `json:"mnemonics"`
+	AlphaCode      string `json:"alphaCode"`
+	Format         string `json:"format"`
+	ResultTypeName string `json:"resultTypeName"`
+	Description    string `json:"description"`
+	Rank           int    `json:"rank"`
+	Unit           string `json:"unit"`
+	Removed        int    `json:"removed"`
+}
+
+func findTest(code string) *testDef {
+	for i := range tests {
+		if strings.EqualFold(tests[i].Code, code) {
+			return &tests[i]
+		}
+	}
+	return nil
+}
+
+// shiftedWeek — неделя с систематическим сдвигом (номер ISO-недели кратен 4).
+func shiftedWeek(d time.Time) bool {
+	_, w := d.ISOWeek()
+	return w%4 == 0
+}
+
+func seed(parts ...string) int64 {
+	h := fnv.New64a()
+	for _, p := range parts {
+		h.Write([]byte(p))
+		h.Write([]byte{0})
+	}
+	return int64(h.Sum64() >> 1)
+}
+
+func round(v float64, d int) float64 {
+	p := math.Pow(10, float64(d))
+	return math.Round(v*p) / p
+}
+
+// dayValues — все результаты теста за день (без фильтров), детерминированно.
+func dayValues(t *testDef, day time.Time) []value {
+	r := rand.New(rand.NewSource(seed(t.Code, day.Format("2006-01-02"))))
+	n := t.PerDay/2 + r.Intn(t.PerDay+1)
+	out := make([]value, 0, n)
+	for i := 0; i < n; i++ {
+		sex := 1 + r.Intn(2)
+		age := 18 + r.Intn(70)
+		nr := t.Male
+		if sex == 2 {
+			nr = t.Female
+		}
+		mid, sd := (nr.low+nr.high)/2, (nr.high-nr.low)/4
+		if nr.low == 0 { // верхняя граница нормы: распределение ближе к нижней части
+			mid, sd = nr.high*0.6, nr.high*0.25
+		}
+		v := mid + r.NormFloat64()*sd*1.1 + float64(age-50)*sd*0.004
+		if shiftedWeek(day) {
+			v *= 1 + t.Shift
+		}
+		v = round(math.Max(v, math.Pow(10, -float64(t.Decimals))), t.Decimals)
+		lo, hi := nr.low, nr.high
+		status := "normal"
+		if v < lo {
+			status = "low"
+		} else if v > hi {
+			status = "high"
+		}
+		raw := " " + strings.Replace(strconv.FormatFloat(v, 'f', t.Decimals, 64), ".", ",", 1)
+		out = append(out, value{Age: age, Sex: sex, RequestDate: day.Format("2006-01-02"), Value: v, ValueRaw: raw,
+			Unit: t.Unit, NormLow: &lo, NormHigh: &hi, NormStatus: status})
+	}
+	return out
+}
+
+const dateFmt = "02.01.2006"
+
+func buildStats(t *testDef, code string, sex, ageFrom, ageTo int, from, to time.Time) statsResponse {
+	fp := map[string]any{"testCode": code, "testName": nil, "sex": nil, "ageFrom": ageFrom, "ageTo": ageTo,
+		"dateFrom": from.Format("2006-01-02"), "dateTo": to.Format("2006-01-02")}
+	if sex == 1 || sex == 2 {
+		fp["sex"] = sex
+	}
+	if t != nil {
+		fp["testName"] = t.Name
+	}
+	fpb, _ := json.Marshal(fp)
+	resp := statsResponse{FilterParams: string(fpb), Values: []value{}}
+	if t == nil {
+		return resp
+	}
+	for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
+		for _, v := range dayValues(t, d) {
+			if v.Age < ageFrom || v.Age > ageTo || (sex == 1 || sex == 2) && v.Sex != sex {
+				continue
+			}
+			resp.Values = append(resp.Values, v)
+		}
+	}
+	resp.Count = len(resp.Values)
+	if resp.Count == 0 {
+		return resp
+	}
+	vals := make([]float64, 0, resp.Count)
+	sum := 0.0
+	for _, v := range resp.Values {
+		vals = append(vals, v.Value)
+		sum += v.Value
+		switch v.NormStatus {
+		case "low":
+			resp.LowCount++
+		case "high":
+			resp.HighCount++
+		default:
+			resp.NormalCount++
+		}
+	}
+	sort.Float64s(vals)
+	mn, mx, avg := vals[0], vals[len(vals)-1], sum/float64(len(vals))
+	med := vals[len(vals)/2]
+	if len(vals)%2 == 0 {
+		med = (vals[len(vals)/2-1] + vals[len(vals)/2]) / 2
+	}
+	resp.MinValue, resp.MaxValue, resp.AvgValue, resp.MedianValue = &mn, &mx, &avg, &med
+	return resp
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func handler(apiKey string) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]string{"status": "ok"}) })
+	mux.HandleFunc("/api/v1/query", func(w http.ResponseWriter, r *http.Request) {
+		auth := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		if auth == "" || (apiKey != "" && auth != apiKey) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+			return
+		}
+		q := r.URL.Query()
+		switch q.Get("method") {
+		case "get_lis_tests":
+			s := strings.ToLower(strings.TrimSpace(q.Get("Search")))
+			out := []lisTest{}
+			for i, t := range tests {
+				if s == "" || strings.Contains(strings.ToLower(t.Code), s) || strings.Contains(strings.ToLower(t.Name), s) {
+					out = append(out, lisTest{ID: t.ID, Code: t.Code, Name: t.Name, EngName: t.EngName, Mnemonics: t.Code,
+						AlphaCode: t.Code, Format: "N", ResultTypeName: "Числовой", Rank: i + 1, Unit: t.Unit})
+				}
+			}
+			writeJSON(w, 200, out)
+		case "get_lis_test_stats_by_sex_age":
+			from, err1 := time.Parse(dateFmt, q.Get("DateFrom"))
+			to, err2 := time.Parse(dateFmt, q.Get("DateTo"))
+			ageFrom, err3 := strconv.Atoi(q.Get("AgeFrom"))
+			ageTo, err4 := strconv.Atoi(q.Get("AgeTo"))
+			if err1 != nil || err2 != nil || err3 != nil || err4 != nil || to.Before(from) || to.Sub(from) > 400*24*time.Hour {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad parameters"})
+				return
+			}
+			sex, _ := strconv.Atoi(q.Get("Sex"))
+			code := q.Get("TestCode")
+			writeJSON(w, 200, buildStats(findTest(code), code, sex, ageFrom, ageTo, from, to))
+		default:
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown method"})
+		}
+	})
+	return mux
+}
+
+func main() {
+	addr := os.Getenv("MOCK_LIS_ADDR")
+	if addr == "" {
+		addr = ":8080"
+	}
+	log.Printf("mock-lis слушает %s", addr)
+	srv := &http.Server{Addr: addr, Handler: handler(os.Getenv("MOCK_LIS_API_KEY")), ReadHeaderTimeout: 10 * time.Second}
+	log.Fatal(srv.ListenAndServe())
+}

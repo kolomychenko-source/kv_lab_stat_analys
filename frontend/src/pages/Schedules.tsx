@@ -8,7 +8,7 @@ import { fmtDateTime, sexLabel } from '../lib/format';
 import { useAgeRanges, useIsAdmin, useTests } from '../lib/hooks';
 import DataTable, { Column } from '../components/DataTable';
 import Modal from '../components/Modal';
-import { ErrorBox, Field, PageHeader, StatusTag } from '../components/ui';
+import { CheckField, ErrorBox, Field, PageHeader, StatusTag } from '../components/ui';
 import { AgeRangePicker, SexSelect, TestPicker } from '../components/Pickers';
 
 export const PERIOD_TYPES = ['prev_week', 'prev_month', 'last_7_days', 'last_14_days', 'last_30_days'];
@@ -45,7 +45,7 @@ function ScheduleModal({ item, onClose }: { item: Schedule | null; onClose: () =
       <div className="grid gap-4">
         <Field label={t('schedules.name')}><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label={t('reports.test')}><TestPicker tests={tests.data ?? []} value={testId} onChange={setTestId} /></Field>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="form-grid grid-cols-2">
           <Field label={t('reports.sex')}><SexSelect value={sex} onChange={setSex} /></Field>
           <Field label={t('schedules.periodType')}>
             <select className="input" value={periodType} onChange={(e) => setPeriodType(e.target.value)}>
@@ -62,9 +62,7 @@ function ScheduleModal({ item, onClose }: { item: Schedule | null; onClose: () =
             <button type="button" key={p.expr} className="btn-secondary btn-sm" onClick={() => setCronExpr(p.expr)}>{t(p.key)}</button>
           ))}
         </div>
-        <label className="flex items-center gap-2 text-[14px]">
-          <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} /> {t('common.active')}
-        </label>
+        <CheckField bare label={t('common.active')} checked={isActive} onChange={setIsActive} />
         <ErrorBox error={m.error} />
       </div>
     </Modal>

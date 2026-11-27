@@ -7,7 +7,7 @@ import { t } from '../i18n';
 import { fmt, fmtDate, fmtP, fmtSigned, sexLabel } from '../lib/format';
 import DataTable, { Column } from '../components/DataTable';
 import Flags from '../components/Flags';
-import { ErrorBox, Field, Kpi, PageHeader } from '../components/ui';
+import { ActionField, ErrorBox, Field, Kpi, PageHeader } from '../components/ui';
 
 const label = (r: Report) => `№${r.id} · ${r.testCode} · ${sexLabel(r.sex)} · ${fmtDate(r.dateFrom)}—${fmtDate(r.dateTo)}${r.title ? ` · ${r.title}` : ''}`;
 const dirTag = (d: string) =>
@@ -49,7 +49,7 @@ export default function Compare() {
   return (
     <>
       <PageHeader title={t('compare.header')} sub={t('compare.sub')} />
-      <div className="panel grid gap-3 md:grid-cols-[1fr_1fr_auto] items-end mb-4">
+      <div className="panel form-grid md:grid-cols-[1fr_1fr_auto] mb-4">
         <Field label={t('compare.reportA')}>
           <select className="input" value={a} onChange={(e) => { setA(e.target.value); setB(''); }}>
             <option value="">—</option>
@@ -62,7 +62,7 @@ export default function Compare() {
             {candidates.map((r) => <option key={r.id} value={r.id}>{label(r)}</option>)}
           </select>
         </Field>
-        <button className="btn" disabled={!a || !b} onClick={() => setSp({ a, b })}>{t('compare.run')}</button>
+        <ActionField><button className="btn" disabled={!a || !b} onClick={() => setSp({ a, b })}>{t('compare.run')}</button></ActionField>
       </div>
       <ErrorBox error={list.error || cmp.error} />
       {cmp.isLoading && cmp.fetchStatus !== 'idle' && <div className="sub">{t('common.loading')}</div>}
