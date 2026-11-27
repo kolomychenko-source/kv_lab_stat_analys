@@ -376,7 +376,7 @@ func (s *Service) items(ctx context.Context, id int64, withObs bool) ([]Item, er
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Item
+	out := []Item{}
 	for rows.Next() {
 		var it Item
 		var oj []byte
@@ -385,6 +385,11 @@ func (s *Service) items(ctx context.Context, id int64, withObs bool) ([]Item, er
 		}
 		if withObs {
 			_ = json.Unmarshal(oj, &it.Observations)
+		}
+		// Пока позиция не рассчитана, в БД лежит stats='{}' (значение по умолчанию). Отдаём null,
+		// чтобы клиент не принимал пустой объект за готовую статистику (без byDate/flags).
+		if it.Status != "done" || len(it.Stats) == 0 || string(it.Stats) == "{}" {
+			it.Stats = nil
 		}
 		out = append(out, it)
 	}
@@ -503,7 +508,7 @@ func (s *Service) Compare(ctx context.Context, aID, bID int64) (*CompareResult, 
 		return nil, err
 	}
 	a.AgeGroups, b.AgeGroups = nil, nil
-	res := &CompareResult{A: a, B: b, Flags: []stats.Flag{}}
+	res := &CompareResult{A: a, B: b, Groups: []GroupComparison{}, Flags: []stats.Flag{}}
 	if a.TestCode != b.TestCode || a.Sex != b.Sex {
 		res.Warning = "different_test_or_sex"
 	}

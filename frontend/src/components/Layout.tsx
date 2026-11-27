@@ -5,6 +5,7 @@ import {
   PanelLeftOpen, ScrollText, Settings, Sun, TrendingUp, Users, UsersRound, Wrench, X,
 } from 'lucide-react';
 import { t } from '../i18n';
+import ErrorBoundary from './ErrorBoundary';
 import { useAuth } from '../lib/store';
 
 type Icon = ComponentType<{ className?: string }>;
@@ -172,7 +173,9 @@ export default function Layout() {
         </header>
         <main className="flex-1 min-w-0 overflow-auto">
           <div className="px-3 py-3 md:px-4 md:py-4">
-            <Outlet />
+            <ErrorBoundary resetKey={loc.pathname}>
+              <Outlet />
+            </ErrorBoundary>
           </div>
         </main>
       </div>

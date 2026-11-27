@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import type { LogsMeta, LogsResponse, SystemLog } from '../../lib/types';
 import { t } from '../../i18n';
@@ -7,7 +7,7 @@ import DataTable, { Column } from '../../components/DataTable';
 import Modal from '../../components/Modal';
 import { ActionField, ErrorBox, Field, Kpi, PageHeader, Pager } from '../../components/ui';
 import { fmtTs, tr } from './fmt';
-import { RefreshCw, RotateCcw } from 'lucide-react';
+import { RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 
 const LIMIT = 100;
 
@@ -24,6 +24,18 @@ export default function Logs() {
   const [f, setF] = useState(EMPTY);
   const [offset, setOffset] = useState(0);
   const [open, setOpen] = useState<SystemLog | null>(null);
+  const [cleared, setCleared] = useState<number | null>(null);
+  const qc = useQueryClient();
+  const clear = useMutation({
+    mutationFn: async () => (await api.delete<{ deleted: number }>('/admin/logs')).data,
+    onSuccess: (d) => {
+      setCleared(d?.deleted ?? 0);
+      setOffset(0);
+      qc.invalidateQueries({ queryKey: ['logs'] });
+      qc.invalidateQueries({ queryKey: ['logs-meta'] });
+    },
+  });
+  const onClear = () => { setCleared(null); if (confirm(t('logs.confirmClear'))) clear.mutate(); };
   const set = (k: keyof typeof EMPTY, v: string) => { setF((x) => ({ ...x, [k]: v })); setOffset(0); };
 
   const meta = useQuery({ queryKey: ['logs-meta'], queryFn: async () => (await api.get<LogsMeta>('/admin/logs/meta')).data });
@@ -53,8 +65,10 @@ export default function Logs() {
   const m = meta.data;
   return (
     <>
-      <PageHeader title={t('logs.header')} sub={t('logs.sub')} />
-      <ErrorBox error={meta.error || list.error} />
+      <PageHeader title={t('logs.header')} sub={t('logs.sub')}
+        actions={<button type="button" className="btn-danger" disabled={clear.isPending} onClick={onClear}><Trash2 className="icon-sm" />{clear.isPending ? t('common.loading') : t('logs.clear')}</button>} />
+      <ErrorBox error={meta.error || list.error || clear.error} />
+      {cleared != null && <div className="tag-ok inline-block mb-3">{t('logs.cleared', { n: cleared })}</div>}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
         <Kpi label={t('logs.kpi.total')} value={m?.total ?? '—'} />
         <Kpi label={t('logs.kpi.errors24h')} value={m?.errors24h ?? '—'} tone={m && m.errors24h > 0 ? 'bad' : 'ok'} />

@@ -24,7 +24,7 @@ export default function Compare() {
   const [b, setB] = useState(sp.get('b') ?? '');
   const list = useQuery({
     queryKey: ['reports', 'done-list'],
-    queryFn: async () => (await api.get<{ items: Report[] }>('/reports', { params: { limit: 500 } })).data.items.filter((r) => r.status === 'done' || r.status === 'partial'),
+    queryFn: async () => ((await api.get<{ items: Report[] }>('/reports', { params: { limit: 500 } })).data.items ?? []).filter((r) => r.status === 'done' || r.status === 'partial'),
   });
   const ra = list.data?.find((r) => String(r.id) === a);
   const candidates = (list.data ?? []).filter((r) => !ra || (r.testCode === ra.testCode && r.sex === ra.sex && String(r.id) !== a));
@@ -34,7 +34,7 @@ export default function Compare() {
     enabled: !!sp.get('a') && !!sp.get('b'),
   });
   const res = cmp.data;
-  const rows: Row[] = res ? [{ key: '__all', name: t('compare.overall'), c: res.overall }, ...res.groups.map((g) => ({ key: g.ageRangeCode, name: g.ageRangeName, c: g.comparison }))] : [];
+  const rows: Row[] = res ? [{ key: '__all', name: t('compare.overall'), c: res.overall }, ...(res.groups ?? []).map((g) => ({ key: g.ageRangeCode, name: g.ageRangeName, c: g.comparison }))] : [];
   const cols: Column<Row>[] = [
     { key: 'name', title: t('compare.group'), render: (r) => <b>{r.name}</b> },
     { key: 'n', title: 'N (A / B)', render: (r) => `${r.c.nA} / ${r.c.nB}`, align: 'right' },

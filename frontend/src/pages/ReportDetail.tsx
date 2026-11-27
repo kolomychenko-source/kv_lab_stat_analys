@@ -31,9 +31,9 @@ interface DailyPoint extends DaySummary {
 }
 
 /** buildDaily — данные дневного графика: EWMA (λ=0.2) считается только по неисключённым дням. */
-function buildDaily(byDate: DaySummary[]): DailyPoint[] {
+function buildDaily(byDate: DaySummary[] | null | undefined): DailyPoint[] {
   let ewma: number | null = null;
-  return byDate.map((d) => {
+  return (byDate ?? []).map((d) => {
     if (!d.excluded) ewma = ewma == null ? d.median : DAILY_EWMA_LAMBDA * d.median + (1 - DAILY_EWMA_LAMBDA) * ewma;
     return {
       ...d, label: fmtDate(d.date), medianIncl: d.excluded ? null : d.median, medianExcl: d.excluded ? d.median : null,
@@ -95,7 +95,9 @@ function DailyTrend({ s }: { s: Summary }) {
 }
 
 function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
+  // stats может быть null (позиция в очереди/выполняется) или неполным объектом — защищаемся от отсутствующих массивов.
   const s = item.stats;
+  const byDate = s?.byDate ?? [];
   const obs = useQuery({
     queryKey: ['report-item', reportId, item.id],
     queryFn: async () => (await api.get<ReportItem>(`/reports/${reportId}/items/${item.id}`)).data,
@@ -112,12 +114,13 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
   const isOutlier = (y: number) => !!s && ((s.filterLow != null && y < s.filterLow) || (s.filterHigh != null && y > s.filterHigh));
   const byStatus = (st: string) => points.filter((p) => !isOutlier(p.y) && (st === 'other' ? !['high', 'low', 'normal'].includes(p.status) : p.status === st));
   const outliers = points.filter((p) => isOutlier(p.y));
-  const dates = (s?.byDate ?? []).map((d) => d.date.slice(0, 10));
+  const dates = byDate.map((d) => d.date.slice(0, 10));
   const minDate = dates[0] ?? '';
   const maxDate = dates[dates.length - 1] ?? '';
 
   if (item.status === 'error') return <ErrorBox error={{ message: item.error || t('status.error') }} />;
-  if (!s) return <div className="sub">{t('report.noStats')}</div>;
+  if (item.status === 'pending' || item.status === 'running') return <div className="sub">{t('report.itemInProgress')}</div>;
+  if (!s || s.n == null) return <div className="sub">{t('report.noStats')}</div>;
 
   const dayCols: Column<DaySummary>[] = [
     { key: 'date', title: t('report.colDate'), render: (d) => <>{fmtDate(d.date)}{d.excluded && <span className="tag-muted ml-2">{t('report.excluded')}</span>}</> },
@@ -197,7 +200,7 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
           <h2 className="h2 mb-2">{t('report.byDateChart')}</h2>
           <div style={{ height: 340 }}>
             <ResponsiveContainer>
-              <BarChart data={s.byDate.map((d) => ({ ...d, label: fmtDate(d.date) }))}>
+              <BarChart data={byDate.map((d) => ({ ...d, label: fmtDate(d.date) }))}>
                 <CartesianGrid strokeDasharray="3 3" />
                 <XAxis dataKey="label" />
                 <YAxis allowDecimals={false} />
@@ -212,8 +215,8 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
           </div>
         </div>
       </div>
-      {s.byDate.length >= 3 && <DailyTrend s={s} />}
-      <DataTable columns={dayCols} rows={s.byDate} rowKey={(d) => d.date} fill={false} maxHeight={360} />
+      {byDate.length >= 3 && <DailyTrend s={s} />}
+      <DataTable columns={dayCols} rows={byDate} rowKey={(d) => d.date} fill={false} maxHeight={360} />
     </div>
   );
 }
@@ -270,14 +273,14 @@ export default function ReportDetail() {
       <ErrorBox error={rerun.error} />
       {r.error && <ErrorBox error={{ message: r.error }} />}
       <div className="panel mb-4"><h2 className="h2 mb-3">{t('report.overallFlags')}</h2><Flags flags={r.flags} /></div>
-      {ag && ag.groups?.length > 0 && (
+      {ag && (ag.groups?.length ?? 0) > 0 && (
         <div className="panel mb-4 grid gap-3">
           <div className="flex justify-between flex-wrap gap-2">
             <h2 className="h2">{t('report.ageGroupsTitle')}</h2>
             {ag.kruskalWallis && <span className="sub">{t('report.kw', { h: fmt(ag.kruskalWallis.h, 2), df: ag.kruskalWallis.df, p: fmtP(ag.kruskalWallis.pValue) })}</span>}
           </div>
           <p className="sub m-0">{t('report.ageGroupsHint')}</p>
-          <DataTable columns={agCols} rows={ag.groups} rowKey={(g) => g.code} fill={false} maxHeight={320} />
+          <DataTable columns={agCols} rows={ag.groups ?? []} rowKey={(g) => g.code} fill={false} maxHeight={320} />
           <Flags flags={ag.flags} emptyOk={false} />
         </div>
       )}

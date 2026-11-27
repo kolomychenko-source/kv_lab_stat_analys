@@ -108,6 +108,7 @@ func (s *Server) Router() http.Handler {
 			r.Delete("/api/admin/users/{id}", s.deleteUser)
 
 			r.Get("/api/admin/logs", s.listLogs)
+			r.Delete("/api/admin/logs", s.clearLogs)
 			r.Get("/api/admin/logs/meta", s.logsMeta)
 
 			r.Get("/api/admin/stats/logins", s.loginEvents)

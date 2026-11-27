@@ -236,6 +236,12 @@
 `module` (список), `q` (поиск по тексту), `from`/`to` (YYYY-MM-DD), `limit` (до 1000, по умолчанию 100), `offset`.
 Ответ: `{items:[{id, ts, level, module, message, details, requestId, userId, username, path, status}], total, limit, offset}` — новые сверху.
 
+Примечание: в `GET /api/reports/{id}` поле `items[].stats` равно `null`, пока позиция не рассчитана (статус не `done`).
+
+### DELETE /api/admin/logs
+Удаляет все записи журнала `system_logs`. Ответ: `{deleted}` — число удалённых записей.
+После очистки в журнал пишется событие уровня warning (модуль `admin`): «журнал очищен пользователем <логин>».
+
 ### GET /api/admin/logs/meta
 `{levels, modules, retentionDays, statsRetentionDays, minLevel, total, errors24h, dropped}`.
 

@@ -13,7 +13,7 @@ function flagText(f: Flag) {
 
 /** Список флагов (сигналов) анализа. */
 export default function Flags({ flags, emptyOk = true }: { flags: Flag[] | null | undefined; emptyOk?: boolean }) {
-  const list = flags ?? [];
+  const list = Array.isArray(flags) ? flags : [];
   if (list.length === 0) return emptyOk ? <span className="tag-ok">{t('flags.none')}</span> : null;
   const order: Record<string, number> = { alert: 0, warn: 1, info: 2 };
   const sorted = [...list].sort((a, b) => (order[a.level] ?? 3) - (order[b.level] ?? 3));

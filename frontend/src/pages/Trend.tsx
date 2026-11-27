@@ -71,7 +71,7 @@ export default function Trend() {
     {
       key: 'viol', title: t('trend.colViolations'), render: (p) => p.isBaseline
         ? <span className="tag-info">{t('trend.baseline')}</span>
-        : p.violations.length
+        : p.violations?.length
           ? <span className="flex flex-wrap gap-1">{p.violations.map((v) => <span key={v} className="tag-high">{t(`violation.${v}`)}</span>)}</span>
           : <span className="tag-ok">{t('trend.ok')}</span>,
     },
@@ -95,8 +95,8 @@ export default function Trend() {
           </select>
         </Field>
         <Field label={t('trend.limit')}><input type="number" min={3} max={200} className="input" value={limit} onChange={(e) => setLimit(Number(e.target.value))} /></Field>
-        <OutlierFields value={opts} onChange={setOpts} />
-        <ActionField><button className="btn" disabled={!testCode} onClick={apply}><TrendingUp className="icon-sm" />{t('trend.show')}</button></ActionField>
+        <OutlierFields value={opts} onChange={setOpts}
+          extra={<ActionField><button className="btn" disabled={!testCode} onClick={apply}><TrendingUp className="icon-sm" />{t('trend.show')}</button></ActionField>} />
       </div>
       <ErrorBox error={q.error} />
       {!applied.test_code && <div className="card p-8 text-center text-muted">{t('trend.hint')}</div>}
@@ -106,7 +106,7 @@ export default function Trend() {
             <Kpi label={t('trend.points')} value={pts.length} />
             <Kpi label={t('trend.baselineMean')} value={fmt(res.baselineMean)} unit={t('trend.baselineN', { n: res.baselineN })} />
             <Kpi label={t('trend.baselineSd')} value={fmt(res.baselineSd)} />
-            <Kpi label={t('trend.lastMedian')} value={fmt(last?.median)} tone={last && last.violations.length ? 'bad' : 'ok'} />
+            <Kpi label={t('trend.lastMedian')} value={fmt(last?.median)} tone={last && last.violations?.length ? 'bad' : 'ok'} />
             <Kpi label={t('trend.lastZ')} value={fmt(last?.z, 2)} tone={last?.z != null && Math.abs(last.z) >= 2 ? 'warn' : undefined} />
           </div>
           <div className="card p-4 mb-4">

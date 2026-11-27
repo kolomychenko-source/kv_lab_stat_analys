@@ -232,3 +232,23 @@ func (s *Server) logsMeta(w http.ResponseWriter, r *http.Request) {
 		"dropped":            s.Log.Dropped(),
 	})
 }
+
+// clearLogs — DELETE /api/admin/logs: удаляет все записи журнала system_logs (таблица не партиционирована).
+// После очистки в журнал пишется событие об очистке с указанием администратора.
+func (s *Server) clearLogs(w http.ResponseWriter, r *http.Request) {
+	ct, err := s.DB.Exec(r.Context(), `DELETE FROM system_logs`)
+	if err != nil {
+		dbErr(w, err)
+		return
+	}
+	n := ct.RowsAffected()
+	var uid *int64
+	by := ""
+	if c := claims(r); c != nil {
+		id := c.UID
+		uid, by = &id, c.Subject
+	}
+	applog.Write(applog.Entry{Level: applog.LevelWarning, Module: "admin", UserID: uid, Path: r.URL.Path,
+		Message: fmt.Sprintf("журнал очищен пользователем %s", by), Details: map[string]any{"deleted": n, "by": by}})
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": n})
+}
