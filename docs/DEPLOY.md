@@ -1,11 +1,21 @@
 # Установка и эксплуатация
 
 ## Быстрый старт
+
+**Linux / macOS (bash):**
 ```bash
 ./setup-env.sh          # интерактивно создаёт .env (порты, БД, пароль admin, секреты)
 ./scripts/install.sh    # docker compose build + up
 ```
-Интерфейс: `http://<сервер>:23100`. Учётные данные администратора сохраняются в `SETUP_INFO.txt` (права 600).
+
+**Windows (Docker Desktop + WSL2):**
+```bat
+setup-env.bat           # cmd.exe — создаёт .env; PowerShell нужен только для генерации секретов
+docker compose up -d --build
+```
+Требования для Windows: [Docker Desktop](https://docs.docker.com/desktop/install/windows-install/) с WSL2. PowerShell 5+ (входит в Windows 10/11) или [pwsh](https://aka.ms/powershell) для генерации секретов.
+
+Интерфейс: `http://<сервер>:23100` (на Windows — `http://localhost:23100`). Учётные данные сохраняются в `SETUP_INFO.txt`.
 
 ## Сервисы docker-compose
 | Сервис | Образ | Порт |
