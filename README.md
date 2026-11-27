@@ -23,16 +23,35 @@
 - Веб-интерфейс: React 18, TypeScript, Vite, Tailwind, TanStack Query, Recharts; все тексты — через i18n-ключи (`frontend/src/i18n/ru.json`).
 - Развёртывание: Docker Compose (db + backend + frontend/nginx).
 
-## Быстрый старт
+## Быстрый старт / Установка
+
+### Linux / macOS
 
 ```bash
-./setup-env.sh              # интерактивно: имя БД, порты, пароль admin; генерирует секреты
-docker compose up -d --build
-# или всё вместе:
-./scripts/install.sh
+git clone https://github.com/kolomychenko-source/kv_lab_stat_analys.git
+cd kv_lab_stat_analys
+./setup-env.sh          # интерактивно создаёт .env
+./scripts/install.sh    # docker compose build + up
 ```
 
-Откройте `http://<IP-сервера>:23100` (порт по умолчанию), войдите как `admin` с паролем из `SETUP_INFO.txt`. Затем: **Администрирование → Настройки** — укажите API-ключ ЛИС, нажмите «Проверить соединение»; при необходимости настройте LDAP.
+Открыть: `http://<IP-сервера>:23100` · логин: **admin**
+
+### Windows (Docker Desktop + WSL2)
+
+Требования: [Docker Desktop](https://docs.docker.com/desktop/install/windows-install/) с WSL2, PowerShell 5+ (входит в Windows 10/11).
+
+```bat
+git clone https://github.com/kolomychenko-source/kv_lab_stat_analys.git
+cd kv_lab_stat_analys
+setup-env.bat
+docker compose up -d --build
+```
+
+Открыть: `http://localhost:23100` · логин: **admin**
+
+### После запуска
+
+Войдите как `admin` (пароль — в `SETUP_INFO.txt`, порт по умолчанию — 23100) и заполните **Администрирование → Настройки**: URL API ЛИС, API-ключ (кнопка «Проверить соединение»), при необходимости — параметры LDAP.
 
 Подробности: [docs/DEPLOY.md](docs/DEPLOY.md).
 
