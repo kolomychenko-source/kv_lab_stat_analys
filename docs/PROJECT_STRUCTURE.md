@@ -1,0 +1,159 @@
+# Структура проекта kv_lab_stat_analys
+
+```
+kv_lab_stat_analys/
+├── backend/                        # Go-сервис (REST API + анализ)
+│   ├── cmd/server/main.go          # Точка входа: конфиг, БД, планировщик, HTTP
+│   ├── Dockerfile                  # Multi-stage: golang:1.24-alpine → alpine:3.20
+│   ├── go.mod / go.sum
+│   ├── migrations/
+│   │   ├── embed.go                # Встраивает миграции в бинарник (go:embed)
+│   │   ├── 00001_init.sql          # Начальная схема БД (все таблицы, индексы, данные)
+│   │   └── 00002_report_analysis_opts.sql  # Колонка analysis_opts в reports (фильтр выбросов)
+│   └── internal/
+│       ├── auth/
+│       │   ├── auth.go             # JWT (HS256), хэш паролей (bcrypt), GetUser/Login
+│       │   └── ldap.go             # LDAP-аутентификация, автосоздание пользователей
+│       ├── config/
+│       │   └── config.go           # Конфиг из переменных окружения (DATABASE_URL, PORT, ...)
+│       ├── db/
+│       │   └── db.go               # pgxpool, применение миграций goose при старте
+│       ├── httpapi/
+│       │   ├── server.go           # Маршруты chi, middleware (auth, admin), хелперы
+│       │   ├── reports.go          # Создание/получение/сравнение/тренд/перезапуск отчётов
+│       │   ├── catalog.go          # CRUD тестов и возрастных диапазонов
+│       │   ├── listests.go         # Поиск тестов в ЛИС (GET /api/lis/tests)
+│       │   └── admin.go            # Настройки, тест-соединения ЛИС/LDAP, пользователи
+│       ├── lis/
+│       │   ├── client.go           # HTTP-клиент ЛИС: BuildURL, Fetch, Parse, Ping
+│       │   ├── client_test.go      # Тесты клиента
+│       │   ├── tests.go            # Поиск тестов (get_lis_tests), разбор упакованного ответа
+│       │   └── tests_test.go       # Тесты разбора ответа get_lis_tests
+│       ├── report/
+│       │   ├── service.go          # Create/Run/Get/List/Delete + агрегация по возрасту
+│       │   └── period.go           # Расчёт дат для prev_week, prev_month, last_N_days
+│       ├── scheduler/
+│       │   └── scheduler.go        # Cron (robfig/cron v3), тикер 1 мин, запуск отчётов
+│       ├── secret/
+│       │   └── secret.go           # AES-GCM шифрование секретов (API-ключ ЛИС, пароль LDAP)
+│       ├── settings/
+│       │   └── settings.go         # Чтение/запись system_settings, кэш, Params для анализа
+│       └── stats/
+│           ├── descriptive.go      # Describe: описательная статистика, bias index, фильтр выбросов
+│           ├── compare.go          # Compare: Δ медианы, Манн–Уитни, Ходжес–Леман, возрастные группы
+│           ├── trend.go            # AnalyzeTrend: EWMA, CUSUM, правила Вестгарда, тренд 7T
+│           ├── hypothesis.go       # MannWhitney, HodgesLehmann, KruskalWallis, ChiSquareSF
+│           └── stats_test.go       # 19 тестов (descriptive, compare, trend, hypothesis, фильтры)
+│
+├── frontend/                       # React + TypeScript + Tailwind
+│   ├── Dockerfile                  # node:20-alpine (сборка) → nginx:1.27-alpine
+│   ├── nginx.conf                  # /api/ и /health → backend:8080, SPA fallback
+│   ├── index.html
+│   ├── package.json / package-lock.json
+│   ├── vite.config.ts
+│   ├── tailwind.config.js
+│   ├── tsconfig.json
+│   └── src/
+│       ├── main.tsx                # Точка входа React
+│       ├── App.tsx                 # Маршруты (react-router v6)
+│       ├── index.css               # Tailwind + кастомные классы (card, btn, input, tag-*)
+│       ├── i18n/
+│       │   ├── index.ts            # Функция t(key, params?)
+│       │   └── ru.json             # Все строки UI на русском (367+ ключей)
+│       ├── lib/
+│       │   ├── api.ts              # axios-клиент, JWT из localStorage
+│       │   ├── types.ts            # TypeScript-интерфейсы (Report, Summary, TrendResult, ...)
+│       │   ├── format.ts           # fmt, fmtDate, fmtDateTime, fmtP, fmtSigned, sexLabel
+│       │   ├── hooks.ts            # useTests, useAgeRanges (React Query)
+│       │   └── store.ts            # Zustand: текущий пользователь, токен
+│       ├── components/
+│       │   ├── DataTable.tsx       # Таблица (фиксированный заголовок, пустое состояние)
+│       │   ├── Flags.tsx           # Отображение флагов анализа (цвет по уровню)
+│       │   ├── Layout.tsx          # Боковая навигация, заголовок
+│       │   ├── Modal.tsx           # Модальные окна (85vh при наличии вкладок)
+│       │   ├── PasswordInput.tsx   # Поле пароля с кнопкой «показать»
+│       │   ├── Pickers.tsx         # SexSelect, DateRangePicker, TestPicker
+│       │   ├── ChartControls.tsx   # Контролы масштаба оси Y (авто / min-max)
+│       │   └── ui.tsx              # PageHeader, Kpi, Field, ErrorBox, StatusTag, Spinner
+│       └── pages/
+│           ├── Login.tsx           # Страница входа
+│           ├── Reports.tsx         # Список отчётов + форма создания (с фильтром выбросов)
+│           ├── ReportDetail.tsx    # Детали отчёта: KPI, диаграмма рассеяния, дневная динамика
+│           ├── Compare.tsx         # Сравнение двух отчётов
+│           ├── Trend.tsx           # Тренд: EWMA/CUSUM графики с Brush, масштаб оси Y
+│           ├── Schedules.tsx       # Регулярные отчёты по расписанию
+│           ├── Tests.tsx           # Справочник тестов + поиск в ЛИС
+│           ├── AgeRanges.tsx       # Справочник возрастных диапазонов
+│           └── admin/
+│               ├── Settings.tsx    # Настройки ЛИС/LDAP/анализа + кнопки проверки соединения
+│               └── Users.tsx       # Управление пользователями
+│
+├── scripts/
+│   ├── install.sh                  # docker compose build + up
+│   ├── update.sh                   # git pull + пересборка + перезапуск
+│   ├── backup-db.sh                # pg_dump в backups/ (хранятся 14 последних)
+│   └── restore-db.sh               # Восстановление из дампа
+│
+├── docs/
+│   ├── API.md                      # REST API: маршруты, параметры, коды ошибок, методы ЛИС
+│   ├── ANALYSIS_BEST_PRACTICES.md  # PBRTQC: методики, пороги, интерпретация
+│   ├── DEPLOY.md                   # Установка, обслуживание, переменные окружения
+│   └── PROJECT_STRUCTURE.md        # Этот файл
+│
+├── docker-compose.yml              # db (postgres:16) + backend + frontend
+├── setup-env.sh                    # Интерактивная генерация .env
+├── Makefile                        # Цели: setup, up, down, restart, logs, ps, build, test, backup, update
+├── .env.example                    # Шаблон переменных окружения
+├── .gitignore                      # node_modules, dist, .env, SETUP_INFO.txt, backups/
+├── .gitattributes                  # LF для sh/sql/go
+├── .dockerignore
+├── VERSION                         # Текущая версия (0.1.0)
+├── README.md                       # Возможности, стек, быстрый старт, документация
+└── ROADMAP.md                      # Дорожная карта (✅ только проверенное кодом)
+```
+
+## Схема БД
+
+| Таблица | Назначение |
+|---|---|
+| `system_settings` | Настройки ключ/значение; секреты зашифрованы AES-GCM |
+| `users` | Пользователи (local / ldap), роли admin/user |
+| `tests_catalog` | Справочник тестов (code, name, unit, lis_id) |
+| `age_ranges` | Возрастные диапазоны (code, ageFrom, ageTo) |
+| `schedules` | Регулярные отчёты (cron, period_type, test, sex) |
+| `reports` | Отчёт за период (тест, пол, даты, статус, flags, age_groups, analysis_opts) |
+| `report_items` | Результат по одному возрастному диапазону (stats JSONB, observations JSONB) |
+
+## Маршруты API (краткая карта)
+
+```
+GET  /health, /api/health                   # Статус сервиса
+POST /api/auth/login                        # Вход
+GET  /api/auth/me                           # Текущий пользователь
+
+GET  /api/tests                             # Список тестов
+GET  /api/age-ranges                        # Список возрастных диапазонов
+GET  /api/lis/tests?search=                 # Поиск тестов в ЛИС
+
+GET  /api/reports                           # Список отчётов
+POST /api/reports                           # Создать отчёт
+GET  /api/reports/compare?report_a=&report_b=  # Сравнение двух отчётов
+GET  /api/reports/trend?test_code=&sex=...  # Тренд по серии отчётов
+GET  /api/reports/{id}                      # Детали отчёта
+GET  /api/reports/{id}/items/{itemId}       # Данные возрастного диапазона
+POST /api/reports/{id}/rerun                # Перезапустить отчёт
+
+GET  /api/schedules                         # Список расписаний
+
+# Только admin:
+POST/PUT/DELETE /api/tests[/{id}]
+POST /api/tests/import, /api/tests/import-lis
+POST/PUT/DELETE /api/age-ranges[/{id}]
+DELETE /api/reports/{id}
+POST/PUT/DELETE /api/schedules[/{id}]
+POST /api/schedules/{id}/run
+GET/PUT /api/admin/settings
+POST /api/admin/settings/test-lis
+POST /api/admin/settings/test-ldap
+GET/POST/PUT/DELETE /api/admin/users[/{id}]
+```

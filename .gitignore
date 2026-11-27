@@ -1,0 +1,10 @@
+.env
+SETUP_INFO.txt
+backups/
+frontend/node_modules/
+frontend/dist/
+frontend/tsconfig.tsbuildinfo
+*.log
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,51 @@
+import { useMemo, useState } from 'react';
+import { t } from '../i18n';
+import type { AgeRange, TestItem } from '../lib/types';
+
+/** Выбор теста из справочника с поиском по коду/названию. */
+export function TestPicker({ tests, value, onChange }: { tests: TestItem[]; value: number | null; onChange: (id: number | null) => void }) {
+  const [q, setQ] = useState('');
+  const list = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    const act = tests.filter((x) => x.isActive || x.id === value);
+    return s ? act.filter((x) => x.code.toLowerCase().includes(s) || x.name.toLowerCase().includes(s)) : act;
+  }, [tests, q, value]);
+  return (
+    <div className="grid gap-2">
+      <input className="input" placeholder={t('picker.testSearch')} value={q} onChange={(e) => setQ(e.target.value)} />
+      <select className="input" size={6} value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
+        {list.map((x) => (
+          <option key={x.id} value={x.id}>{x.code} — {x.name}{x.unit ? ` (${x.unit})` : ''}</option>
+        ))}
+      </select>
+      {list.length === 0 && <span className="text-[12px] text-muted">{t('picker.noTests')}</span>}
+    </div>
+  );
+}
+
+/** Выбор диапазонов возрастов (пусто = все активные). */
+export function AgeRangePicker({ ranges, value, onChange }: { ranges: AgeRange[]; value: number[]; onChange: (ids: number[]) => void }) {
+  const act = ranges.filter((r) => r.isActive);
+  const toggle = (id: number) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+  return (
+    <div className="grid gap-1">
+      <div className="flex flex-wrap gap-2">
+        {act.map((r) => (
+          <label key={r.id} className={`cursor-pointer rounded-[20px] border px-3 py-1 text-[13px] ${value.includes(r.id) ? 'border-brand bg-[#eef4ff] text-[#225bb0]' : 'border-line text-ink'}`}>
+            <input type="checkbox" className="hidden" checked={value.includes(r.id)} onChange={() => toggle(r.id)} />
+            {r.name} <span className="text-muted">({r.ageFrom}–{r.ageTo})</span>
+          </label>
+        ))}
+      </div>
+      <span className="text-[12px] text-muted">{t('picker.ageRangesHint')}</span>
+    </div>
+  );
+}
+
+export function SexSelect({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  return (
+    <select className="input" value={value} onChange={(e) => onChange(Number(e.target.value))}>
+      {[0, 1, 2].map((s) => <option key={s} value={s}>{t(`sex.${s}`)}</option>)}
+    </select>
+  );
+}

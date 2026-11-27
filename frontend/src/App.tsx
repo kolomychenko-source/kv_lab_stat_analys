@@ -1,0 +1,64 @@
+import { useEffect, useState } from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { useAuth } from './lib/store';
+import { api } from './lib/api';
+import type { User } from './lib/types';
+import { t } from './i18n';
+import Layout from './components/Layout';
+import Login from './pages/Login';
+import Reports from './pages/Reports';
+import ReportDetail from './pages/ReportDetail';
+import Compare from './pages/Compare';
+import Trend from './pages/Trend';
+import Schedules from './pages/Schedules';
+import Tests from './pages/Tests';
+import AgeRanges from './pages/AgeRanges';
+import Settings from './pages/admin/Settings';
+import Users from './pages/admin/Users';
+
+function AdminOnly({ children }: { children: JSX.Element }) {
+  const user = useAuth((s) => s.user);
+  return user?.role === 'admin' ? children : <Navigate to="/reports" replace />;
+}
+
+export default function App() {
+  const { token, user, setUser, logout } = useAuth();
+  const [checking, setChecking] = useState(!!token && !user);
+
+  useEffect(() => {
+    if (!token || user) { setChecking(false); return; }
+    setChecking(true);
+    api.get<{ user: User }>('/auth/me')
+      .then((r) => setUser(r.data.user))
+      .catch(() => logout())
+      .finally(() => setChecking(false));
+  }, [token, user, setUser, logout]);
+
+  if (!token) {
+    return (
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route path="*" element={<Navigate to="/login" replace />} />
+      </Routes>
+    );
+  }
+  if (checking || !user) return <div className="h-full flex items-center justify-center text-muted">{t('common.loading')}</div>;
+
+  return (
+    <Routes>
+      <Route path="/login" element={<Navigate to="/reports" replace />} />
+      <Route element={<Layout />}>
+        <Route path="/reports" element={<Reports />} />
+        <Route path="/reports/:id" element={<ReportDetail />} />
+        <Route path="/compare" element={<Compare />} />
+        <Route path="/trend" element={<Trend />} />
+        <Route path="/schedules" element={<Schedules />} />
+        <Route path="/tests" element={<Tests />} />
+        <Route path="/age-ranges" element={<AgeRanges />} />
+        <Route path="/admin/settings" element={<AdminOnly><Settings /></AdminOnly>} />
+        <Route path="/admin/users" element={<AdminOnly><Users /></AdminOnly>} />
+        <Route path="*" element={<Navigate to="/reports" replace />} />
+      </Route>
+    </Routes>
+  );
+}

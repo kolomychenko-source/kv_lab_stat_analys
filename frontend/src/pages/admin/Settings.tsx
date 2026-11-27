@@ -1,0 +1,124 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '../../lib/api';
+import type { CheckResult, SettingItem } from '../../lib/types';
+import { t } from '../../i18n';
+import PasswordInput from '../../components/PasswordInput';
+import { CheckButton, ErrorBox, Field, PageHeader } from '../../components/ui';
+
+/** Значение-заглушка секрета, которое отдаёт бэкенд (не перезаписывает сохранённый секрет). */
+const MASK = '*'.repeat(8);
+
+type Kind = 'text' | 'number' | 'bool' | 'secret';
+interface Def { key: string; kind: Kind; mono?: boolean; step?: string }
+
+const SECTIONS: { id: string; defs: Def[]; check?: 'lis' | 'ldap' }[] = [
+  {
+    id: 'lis', check: 'lis', defs: [
+      { key: 'lis_api_url', kind: 'text', mono: true },
+      { key: 'lis_api_key', kind: 'secret' },
+      { key: 'lis_api_method', kind: 'text', mono: true },
+      { key: 'lis_tests_method', kind: 'text', mono: true },
+      { key: 'lis_timeout_sec', kind: 'number' },
+      { key: 'lis_test_code', kind: 'text', mono: true },
+    ],
+  },
+  {
+    id: 'ldap', check: 'ldap', defs: [
+      { key: 'ldap_enabled', kind: 'bool' },
+      { key: 'ldap_host', kind: 'text', mono: true },
+      { key: 'ldap_port', kind: 'number' },
+      { key: 'ldap_use_tls', kind: 'bool' },
+      { key: 'ldap_base_dn', kind: 'text', mono: true },
+      { key: 'ldap_bind_dn', kind: 'text', mono: true },
+      { key: 'ldap_bind_password', kind: 'secret' },
+      { key: 'ldap_user_filter', kind: 'text', mono: true },
+      { key: 'ldap_auto_create', kind: 'bool' },
+    ],
+  },
+  {
+    id: 'analysis', defs: [
+      { key: 'analysis_min_n', kind: 'number' },
+      { key: 'analysis_bias_index_threshold', kind: 'number', step: '0.5' },
+      { key: 'analysis_shift_threshold_pct', kind: 'number', step: '0.5' },
+      { key: 'analysis_p_value', kind: 'number', step: '0.001' },
+      { key: 'analysis_ewma_lambda', kind: 'number', step: '0.05' },
+      { key: 'analysis_baseline_points', kind: 'number' },
+    ],
+  },
+];
+
+export default function Settings() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['settings'], queryFn: async () => (await api.get<SettingItem[]>('/admin/settings')).data ?? [] });
+  const [form, setForm] = useState<Record<string, string>>({});
+  const [saved, setSaved] = useState(false);
+  const meta = useMemo(() => Object.fromEntries((q.data ?? []).map((s) => [s.key, s])), [q.data]);
+
+  useEffect(() => {
+    if (q.data) setForm(Object.fromEntries(q.data.map((s) => [s.key, s.value])));
+  }, [q.data]);
+
+  const set = (k: string, v: string) => { setForm((f) => ({ ...f, [k]: v })); setSaved(false); };
+
+  const save = useMutation({
+    mutationFn: async () => (await api.put<SettingItem[]>('/admin/settings', form)).data,
+    onSuccess: (d) => { qc.setQueryData(['settings'], d); setSaved(true); },
+  });
+
+  const check = (kind: 'lis' | 'ldap') => async () => (await api.post<CheckResult>(`/admin/settings/test-${kind}`, form)).data;
+
+  const renderField = (d: Def) => {
+    const v = form[d.key] ?? '';
+    const label = t(`settings.key.${d.key}`);
+    const hintKey = `settings.hint.${d.key}`;
+    const hint = t(hintKey) !== hintKey ? t(hintKey) : undefined;
+    if (d.kind === 'bool') {
+      return (
+        <label key={d.key} className="flex items-center gap-2 text-[14px] self-end pb-2">
+          <input type="checkbox" checked={v === 'true'} onChange={(e) => set(d.key, e.target.checked ? 'true' : 'false')} /> {label}
+        </label>
+      );
+    }
+    if (d.kind === 'secret') {
+      const isSet = meta[d.key]?.isSet;
+      return (
+        <Field key={d.key} label={label} hint={isSet ? t('settings.secretSet') : t('settings.secretNotSet')}>
+          <PasswordInput value={v} onChange={(x) => set(d.key, x)}
+            placeholder={isSet ? MASK : ''} />
+        </Field>
+      );
+    }
+    return (
+      <Field key={d.key} label={label} hint={hint}>
+        <input className={`input ${d.mono ? 'font-mono' : ''}`} type={d.kind === 'number' ? 'number' : 'text'} step={d.step}
+          value={v} onChange={(e) => set(d.key, e.target.value)} />
+      </Field>
+    );
+  };
+
+  return (
+    <>
+      <PageHeader title={t('settings.header')} sub={t('settings.sub')}
+        actions={<button className="btn" disabled={save.isPending || q.isLoading} onClick={() => save.mutate()}>{t('common.save')}</button>} />
+      <ErrorBox error={q.error || save.error} />
+      {saved && <div className="tag-ok inline-block mb-3">{t('settings.saved')}</div>}
+      {q.isLoading ? <div className="text-muted">{t('common.loading')}</div> : (
+        <div className="grid gap-5">
+          {SECTIONS.map((s) => (
+            <section key={s.id} className="card p-5">
+              <h2 className="text-[16px] font-semibold m-0 mb-1">{t(`settings.section.${s.id}`)}</h2>
+              <p className="sub m-0 mb-4">{t(`settings.sectionHint.${s.id}`)}</p>
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">{s.defs.map(renderField)}</div>
+              {s.check && (
+                <div className="mt-4 pt-4 border-t border-line">
+                  <CheckButton run={check(s.check)} label={t('settings.check')} />
+                </div>
+              )}
+            </section>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}

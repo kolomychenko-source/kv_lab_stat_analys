@@ -1,0 +1,28 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body, #root { height: 100%; }
+body { margin: 0; background: #f6f8fb; color: #1d2939; font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif; }
+
+@layer components {
+  .card { @apply bg-white border border-line rounded-card shadow-[0_3px_12px_#1018280a]; }
+  .panel { @apply card p-[18px]; }
+  .btn { @apply inline-flex items-center gap-2 rounded-[9px] px-[15px] py-[9px] bg-brand text-white font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed; }
+  .btn-secondary { @apply btn bg-[#eef4ff] text-[#225bb0]; }
+  .btn-danger { @apply btn bg-[#fff0f0] text-[#b42318]; }
+  .btn-sm { @apply px-[10px] py-[5px] text-[13px]; }
+  .input { @apply w-full border border-[#d0d5dd] rounded-[9px] px-[10px] py-[8px] text-ink bg-white outline-none focus:border-brand; }
+  .field { @apply grid gap-[6px] text-[13px] text-muted; }
+  .label { @apply text-[12px] text-muted; }
+  .num { @apply text-[24px] font-bold mt-[5px]; }
+  .tag { @apply inline-block rounded-[20px] px-2 py-[2px] text-[11px] whitespace-nowrap; }
+  .tag-ok { @apply tag bg-[#e6f8f0] text-[#087443]; }
+  .tag-high { @apply tag bg-[#fff0f0] text-[#b42318]; }
+  .tag-low { @apply tag bg-[#fff5df] text-[#9a6700]; }
+  .tag-info { @apply tag bg-[#eef4ff] text-[#225bb0]; }
+  .tag-muted { @apply tag bg-[#f2f4f7] text-muted; }
+  .h1 { @apply text-[27px] font-bold m-0 mb-[6px]; }
+  .h2 { @apply text-[17px] font-semibold m-0; }
+  .sub { @apply text-muted text-[13px]; }
+}

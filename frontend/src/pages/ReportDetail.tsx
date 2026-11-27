@@ -1,0 +1,299 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Bar, BarChart, Brush, CartesianGrid, ComposedChart, Legend, Line, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis,
+} from 'recharts';
+import { api } from '../lib/api';
+import type { AgeGroupStat, DaySummary, Report, ReportItem, Summary } from '../lib/types';
+import { t } from '../i18n';
+import { fmt, fmtDate, fmtDateTime, fmtP, sexLabel } from '../lib/format';
+import DataTable, { Column } from '../components/DataTable';
+import Flags from '../components/Flags';
+import { ErrorBox, Field, Kpi, PageHeader, StatusTag } from '../components/ui';
+import { defaultYScale, YScale, YScaleControls, yDomain } from '../components/ChartControls';
+
+const MEDIAN = '#7847c7';
+const dayMs = (s: string) => new Date(s.slice(0, 10) + 'T00:00:00').getTime();
+const dirTag = (d: string) =>
+  d === 'higher' || d === 'up' ? <span className="tag-high">{t(`direction.${d}`)}</span>
+    : d === 'lower' || d === 'down' ? <span className="tag-low">{t(`direction.${d}`)}</span>
+      : <span className="tag-muted">{t(`direction.${d || 'none'}`)}</span>;
+
+const DAILY_EWMA_LAMBDA = 0.2;
+
+interface DailyPoint extends DaySummary {
+  label: string;
+  medianIncl: number | null; // медиана неисключённого дня (линия/точки)
+  medianExcl: number | null; // медиана исключённого по мин. N дня (серые точки)
+  ewma: number | null;
+}
+
+/** buildDaily — данные дневного графика: EWMA (λ=0.2) считается только по неисключённым дням. */
+function buildDaily(byDate: DaySummary[]): DailyPoint[] {
+  let ewma: number | null = null;
+  return byDate.map((d) => {
+    if (!d.excluded) ewma = ewma == null ? d.median : DAILY_EWMA_LAMBDA * d.median + (1 - DAILY_EWMA_LAMBDA) * ewma;
+    return {
+      ...d, label: fmtDate(d.date), medianIncl: d.excluded ? null : d.median, medianExcl: d.excluded ? d.median : null,
+      ewma: d.excluded ? null : ewma,
+    };
+  });
+}
+
+function DailyTooltip({ active, payload }: { active?: boolean; payload?: { payload: DailyPoint }[] }) {
+  const d = payload?.[0]?.payload;
+  if (!active || !d) return null;
+  return (
+    <div className="card p-2 text-[12px] grid gap-0.5">
+      <b>{d.label}{d.excluded && <span className="tag-muted ml-2">{t('report.excluded')}</span>}</b>
+      <span>N: {d.n}</span>
+      <span>{t('report.dayMedian')}: {fmt(d.median)}</span>
+      <span>{t('report.movingMedian')}: {fmt(d.movingMedian)}</span>
+      <span>{t('report.ewmaDaily')}: {fmt(d.ewma)}</span>
+      <span>{t('report.min')} / {t('report.max')}: {fmt(d.min)} / {fmt(d.max)}</span>
+    </div>
+  );
+}
+
+function DailyTrend({ s }: { s: Summary }) {
+  const data = useMemo(() => buildDaily(s.byDate), [s.byDate]);
+  const [y, setY] = useState<YScale>(defaultYScale);
+  const excluded = data.filter((d) => d.excluded).length;
+  return (
+    <div className="panel">
+      <h2 className="h2 mb-1">{t('report.dailyTrend')}</h2>
+      <div className="text-[12px] text-muted mb-2">
+        {t('report.dailyTrendHint')} · λ={DAILY_EWMA_LAMBDA} · {t('report.zoomHint')}
+        {excluded > 0 && <> · {t('report.excludedDays', { n: excluded })}</>}
+      </div>
+      <YScaleControls value={y} onChange={setY} />
+      <div style={{ height: 360 }}>
+        <ResponsiveContainer>
+          <ComposedChart data={data} margin={{ top: 10, right: 20, bottom: 0, left: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" />
+            <XAxis dataKey="label" fontSize={11} />
+            <YAxis fontSize={11} domain={yDomain(y)} allowDataOverflow={!y.auto} />
+            <ZAxis dataKey="n" range={[25, 220]} name="N" />
+            <Tooltip content={<DailyTooltip />} />
+            <Legend />
+            {s.refHigh != null && <ReferenceLine y={s.refHigh} stroke="#d92d20" strokeDasharray="5 4" label={t('report.refHighShort')} />}
+            {s.refLow != null && <ReferenceLine y={s.refLow} stroke="#dc6803" strokeDasharray="5 4" label={t('report.refLowShort')} />}
+            <ReferenceLine y={s.median} stroke={MEDIAN} strokeDasharray="2 3" label={{ value: t('report.medianPeriod'), fontSize: 11 }} />
+            <Line dataKey="medianIncl" name={t('report.dayMedian')} stroke="#1570ef" dot={false} connectNulls isAnimationActive={false} />
+            <Scatter dataKey="medianIncl" name="N" fill="#1570ef" legendType="none" isAnimationActive={false} />
+            {excluded > 0 && <Scatter dataKey="medianExcl" name={t('report.excluded')} fill="#98a2b3" isAnimationActive={false} />}
+            <Line dataKey="movingMedian" name={t('report.movingMedian')} stroke="#dc6803" strokeDasharray="6 4" dot={false} connectNulls isAnimationActive={false} />
+            <Line dataKey="ewma" name={t('report.ewmaDaily')} stroke="#12b76a" strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />
+            <Brush dataKey="label" height={25} stroke="#1570ef" />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  );
+}
+
+function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
+  const s = item.stats;
+  const obs = useQuery({
+    queryKey: ['report-item', reportId, item.id],
+    queryFn: async () => (await api.get<ReportItem>(`/reports/${reportId}/items/${item.id}`)).data,
+    enabled: item.status === 'done',
+  });
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const allPoints = useMemo(() => (obs.data?.observations ?? []).map((o) => ({ x: dayMs(o.date), y: o.value, status: o.status, age: o.age })), [obs.data]);
+  const points = useMemo(() => {
+    const lo = dateFrom ? dayMs(dateFrom) : -Infinity;
+    const hi = dateTo ? dayMs(dateTo) : Infinity;
+    return allPoints.filter((p) => p.x >= lo && p.x <= hi);
+  }, [allPoints, dateFrom, dateTo]);
+  const isOutlier = (y: number) => !!s && ((s.filterLow != null && y < s.filterLow) || (s.filterHigh != null && y > s.filterHigh));
+  const byStatus = (st: string) => points.filter((p) => !isOutlier(p.y) && (st === 'other' ? !['high', 'low', 'normal'].includes(p.status) : p.status === st));
+  const outliers = points.filter((p) => isOutlier(p.y));
+  const dates = (s?.byDate ?? []).map((d) => d.date.slice(0, 10));
+  const minDate = dates[0] ?? '';
+  const maxDate = dates[dates.length - 1] ?? '';
+
+  if (item.status === 'error') return <ErrorBox error={{ message: item.error || t('status.error') }} />;
+  if (!s) return <div className="sub">{t('report.noStats')}</div>;
+
+  const dayCols: Column<DaySummary>[] = [
+    { key: 'date', title: t('report.colDate'), render: (d) => <>{fmtDate(d.date)}{d.excluded && <span className="tag-muted ml-2">{t('report.excluded')}</span>}</> },
+    { key: 'n', title: 'N', render: (d) => d.n, align: 'right' },
+    { key: 'median', title: t('report.median'), render: (d) => fmt(d.median), align: 'right' },
+    { key: 'mm', title: t('report.movingMedian'), render: (d) => fmt(d.movingMedian), align: 'right' },
+    { key: 'mean', title: t('report.mean'), render: (d) => fmt(d.mean), align: 'right' },
+    { key: 'min', title: t('report.min'), render: (d) => fmt(d.min), align: 'right' },
+    { key: 'max', title: t('report.max'), render: (d) => fmt(d.max), align: 'right' },
+    { key: 'normal', title: t('report.normal'), render: (d) => d.normal, align: 'right' },
+    { key: 'high', title: t('report.high'), render: (d) => <span className="text-bad">{d.high}</span>, align: 'right' },
+    { key: 'low', title: t('report.low'), render: (d) => <span className="text-[#9a6700]">{d.low}</span>, align: 'right' },
+  ];
+
+  return (
+    <div className="grid gap-4">
+      {!s.sufficient && <div className="tag-low w-fit">{t('report.insufficient')}</div>}
+      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3">
+        <Kpi label="N" value={s.n} />
+        <Kpi label={t('report.median')} value={fmt(s.median)} tone="med" unit={`${t('report.ci95')}: ${fmt(s.medianCi?.[0])} – ${fmt(s.medianCi?.[1])}`} />
+        <Kpi label={t('report.mean')} value={fmt(s.mean)} unit={`SD ${fmt(s.sd)} · CV ${fmt(s.cv, 1)}%`} />
+        <Kpi label={t('report.pctHigh')} value={`${fmt(s.pctHigh, 1)}%`} tone={s.pctHigh > s.pctLow ? 'bad' : undefined} unit={`${s.high} ${t('report.ofN', { n: s.n })}`} />
+        <Kpi label={t('report.pctLow')} value={`${fmt(s.pctLow, 1)}%`} tone={s.pctLow > s.pctHigh ? 'warn' : undefined} unit={`${s.low} ${t('report.ofN', { n: s.n })}`} />
+        <Kpi label={t('report.biasIndex')} value={fmt(s.biasIndex, 1)} tone={Math.abs(s.biasIndex) >= 20 ? 'bad' : 'ok'} unit={t('report.biasIndexHint')} />
+      </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3">
+        <Kpi label="Q1 / Q3" value={`${fmt(s.q1)} / ${fmt(s.q3)}`} />
+        <Kpi label={t('report.trimmedMean')} value={fmt(s.trimmedMean)} />
+        <Kpi label={t('report.minMax')} value={`${fmt(s.min)} – ${fmt(s.max)}`} />
+        <Kpi label={t('report.refRange')} value={s.refLow != null || s.refHigh != null ? `${fmt(s.refLow)} – ${fmt(s.refHigh)}` : '—'} />
+        <Kpi label={t('report.normMedian')} value={fmt(s.normMedian, 3)} unit={t('report.normMedianHint')} />
+        <Kpi label={t('report.noNorm')} value={s.noNorm} />
+      </div>
+      {s.outlierMethod && s.outlierMethod !== 'none' && (
+        <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3">
+          <Kpi label={t('report.outlierMethod')} value={t(`outlierMethod.${s.outlierMethod}`)} />
+          <Kpi label={t('report.filteredN')} value={s.filteredN ?? 0} tone={(s.filteredN ?? 0) > 0 ? 'warn' : undefined} unit={t('report.ofN', { n: s.n + (s.filteredN ?? 0) })} />
+          <Kpi label={t('report.filterBounds')} value={s.filterLow != null ? `${fmt(s.filterLow)} – ${fmt(s.filterHigh)}` : '—'} />
+        </div>
+      )}
+      <div className="panel"><h2 className="h2 mb-3">{t('report.flags')}</h2><Flags flags={s.flags} /></div>
+      <div className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
+        <div className="panel">
+          <h2 className="h2 mb-2">{t('report.scatter')}</h2>
+          <div className="flex flex-wrap items-end gap-3 mb-2">
+            <Field label={t('report.dateFrom')}>
+              <input type="date" className="input py-1" min={minDate} max={dateTo || maxDate} value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+            </Field>
+            <Field label={t('report.dateTo')}>
+              <input type="date" className="input py-1" min={dateFrom || minDate} max={maxDate} value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+            </Field>
+            {(dateFrom || dateTo) && <button className="btn-secondary" onClick={() => { setDateFrom(''); setDateTo(''); }}>{t('report.resetRange')}</button>}
+          </div>
+          <div style={{ height: 340 }}>
+            <ResponsiveContainer>
+              <ScatterChart margin={{ top: 10, right: 20, bottom: 10, left: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis dataKey="x" type="number" domain={['dataMin', 'dataMax']} tickFormatter={(v) => new Date(v).toLocaleDateString('ru-RU')} />
+                <YAxis dataKey="y" type="number" />
+                <Tooltip formatter={(v: number, n: string) => (n === 'x' ? new Date(v).toLocaleDateString('ru-RU') : fmt(v))} />
+                <Legend />
+                {s.refHigh != null && <ReferenceLine y={s.refHigh} stroke="#d92d20" strokeDasharray="5 4" label={t('report.refHighShort')} />}
+                {s.refLow != null && <ReferenceLine y={s.refLow} stroke="#dc6803" strokeDasharray="5 4" label={t('report.refLowShort')} />}
+                <ReferenceLine y={s.median} stroke={MEDIAN} strokeWidth={2} label={t('report.median')} />
+                <ReferenceLine y={s.mean} stroke="#1570ef" strokeDasharray="2 3" label={t('report.mean')} />
+                <Scatter name={t('report.normal')} data={byStatus('normal')} fill="#12b76a" />
+                <Scatter name={t('report.high')} data={byStatus('high')} fill="#d92d20" />
+                <Scatter name={t('report.low')} data={byStatus('low')} fill="#dc6803" />
+                <Scatter name={t('report.noNormShort')} data={byStatus('other')} fill="#98a2b3" />
+                {outliers.length > 0 && <Scatter name={t('report.filteredN')} data={outliers} fill="#ffffff" stroke="#344054" />}
+              </ScatterChart>
+            </ResponsiveContainer>
+          </div>
+          {obs.isLoading && <div className="sub">{t('common.loading')}</div>}
+        </div>
+        <div className="panel">
+          <h2 className="h2 mb-2">{t('report.byDateChart')}</h2>
+          <div style={{ height: 340 }}>
+            <ResponsiveContainer>
+              <BarChart data={s.byDate.map((d) => ({ ...d, label: fmtDate(d.date) }))}>
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis dataKey="label" />
+                <YAxis allowDecimals={false} />
+                <Tooltip />
+                <Legend />
+                <Bar dataKey="normal" stackId="a" fill="#12b76a" name={t('report.normal')} />
+                <Bar dataKey="high" stackId="a" fill="#d92d20" name={t('report.high')} />
+                <Bar dataKey="low" stackId="a" fill="#dc6803" name={t('report.low')} />
+                <Bar dataKey="noNorm" stackId="a" fill="#98a2b3" name={t('report.noNormShort')} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+      {s.byDate.length >= 3 && <DailyTrend s={s} />}
+      <DataTable columns={dayCols} rows={s.byDate} rowKey={(d) => d.date} fill={false} maxHeight={360} />
+    </div>
+  );
+}
+
+export default function ReportDetail() {
+  const { id } = useParams();
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ['report', id],
+    queryFn: async () => (await api.get<Report>(`/reports/${id}`)).data,
+    refetchInterval: (query) => (['pending', 'running'].includes(query.state.data?.status ?? '') ? 2500 : false),
+  });
+  const rerun = useMutation({
+    mutationFn: async () => api.post(`/reports/${id}/rerun`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['report', id] }),
+  });
+  const [sel, setSel] = useState<number | null>(null);
+  const r = q.data;
+  useEffect(() => {
+    if (r?.items?.length && (sel == null || !r.items.some((i) => i.id === sel))) setSel(r.items[0].id);
+  }, [r, sel]);
+
+  if (q.isLoading) return <div className="sub">{t('common.loading')}</div>;
+  if (q.error || !r) return <ErrorBox error={q.error ?? new Error(t('error.not_found'))} />;
+  const busy = r.status === 'pending' || r.status === 'running';
+  const item = r.items?.find((i) => i.id === sel);
+  const ag = r.ageGroups;
+
+  const agCols: Column<AgeGroupStat>[] = [
+    { key: 'name', title: t('report.ageGroup'), render: (g) => <b>{g.name}</b> },
+    { key: 'n', title: 'N', render: (g) => g.n, align: 'right' },
+    { key: 'median', title: t('report.median'), render: (g) => fmt(g.median), align: 'right' },
+    { key: 'normMedian', title: t('report.normMedian'), render: (g) => fmt(g.normMedian, 3), align: 'right' },
+    { key: 'pctHigh', title: t('report.pctHigh'), render: (g) => `${fmt(g.pctHigh, 1)}%`, align: 'right' },
+    { key: 'pctLow', title: t('report.pctLow'), render: (g) => `${fmt(g.pctLow, 1)}%`, align: 'right' },
+    { key: 'bias', title: t('report.biasIndex'), render: (g) => fmt(g.biasIndex, 1), align: 'right' },
+    { key: 'p', title: t('report.pVsRest'), render: (g) => fmtP(g.vsRest?.pValue), align: 'right' },
+    { key: 'ps', title: t('report.probSup'), render: (g) => fmt(g.vsRest?.probSuperiority, 2), align: 'right' },
+    { key: 'dir', title: t('report.direction'), render: (g) => dirTag(g.direction) },
+  ];
+
+  return (
+    <>
+      <PageHeader
+        title={r.title || `${r.testCode} — ${r.testName}`}
+        sub={`${r.testCode} ${r.testName} · ${sexLabel(r.sex)} · ${fmtDate(r.dateFrom)} — ${fmtDate(r.dateTo)} · ${t(`source.${r.source || 'manual'}`)} · ${fmtDateTime(r.createdAt)}`}
+        actions={<>
+          <Link className="btn-secondary" to={`/compare?a=${r.id}`}>{t('report.compareWith')}</Link>
+          <Link className="btn-secondary" to={`/trend?test_code=${encodeURIComponent(r.testCode)}&sex=${r.sex}`}>{t('report.toTrend')}</Link>
+          <button className="btn" disabled={busy || rerun.isPending} onClick={() => rerun.mutate()}>{t('report.rerun')}</button>
+        </>}
+      />
+      <div className="flex items-center gap-3 mb-4"><StatusTag status={r.status} />{busy && <span className="sub">{t('report.inProgress')}</span>}</div>
+      <ErrorBox error={rerun.error} />
+      {r.error && <ErrorBox error={{ message: r.error }} />}
+      <div className="panel mb-4"><h2 className="h2 mb-3">{t('report.overallFlags')}</h2><Flags flags={r.flags} /></div>
+      {ag && ag.groups?.length > 0 && (
+        <div className="panel mb-4 grid gap-3">
+          <div className="flex justify-between flex-wrap gap-2">
+            <h2 className="h2">{t('report.ageGroupsTitle')}</h2>
+            {ag.kruskalWallis && <span className="sub">{t('report.kw', { h: fmt(ag.kruskalWallis.h, 2), df: ag.kruskalWallis.df, p: fmtP(ag.kruskalWallis.pValue) })}</span>}
+          </div>
+          <p className="sub m-0">{t('report.ageGroupsHint')}</p>
+          <DataTable columns={agCols} rows={ag.groups} rowKey={(g) => g.code} fill={false} maxHeight={320} />
+          <Flags flags={ag.flags} emptyOk={false} />
+        </div>
+      )}
+      {r.items && r.items.length > 0 && (
+        <>
+          <div className="flex gap-2 flex-wrap mb-4">
+            {r.items.map((i) => (
+              <button key={i.id} onClick={() => setSel(i.id)}
+                className={`rounded-[9px] px-3 py-2 text-[13px] border ${sel === i.id ? 'border-brand bg-[#eef4ff] text-[#225bb0] font-semibold' : 'border-line bg-white'}`}>
+                {i.ageRangeName || t('report.allAges')} <span className="text-muted">({i.ageFrom}–{i.ageTo}) · N={i.n}</span>{' '}
+                <StatusTag status={i.status} />
+              </button>
+            ))}
+          </div>
+          {item && <ItemView key={item.id} reportId={r.id} item={item} />}
+        </>
+      )}
+    </>
+  );
+}
