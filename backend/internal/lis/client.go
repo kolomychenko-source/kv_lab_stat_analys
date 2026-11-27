@@ -199,27 +199,71 @@ func (c *Client) fetchOne(ctx context.Context, q Query) (*Response, []byte, erro
 	}
 	req.Header.Set("Authorization", "Bearer "+c.APIKey)
 	req.Header.Set("Accept", "application/json")
+	start := time.Now()
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return nil, nil, fmt.Errorf("ошибка соединения с API ЛИС: %w", err)
+		return nil, nil, &RequestError{Msg: fmt.Sprintf("ошибка соединения с API ЛИС: %v", err), URL: full, Elapsed: time.Since(start)}
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 200<<20))
+	rerr := func(msg string) *RequestError {
+		return &RequestError{Msg: msg, Status: resp.StatusCode, URL: full, Elapsed: time.Since(start),
+			ContentType: resp.Header.Get("Content-Type"), RequestID: requestID(resp.Header),
+			BodySize: len(body), Body: head(body, 4000)}
+	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("ошибка чтения ответа ЛИС: %w", err)
+		return nil, nil, rerr(fmt.Sprintf("ошибка чтения ответа ЛИС: %v", err))
 	}
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return nil, body, fmt.Errorf("API ЛИС отклонил ключ доступа (HTTP %d)", resp.StatusCode)
+		return nil, body, rerr(fmt.Sprintf("API ЛИС отклонил ключ доступа (HTTP %d)", resp.StatusCode))
 	}
 	if resp.StatusCode >= 300 {
 		// URL запроса (без ключа — он только в заголовке) помогает сверить вызов с Postman.
-		return nil, body, fmt.Errorf("API ЛИС вернул HTTP %d: %s; запрос: GET %s", resp.StatusCode, snippet(body), full)
+		return nil, body, rerr(fmt.Sprintf("API ЛИС вернул HTTP %d: %s; запрос: GET %s", resp.StatusCode, snippet(body), full))
 	}
 	r, err := Parse(body)
 	if err != nil {
-		return nil, body, err
+		return nil, body, rerr(fmt.Sprintf("%v; ответ: %s; запрос: GET %s", err, snippet(body), full))
 	}
 	return r, body, nil
+}
+
+// RequestError — ошибка обращения к API ЛИС с диагностикой для журнала
+// (статус, URL без ключа, время, заголовки, начало тела ответа).
+type RequestError struct {
+	Msg         string
+	Status      int
+	URL         string
+	Elapsed     time.Duration
+	ContentType string
+	RequestID   string
+	BodySize    int
+	Body        string
+}
+
+func (e *RequestError) Error() string { return e.Msg }
+
+// LogFields — пары ключ/значение для applog.
+func (e *RequestError) LogFields() []any {
+	return []any{"http_status", e.Status, "url", e.URL, "elapsed_ms", e.Elapsed.Milliseconds(),
+		"content_type", e.ContentType, "request_id", e.RequestID, "response_bytes", e.BodySize, "response", e.Body}
+}
+
+func requestID(h http.Header) string {
+	for _, k := range []string{"X-Request-Id", "X-Request-ID", "X-Correlation-Id", "Request-Id"} {
+		if v := h.Get(k); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func head(b []byte, n int) string {
+	s := strings.TrimSpace(string(b))
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
 }
 
 func snippet(b []byte) string {

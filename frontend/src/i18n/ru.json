@@ -319,6 +319,7 @@
   "picker.ageRangesHint": "Отметьте возрастные диапазоны для сравнения за один период",
   "picker.noTests": "Справочник тестов пуст — добавьте тесты",
   "picker.testSearch": "Поиск по коду или названию",
+  "picker.selectTest": "— выберите тест —",
   "queryKind.compare": "Сравнение",
   "queryKind.lis_stats": "Данные ЛИС",
   "queryKind.lis_tests": "Поиск тестов ЛИС",

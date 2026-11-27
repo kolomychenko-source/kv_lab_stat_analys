@@ -2,6 +2,7 @@ package lis
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -51,5 +52,24 @@ func TestFetchBothSexesSendsSexAndMerges(t *testing.T) {
 	}
 	if _, err := c.Ping(context.Background(), ""); err != nil {
 		t.Fatalf("ping: %v", err)
+	}
+}
+
+func TestFetchHTTPErrorCarriesDiagnostics(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Request-Id", "req-42")
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte(`{"error":"поле не содержит корректный JSON"}`))
+	}))
+	defer srv.Close()
+	c := New(srv.URL+"/api/v1/query", "k", "", 5*time.Second)
+	_, _, err := c.Fetch(context.Background(), Query{TestCode: "64-01", Sex: 2, AgeFrom: 30, AgeTo: 39, DateFrom: time.Now(), DateTo: time.Now()})
+	var re *RequestError
+	if !errors.As(err, &re) {
+		t.Fatalf("want *RequestError, got %T %v", err, err)
+	}
+	if re.Status != 502 || re.RequestID != "req-42" || !strings.Contains(re.Body, "корректный JSON") || !strings.Contains(re.URL, "AgeFrom=30") {
+		t.Fatalf("bad diagnostics: %+v", re)
 	}
 }

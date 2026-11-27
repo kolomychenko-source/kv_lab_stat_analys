@@ -111,7 +111,7 @@ type Item struct {
 }
 
 const reportCols = `id, title, test_id, test_code, test_name, sex, to_char(date_from,'YYYY-MM-DD'), to_char(date_to,'YYYY-MM-DD'),
-	status, error, source, schedule_id, flags, age_groups, created_by, created_at, finished_at, analysis_opts`
+        status, error, source, schedule_id, flags, age_groups, created_by, created_at, finished_at, analysis_opts`
 
 func scanReport(r pgx.Row) (*Report, error) {
 	var x Report
@@ -199,14 +199,14 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (int64, error) 
 	defer tx.Rollback(ctx)
 	var id int64
 	err = tx.QueryRow(ctx, `INSERT INTO reports (title, test_id, test_code, test_name, sex, date_from, date_to, source, schedule_id, created_by, analysis_opts)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
 		title, req.TestID, code, name, req.Sex, df, dt, req.Source, req.ScheduleID, req.CreatedBy, opts).Scan(&id)
 	if err != nil {
 		return 0, err
 	}
 	for _, a := range ranges {
 		if _, err := tx.Exec(ctx, `INSERT INTO report_items (report_id, age_range_id, age_range_code, age_range_name, age_from, age_to)
-			VALUES ($1,$2,$3,$4,$5,$6)`, id, a.id, a.code, a.name, a.from, a.to); err != nil {
+                        VALUES ($1,$2,$3,$4,$5,$6)`, id, a.id, a.code, a.name, a.from, a.to); err != nil {
 			return 0, err
 		}
 	}
@@ -296,7 +296,13 @@ func (s *Service) Run(ctx context.Context, id int64) (RunResult, error) {
 		}
 		if ferr != nil {
 			failed++
-			applog.Warn("lis", "ошибка запроса к API ЛИС", "report", id, "test", rep.TestCode, "age", it.AgeRangeCode, "err", ferr)
+			kv := []any{"report", id, "test", rep.TestCode, "sex", rep.Sex, "age", it.AgeRangeCode,
+				"age_from", it.AgeFrom, "age_to", it.AgeTo, "date_from", rep.DateFrom, "date_to", rep.DateTo, "err", ferr.Error()}
+			var re *lis.RequestError
+			if errors.As(ferr, &re) {
+				kv = append(kv, re.LogFields()...)
+			}
+			applog.Warn("lis", "ошибка запроса к API ЛИС", kv...)
 			_, _ = s.db.Exec(ctx, `UPDATE report_items SET status='error', error=$2 WHERE id=$1`, it.ID, truncate(ferr.Error(), 1000))
 			continue
 		}
@@ -371,7 +377,7 @@ func (s *Service) items(ctx context.Context, id int64, withObs bool) ([]Item, er
 		obsCol = `observations`
 	}
 	rows, err := s.db.Query(ctx, `SELECT id, age_range_id, age_range_code, age_range_name, age_from, age_to, status, error, n, stats, `+obsCol+`
-		FROM report_items WHERE report_id=$1 ORDER BY age_from, id`, id)
+                FROM report_items WHERE report_id=$1 ORDER BY age_from, id`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -557,7 +563,7 @@ func (s *Service) Trend(ctx context.Context, testCode string, sex int, ageCode s
 		limit = 26
 	}
 	rows, err := s.db.Query(ctx, `SELECT id, to_char(date_from,'YYYY-MM-DD'), to_char(date_to,'YYYY-MM-DD') FROM reports
-		WHERE test_code=$1 AND sex=$2 AND status IN ('done','partial') ORDER BY date_from DESC, id DESC LIMIT $3`, testCode, sex, limit)
+                WHERE test_code=$1 AND sex=$2 AND status IN ('done','partial') ORDER BY date_from DESC, id DESC LIMIT $3`, testCode, sex, limit)
 	if err != nil {
 		return nil, err
 	}
