@@ -10,10 +10,10 @@
 
 **Windows (Docker Desktop + WSL2):**
 ```bat
-setup-env.bat           # cmd.exe — создаёт .env; PowerShell нужен только для генерации секретов
+setup-env.bat           # запускает setup-env.ps1 (вся логика там), создаёт .env
 docker compose up -d --build
 ```
-Требования для Windows: [Docker Desktop](https://docs.docker.com/desktop/install/windows-install/) с WSL2. PowerShell 5+ (входит в Windows 10/11) или [pwsh](https://aka.ms/powershell) для генерации секретов.
+Требования для Windows: [Docker Desktop](https://docs.docker.com/desktop/install/windows-install/) с WSL2. Windows PowerShell 5.1 (входит в Windows 10/11) или [pwsh 7+](https://aka.ms/powershell). Политику выполнения менять не нужно: `setup-env.bat` запускает скрипт с `-ExecutionPolicy Bypass`.
 
 Интерфейс: `http://<сервер>:23100` (на Windows — `http://localhost:23100`). Учётные данные сохраняются в `SETUP_INFO.txt`.
 

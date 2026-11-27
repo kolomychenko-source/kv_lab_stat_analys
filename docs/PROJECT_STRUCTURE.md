@@ -101,7 +101,9 @@ kv_lab_stat_analys/
 │   └── PROJECT_STRUCTURE.md        # Этот файл
 │
 ├── docker-compose.yml              # db (postgres:16) + backend + frontend
-├── setup-env.sh                    # Интерактивная генерация .env
+├── setup-env.sh                    # Интерактивная генерация .env (Linux/macOS)
+├── setup-env.bat                   # Windows: запуск setup-env.ps1
+├── setup-env.ps1                   # Windows: интерактивная генерация .env (PowerShell 5.1/7+)
 ├── Makefile                        # Цели: setup, up, down, restart, logs, ps, build, test, backup, update
 ├── .env.example                    # Шаблон переменных окружения
 ├── .gitignore                      # node_modules, dist, .env, SETUP_INFO.txt, backups/
