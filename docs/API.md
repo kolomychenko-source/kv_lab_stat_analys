@@ -193,7 +193,7 @@
 
 | Ключ | Описание |
 |---|---|
-| `lis_api_url` | URL API ЛИС |
+| `lis_api_url` | Полный URL эндпоинта API ЛИС, например `http://192.168.29.137:6060/api/v1/query` |
 | `lis_api_key` | Ключ API ЛИС (секрет) |
 | `lis_api_method` | Метод получения статистики (по умолчанию `get_lis_test_stats_by_sex_age`) |
 | `lis_tests_method` | Метод поиска тестов (по умолчанию `get_lis_tests`) |

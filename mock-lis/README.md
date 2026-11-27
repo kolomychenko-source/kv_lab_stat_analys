@@ -10,4 +10,4 @@
 `Authorization: Bearer <ключ>`, иначе принимается любой ключ).
 
 В docker: `docker compose -f docker-compose.yml -f docker-compose.mock.yml up -d --build`,
-затем в «Администрирование → Настройки → API ЛИС» указать адрес `http://mock-lis:8080` и любой API-ключ.
+затем в «Администрирование → Настройки → API ЛИС» указать адрес `http://mock-lis:8080/api/v1/query` (полный URL эндпоинта, не просто `http://mock-lis:8080`) и любой API-ключ.

@@ -14,7 +14,7 @@ import (
 
 // DefaultTestsMethod — метод поиска тестов ЛИС по неполному коду или названию.
 //
-//	GET {base}/api/v1/query?method=get_lis_tests&Search=10-D
+//	GET {lis_api_url}?method=get_lis_tests&Search=10-D
 //	Authorization: Bearer <API_KEY>
 const DefaultTestsMethod = "get_lis_tests"
 
@@ -45,7 +45,7 @@ func (c *Client) SearchTests(ctx context.Context, method, search string) ([]LisT
 	if method == "" {
 		method = DefaultTestsMethod
 	}
-	u, err := url.Parse(c.BaseURL + "/api/v1/query")
+	u, err := url.Parse(c.BaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("некорректный адрес API ЛИС: %w", err)
 	}

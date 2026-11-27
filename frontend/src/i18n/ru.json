@@ -474,7 +474,7 @@
   "settings.section.monitoring": "Мониторинг (КВАНИТОРИГ)",
   "settings.sectionHint.analysis": "Пороговые значения для сигналов об отклонениях",
   "settings.sectionHint.ldap": "Вход пользователей по доменной учётной записи",
-  "settings.sectionHint.lis": "Адрес и ключ API ЛИС. Ключ передаётся только в заголовке Authorization: Bearer",
+  "settings.sectionHint.lis": "Адрес и ключ API ЛИС. Адрес — полный URL эндпоинта, включая путь /api/v1/query (например http://192.168.29.137:6060/api/v1/query). Ключ передаётся только в заголовке Authorization: Bearer",
   "settings.sectionHint.logging": "Что записывать в журнал и сколько хранить журнал и статистику",
   "settings.sectionHint.monitoring": "Подключение к внешней системе мониторинга: КВАНИТОРИГ забирает журнал и состояние системы по токену",
   "settings.sub": "Подключение к API ЛИС, LDAP и параметры анализа",

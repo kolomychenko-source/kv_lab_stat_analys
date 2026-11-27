@@ -1,8 +1,11 @@
 // Package lis — клиент внешнего API статистики ЛИС (KVAPI).
 //
+// Настройка lis_api_url — полный URL эндпоинта (например http://192.168.29.137:6060/api/v1/query);
+// клиент использует его как есть и добавляет только параметры запроса.
+//
 // Пример запроса:
 //
-//	GET {base}/api/v1/query?method=get_lis_test_stats_by_sex_age&AgeFrom=30&AgeTo=50
+//	GET {lis_api_url}?method=get_lis_test_stats_by_sex_age&AgeFrom=30&AgeTo=50
 //	    &DateFrom=01.01.2026&DateTo=10.01.2026&Sex=2&TestCode=10-22F
 //	Authorization: Bearer <API_KEY>
 package lis
@@ -85,7 +88,7 @@ func (c *Client) BuildURL(q Query) (string, error) {
 	if c.BaseURL == "" {
 		return "", errors.New("не задан адрес API ЛИС (настройка lis_api_url)")
 	}
-	u, err := url.Parse(c.BaseURL + "/api/v1/query")
+	u, err := url.Parse(c.BaseURL)
 	if err != nil {
 		return "", fmt.Errorf("некорректный адрес API ЛИС: %w", err)
 	}
