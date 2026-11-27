@@ -1,7 +1,8 @@
 // Package lis — клиент внешнего API статистики ЛИС (KVAPI).
 //
 // Настройка lis_api_url — полный URL эндпоинта (например http://192.168.29.137:6060/api/v1/query);
-// клиент использует его как есть и добавляет только параметры запроса.
+// клиент использует его как есть и добавляет только параметры запроса. Если указан только хост
+// (без пути), подставляется /api/v1/query.
 //
 // Пример запроса:
 //
@@ -19,6 +20,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -55,7 +57,7 @@ type Response struct {
 // Query — параметры запроса.
 type Query struct {
 	TestCode string
-	Sex      int // 0 = оба пола (параметр не передаётся), 1 = муж., 2 = жен.
+	Sex      int // 0 = оба пола (Fetch делает два запроса: Sex=1 и Sex=2), 1 = муж., 2 = жен.
 	AgeFrom  int
 	AgeTo    int
 	DateFrom time.Time
@@ -83,14 +85,30 @@ func New(baseURL, apiKey, method string, timeout time.Duration) *Client {
 
 const dateFmt = "02.01.2006"
 
+// DefaultPath — путь эндпоинта, подставляемый, если в lis_api_url указан только хост.
+const DefaultPath = "/api/v1/query"
+
+// endpoint разбирает lis_api_url. Полный URL используется как есть; если путь не указан
+// (например http://192.168.29.137:6060), подставляется DefaultPath.
+func (c *Client) endpoint() (*url.URL, error) {
+	u, err := url.Parse(c.BaseURL)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return nil, fmt.Errorf("некорректный адрес API ЛИС: %q", c.BaseURL)
+	}
+	if u.Path == "" || u.Path == "/" {
+		u.Path = DefaultPath
+	}
+	return u, nil
+}
+
 // BuildURL формирует URL запроса (без ключа — ключ передаётся только в заголовке).
 func (c *Client) BuildURL(q Query) (string, error) {
 	if c.BaseURL == "" {
 		return "", errors.New("не задан адрес API ЛИС (настройка lis_api_url)")
 	}
-	u, err := url.Parse(c.BaseURL)
+	u, err := c.endpoint()
 	if err != nil {
-		return "", fmt.Errorf("некорректный адрес API ЛИС: %w", err)
+		return "", err
 	}
 	v := url.Values{}
 	v.Set("method", c.Method)
@@ -107,7 +125,67 @@ func (c *Client) BuildURL(q Query) (string, error) {
 }
 
 // Fetch выполняет запрос и возвращает разобранный ответ и сырое тело.
+// API ЛИС требует параметр Sex, поэтому для «оба пола» (Sex=0) выполняются два запроса
+// (Sex=1 и Sex=2), результаты объединяются; сырое тело — от последнего запроса.
 func (c *Client) Fetch(ctx context.Context, q Query) (*Response, []byte, error) {
+	if q.Sex == 1 || q.Sex == 2 {
+		return c.fetchOne(ctx, q)
+	}
+	var parts []*Response
+	var raw []byte
+	for _, sex := range []int{1, 2} {
+		qq := q
+		qq.Sex = sex
+		r, body, err := c.fetchOne(ctx, qq)
+		if err != nil {
+			return nil, body, err
+		}
+		parts, raw = append(parts, r), body
+	}
+	return Merge(parts...), raw, nil
+}
+
+// Merge объединяет ответы ЛИС (например, по мужчинам и женщинам) в один.
+func Merge(parts ...*Response) *Response {
+	out := &Response{Values: []Value{}}
+	var nums []float64
+	for _, p := range parts {
+		if p == nil {
+			continue
+		}
+		if out.FilterParams == "" {
+			out.FilterParams = p.FilterParams
+		}
+		out.Count += p.Count
+		out.NormalCount += p.NormalCount
+		out.LowCount += p.LowCount
+		out.HighCount += p.HighCount
+		out.NoNormCount += p.NoNormCount
+		out.Values = append(out.Values, p.Values...)
+		for _, v := range p.Values {
+			if v.Value != nil {
+				nums = append(nums, *v.Value)
+			}
+		}
+	}
+	if len(nums) > 0 {
+		sort.Float64s(nums)
+		mn, mx := nums[0], nums[len(nums)-1]
+		sum := 0.0
+		for _, x := range nums {
+			sum += x
+		}
+		avg := sum / float64(len(nums))
+		med := nums[len(nums)/2]
+		if len(nums)%2 == 0 {
+			med = (nums[len(nums)/2-1] + nums[len(nums)/2]) / 2
+		}
+		out.MinValue, out.MaxValue, out.AvgValue, out.MedianValue = &mn, &mx, &avg, &med
+	}
+	return out
+}
+
+func (c *Client) fetchOne(ctx context.Context, q Query) (*Response, []byte, error) {
 	if c.APIKey == "" {
 		return nil, nil, errors.New("не задан API-ключ ЛИС (Администрирование → Настройки)")
 	}
@@ -228,7 +306,7 @@ func (c *Client) Ping(ctx context.Context, testCode string) (int, error) {
 		testCode = "__ping__"
 	}
 	now := time.Now()
-	r, _, err := c.Fetch(ctx, Query{TestCode: testCode, AgeFrom: 0, AgeTo: 120, DateFrom: now, DateTo: now})
+	r, _, err := c.Fetch(ctx, Query{TestCode: testCode, Sex: 2, AgeFrom: 0, AgeTo: 120, DateFrom: now, DateTo: now})
 	if err != nil {
 		return 0, err
 	}

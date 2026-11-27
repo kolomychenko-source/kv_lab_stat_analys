@@ -45,9 +45,9 @@ func (c *Client) SearchTests(ctx context.Context, method, search string) ([]LisT
 	if method == "" {
 		method = DefaultTestsMethod
 	}
-	u, err := url.Parse(c.BaseURL)
+	u, err := c.endpoint()
 	if err != nil {
-		return nil, fmt.Errorf("некорректный адрес API ЛИС: %w", err)
+		return nil, err
 	}
 	v := url.Values{}
 	v.Set("method", method)

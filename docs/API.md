@@ -329,7 +329,7 @@
 
 **URL:** `GET /api/v1/query?method=get_lis_test_stats_by_sex_age&TestCode=10-22F&Sex=2&AgeFrom=18&AgeTo=49&DateFrom=01.01.2026&DateTo=07.01.2026`
 
-**Параметры:** `TestCode`, `Sex` (1/2; не передаётся при Sex=0), `AgeFrom`, `AgeTo`, `DateFrom`/`DateTo` (dd.MM.yyyy)
+**Параметры:** `TestCode`, `Sex` (1/2, обязателен; при «оба пола» сервис делает два запроса — Sex=1 и Sex=2 — и объединяет ответы), `AgeFrom`, `AgeTo`, `DateFrom`/`DateTo` (dd.MM.yyyy)
 
 **Ответ:** Текстовый префикс + JSON-объект с полями:
 - `filterParams` — переданные фильтры
