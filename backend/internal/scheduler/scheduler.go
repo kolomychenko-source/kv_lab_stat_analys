@@ -5,13 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/robfig/cron/v3"
 
+	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/applog"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/report"
 )
 
@@ -174,20 +174,31 @@ func (s *Service) RunNow(ctx context.Context, id int64) (int64, error) {
 	rid, err := s.reports.Create(ctx, report.CreateRequest{TestID: sc.TestID, Sex: sc.Sex, DateFrom: df.Format("2006-01-02"),
 		DateTo: dt.Format("2006-01-02"), AgeRangeIDs: sc.AgeRangeIDs, Title: sc.Name + " " + df.Format("02.01.2006") + " — " + dt.Format("02.01.2006"),
 		Source: "scheduled", ScheduleID: &sid})
+	params := map[string]any{"scheduleId": id, "periodType": sc.PeriodType, "dateFrom": df.Format("2006-01-02"), "dateTo": dt.Format("2006-01-02")}
 	if err != nil {
 		_, _ = s.db.Exec(ctx, `UPDATE schedules SET last_run_at=now(), last_status=$2 WHERE id=$1`, id, "error: "+err.Error())
+		applog.Error("scheduler", "не удалось создать отчёт по расписанию", "schedule", id, "name", sc.Name, "err", err)
+		applog.RecordQuery(applog.QueryEvent{Kind: "schedule", TestCode: sc.TestCode, Params: params, Success: false, Error: err.Error()})
 		return 0, err
 	}
+	params["reportId"] = rid
 	_, _ = s.db.Exec(ctx, `UPDATE schedules SET last_run_at=now(), last_status='running', last_report_id=$2 WHERE id=$1`, id, rid)
 	go func() {
 		bg, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
-		st := "done"
-		if err := s.reports.Run(bg, rid); err != nil {
+		start := time.Now()
+		res, err := s.reports.Run(bg, rid)
+		st := res.Status
+		ev := applog.QueryEvent{Kind: "schedule", TestCode: sc.TestCode, Params: params, Duration: time.Since(start), Rows: res.Rows, Success: err == nil && st != "error"}
+		if err != nil {
 			st = "error"
-		} else if r, err := s.reports.Get(bg, rid, false); err == nil {
-			st = r.Status
+			ev.Error = err.Error()
+			applog.Error("scheduler", "ошибка выполнения отчёта по расписанию", "schedule", id, "report", rid, "err", err)
+		} else if st == "error" {
+			ev.Error = res.Error
+			applog.Error("scheduler", "отчёт по расписанию завершился ошибкой", "schedule", id, "report", rid, "err", res.Error)
 		}
+		applog.RecordQuery(ev)
 		_, _ = s.db.Exec(bg, `UPDATE schedules SET last_status=$2 WHERE id=$1`, id, st)
 	}()
 	return rid, nil
@@ -213,7 +224,7 @@ func (s *Service) Start(ctx context.Context) {
 func (s *Service) tick(ctx context.Context) {
 	rows, err := s.db.Query(ctx, `SELECT id, cron_expr FROM schedules WHERE is_active AND next_run_at IS NOT NULL AND next_run_at <= now()`)
 	if err != nil {
-		slog.Error("планировщик: выборка", "err", err)
+		applog.Error("scheduler", "ошибка выборки расписаний", "err", err)
 		return
 	}
 	type due struct {
@@ -240,9 +251,9 @@ func (s *Service) tick(ctx context.Context) {
 			continue
 		}
 		if rid, err := s.RunNow(ctx, d.id); err != nil {
-			slog.Error("планировщик: запуск", "schedule", d.id, "err", err)
+			applog.Error("scheduler", "ошибка запуска расписания", "schedule", d.id, "err", err)
 		} else {
-			slog.Info("планировщик: отчёт создан", "schedule", d.id, "report", rid)
+			applog.Info("scheduler", "отчёт по расписанию создан", "schedule", d.id, "report", rid)
 		}
 	}
 }

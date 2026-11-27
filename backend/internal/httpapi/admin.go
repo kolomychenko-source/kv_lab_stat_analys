@@ -2,11 +2,12 @@ package httpapi
 
 import (
 	"context"
-	"log"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
+	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/applog"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/auth"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/report"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/settings"
@@ -29,6 +30,8 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_json")
 		return
 	}
+	// Токен экспорта журнала меняется только через /api/admin/log-export/token/rotate.
+	delete(in, "log_export_token")
 	if err := s.Settings.Update(r.Context(), in); err != nil {
 		if strings.HasPrefix(err.Error(), "unknown_setting") {
 			writeErr(w, http.StatusBadRequest, "unknown_setting")
@@ -36,6 +39,15 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		dbErr(w, err)
 		return
+	}
+	keys := make([]string, 0, len(in))
+	for k := range in {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	s.audit(r, "изменены системные настройки", "keys", strings.Join(keys, ","))
+	if m, err := s.Settings.All(r.Context()); err == nil {
+		s.Log.ApplySettings(m)
 	}
 	s.getSettings(w, r)
 }
@@ -70,6 +82,7 @@ func (s *Server) testLIS(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	n, err := cl.Ping(ctx, strings.TrimSpace(m["lis_test_code"]))
 	if err != nil {
+		applog.Warn("lis", "проверка соединения с API ЛИС не прошла", "err", err)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "lis_connection_failed", "details": err.Error()})
 		return
 	}
@@ -90,6 +103,7 @@ func (s *Server) testLDAP(w http.ResponseWriter, r *http.Request) {
 	}
 	start := time.Now()
 	if err := auth.LDAPTest(c); err != nil {
+		applog.Warn("ldap", "проверка соединения с LDAP не прошла", "host", c.Host, "err", err)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "ldap_connection_failed", "details": err.Error()})
 		return
 	}
@@ -183,6 +197,7 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 		dbErr(w, err)
 		return
 	}
+	s.audit(r, "пользователь создан", "user", in.Username, "role", in.Role, "authSource", in.AuthSource)
 	writeJSON(w, http.StatusCreated, map[string]int64{"id": id})
 }
 
@@ -243,6 +258,7 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	s.audit(r, "пользователь изменён", "user", cur.Username, "role", in.Role, "active", active, "passwordChanged", in.Password != "")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -269,6 +285,6 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 		dbErr(w, err)
 		return
 	}
-	log.Printf("пользователь %s удалён", cur.Username)
+	s.audit(r, "пользователь удалён", "user", cur.Username)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

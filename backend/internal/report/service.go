@@ -7,13 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/applog"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/lis"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/settings"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/stats"
@@ -239,17 +239,30 @@ func LISClient(cfg map[string]string) (*lis.Client, error) {
 	return lis.New(cfg["lis_api_url"], cfg["lis_api_key"], cfg["lis_api_method"], time.Duration(t)*time.Second), nil
 }
 
+// RunResult — итог выполнения отчёта.
+type RunResult struct {
+	TestCode string
+	Rows     int    // суммарное число значений, полученных из ЛИС
+	Status   string // done | partial | error
+	Error    string
+}
+
 // Run выполняет отчёт: по каждому диапазону запрос в ЛИС, статистика, сравнение диапазонов.
-func (s *Service) Run(ctx context.Context, id int64) error {
+// Каждый запрос в ЛИС фиксируется в статистике запросов (kind=lis_stats) от имени
+// пользователя из контекста (applog.WithUser).
+func (s *Service) Run(ctx context.Context, id int64) (RunResult, error) {
+	res := RunResult{Status: "error"}
 	cfg, err := s.settings.All(ctx)
 	if err != nil {
-		return err
+		return res, err
 	}
 	p := settings.AnalysisParams(cfg)
 	rep, err := s.Get(ctx, id, true)
 	if err != nil {
-		return err
+		return res, err
 	}
+	res.TestCode = rep.TestCode
+	uid := applog.UserFrom(ctx)
 	if o, e := rep.Options.Normalize(); e == nil {
 		p = o.Apply(p)
 	}
@@ -267,16 +280,23 @@ func (s *Service) Run(ctx context.Context, id int64) error {
 		if cerr != nil {
 			ferr = cerr
 		} else {
+			start := time.Now()
 			resp, _, e := cli.Fetch(ctx, lis.Query{TestCode: rep.TestCode, Sex: rep.Sex, AgeFrom: it.AgeFrom, AgeTo: it.AgeTo, DateFrom: df, DateTo: dt})
+			ev := applog.QueryEvent{UserID: uid, Kind: "lis_stats", TestCode: rep.TestCode, Duration: time.Since(start), Success: e == nil,
+				Params: map[string]any{"reportId": id, "sex": rep.Sex, "ageFrom": it.AgeFrom, "ageTo": it.AgeTo, "dateFrom": rep.DateFrom, "dateTo": rep.DateTo}}
 			if e != nil {
 				ferr = e
+				ev.Error = e.Error()
 			} else {
 				obs = ToObservations(resp)
+				ev.Rows = len(resp.Values)
+				res.Rows += len(resp.Values)
 			}
+			applog.RecordQuery(ev)
 		}
 		if ferr != nil {
 			failed++
-			slog.Warn("ошибка запроса ЛИС", "report", id, "age", it.AgeRangeCode, "err", ferr)
+			applog.Warn("lis", "ошибка запроса к API ЛИС", "report", id, "test", rep.TestCode, "age", it.AgeRangeCode, "err", ferr)
 			_, _ = s.db.Exec(ctx, `UPDATE report_items SET status='error', error=$2 WHERE id=$1`, it.ID, truncate(ferr.Error(), 1000))
 			continue
 		}
@@ -318,7 +338,11 @@ func (s *Service) Run(ctx context.Context, id int64) error {
 	fj, _ := json.Marshal(allFlags)
 	aj, _ := json.Marshal(ag)
 	_, err = s.db.Exec(ctx, `UPDATE reports SET status=$2, error=$3, flags=$4, age_groups=$5, finished_at=now() WHERE id=$1`, id, status, errText, fj, aj)
-	return err
+	res.Status, res.Error = status, errText
+	if status == "error" {
+		applog.Error("report", "отчёт не построен: все запросы к ЛИС завершились ошибкой", "report", id, "test", rep.TestCode, "err", errText)
+	}
+	return res, err
 }
 
 func truncate(s string, n int) string {

@@ -40,6 +40,11 @@ func LDAPConfigFrom(m map[string]string) LDAPConfig {
 	}
 }
 
+var (
+	errLDAPUserNotFound  = errors.New("user not found or ambiguous")
+	errLDAPEmptyPassword = errors.New("empty password")
+)
+
 type LDAPUserInfo struct {
 	DN          string
 	DisplayName string
@@ -95,7 +100,7 @@ func LDAPTest(c LDAPConfig) error {
 // LDAPAuthenticate: bind сервисной учёткой → поиск пользователя → bind пользователем.
 func LDAPAuthenticate(c LDAPConfig, username, password string) (*LDAPUserInfo, error) {
 	if password == "" {
-		return nil, errors.New("empty password")
+		return nil, errLDAPEmptyPassword
 	}
 	conn, err := dial(c)
 	if err != nil {
@@ -113,10 +118,13 @@ func LDAPAuthenticate(c LDAPConfig, username, password string) (*LDAPUserInfo, e
 		return nil, err
 	}
 	if len(res.Entries) != 1 {
-		return nil, errors.New("user not found or ambiguous")
+		return nil, errLDAPUserNotFound
 	}
 	e := res.Entries[0]
 	if err := conn.Bind(e.DN, password); err != nil {
+		if ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) {
+			return nil, fmt.Errorf("%w: %v", errLDAPUserNotFound, err)
+		}
 		return nil, err
 	}
 	name := e.GetAttributeValue("displayName")

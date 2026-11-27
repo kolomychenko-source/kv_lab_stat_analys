@@ -13,11 +13,15 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/applog"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/settings"
 )
 
 var ErrInvalidCredentials = errors.New("invalid_credentials")
 var ErrInactive = errors.New("user_inactive")
+
+// ErrLDAPUnavailable — сервер LDAP недоступен или отклонил сервисную привязку.
+var ErrLDAPUnavailable = errors.New("ldap_unavailable")
 
 type User struct {
 	ID          int64      `json:"id"`
@@ -118,7 +122,11 @@ func (s *Service) Login(ctx context.Context, username, password string) (*User, 
 		}
 		info, err := LDAPAuthenticate(lc, username, password)
 		if err != nil {
-			return nil, "", ErrInvalidCredentials
+			if isLDAPCredentialError(err) {
+				return nil, "", ErrInvalidCredentials
+			}
+			applog.Error("ldap", "ошибка LDAP при входе", "username", username, "host", lc.Host, "err", err)
+			return nil, "", ErrLDAPUnavailable
 		}
 		if u == nil {
 			if !settings.Bool(cfg, "ldap_auto_create") {
@@ -136,6 +144,25 @@ func (s *Service) Login(ctx context.Context, username, password string) (*User, 
 	_, _ = s.db.Exec(ctx, `UPDATE users SET last_login_at=now() WHERE id=$1`, u.ID)
 	tok, err := s.Issue(u)
 	return u, tok, err
+}
+
+// isLDAPCredentialError — ошибка относится к учётным данным пользователя, а не к доступности LDAP.
+func isLDAPCredentialError(err error) bool {
+	return errors.Is(err, errLDAPUserNotFound) || errors.Is(err, errLDAPEmptyPassword)
+}
+
+// SourceFor — источник аутентификации и ID пользователя по логину (для статистики входов).
+func (s *Service) SourceFor(ctx context.Context, username string) (string, *int64) {
+	var src string
+	var id int64
+	err := s.db.QueryRow(ctx, `SELECT auth_source, id FROM users WHERE lower(username)=lower($1)`, strings.TrimSpace(username)).Scan(&src, &id)
+	if err == nil {
+		return src, &id
+	}
+	if cfg, err := s.settings.All(ctx); err == nil && settings.Bool(cfg, "ldap_enabled") {
+		return "ldap", nil
+	}
+	return "unknown", nil
 }
 
 type Claims struct {

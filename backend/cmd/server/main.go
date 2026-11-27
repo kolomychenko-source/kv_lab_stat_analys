@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/applog"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/auth"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/config"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/db"
@@ -44,15 +45,21 @@ func main() {
 		log.Fatalf("БД: %v", err)
 	}
 	defer pool.Close()
+	lg := applog.Init(pool)
+	defer lg.Close(5 * time.Second)
 
 	box, err := secret.New(cfg.SettingsEncKey)
 	if err != nil {
 		log.Fatalf("ключ шифрования настроек: %v", err)
 	}
 	st := settings.New(pool, box)
+	if m, err := st.All(ctx); err == nil {
+		lg.ApplySettings(m)
+	}
+	lg.StartMaintenance(ctx, st.All)
 	as := auth.New(pool, st, cfg.JWTSecret, cfg.JWTTTL)
 	if created, err := as.EnsureAdmin(ctx, cfg.AdminInitialPassword); err != nil {
-		log.Printf("ВНИМАНИЕ: %v", err)
+		applog.Warn("auth", "не удалось проверить/создать администратора", "error", err.Error())
 	} else if created {
 		log.Printf("создан администратор admin (пароль из ADMIN_INITIAL_PASSWORD)")
 	}
@@ -60,17 +67,19 @@ func main() {
 	ss := scheduler.New(pool, rs, loc)
 	if cfg.SchedulerEnabled {
 		ss.Start(ctx)
-		log.Printf("планировщик регулярных отчётов запущен")
+		applog.Info("scheduler", "планировщик регулярных отчётов запущен")
 	}
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           (&httpapi.Server{DB: pool, Auth: as, Settings: st, Reports: rs, Schedules: ss, Version: cfg.AppVersion}).Router(),
+		Handler:           (&httpapi.Server{DB: pool, Auth: as, Settings: st, Reports: rs, Schedules: ss, Version: cfg.AppVersion, Log: lg, StartedAt: time.Now(), TZ: cfg.Timezone}).Router(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {
-		log.Printf("kv_lab_stat_analys %s слушает %s", cfg.AppVersion, cfg.HTTPAddr)
+		applog.Info("system", "сервер запущен", "version", cfg.AppVersion, "addr", cfg.HTTPAddr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			applog.Critical("system", "HTTP-сервер завершился с ошибкой", "error", err.Error())
+			lg.Close(3 * time.Second)
 			log.Fatalf("HTTP: %v", err)
 		}
 	}()

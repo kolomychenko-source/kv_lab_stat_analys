@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/applog"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/auth"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/report"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/scheduler"
@@ -30,6 +30,11 @@ type Server struct {
 	Reports   *report.Service
 	Schedules *scheduler.Service
 	Version   string
+	Log       *applog.Logger
+	StartedAt time.Time
+	TZ        string // часовой пояс для группировки статистики по дням
+
+	handler http.Handler
 }
 
 type ctxKey int
@@ -37,13 +42,21 @@ type ctxKey int
 const claimsKey ctxKey = 1
 
 func (s *Server) Router() http.Handler {
+	if s.StartedAt.IsZero() {
+		s.StartedAt = time.Now()
+	}
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID, middleware.RealIP, middleware.Recoverer)
+	r.Use(middleware.RequestID, middleware.RealIP, s.observe)
 	r.Use(middleware.Timeout(120 * time.Second))
 
 	r.Get("/health", s.health)
 	r.Get("/api/health", s.health)
 	r.Post("/api/auth/login", s.login)
+
+	// Экспорт журнала во внешний мониторинг (КВАНИТОРИГ): вне JWT, доступ по токену экспорта.
+	r.Get("/api/v1/log-export/info", s.logExportInfo)
+	r.Get("/api/v1/log-export/status", s.logExportStatus)
+	r.Get("/api/v1/log-export/logs", s.logExportLogs)
 
 	r.Group(func(r chi.Router) {
 		r.Use(s.requireAuth)
@@ -91,8 +104,23 @@ func (s *Server) Router() http.Handler {
 			r.Post("/api/admin/users", s.createUser)
 			r.Put("/api/admin/users/{id}", s.updateUser)
 			r.Delete("/api/admin/users/{id}", s.deleteUser)
+
+			r.Get("/api/admin/logs", s.listLogs)
+			r.Get("/api/admin/logs/meta", s.logsMeta)
+
+			r.Get("/api/admin/stats/logins", s.loginEvents)
+			r.Get("/api/admin/stats/logins/summary", s.loginSummary)
+			r.Get("/api/admin/stats/queries", s.queryEvents)
+			r.Get("/api/admin/stats/queries/summary", s.querySummary)
+
+			r.Get("/api/admin/log-export", s.logExportConfig)
+			r.Put("/api/admin/log-export", s.putLogExportConfig)
+			r.Get("/api/admin/log-export/token", s.revealLogExportToken)
+			r.Post("/api/admin/log-export/token/rotate", s.rotateLogExportToken)
+			r.Post("/api/admin/log-export/test", s.testLogExport)
 		})
 	})
+	s.handler = r
 	return r
 }
 
@@ -143,7 +171,7 @@ func dbErr(w http.ResponseWriter, err error) {
 			return
 		}
 	}
-	log.Printf("ошибка БД: %v", err)
+	noteErr(w, "db", err)
 	writeErr(w, http.StatusInternalServerError, "internal_error")
 }
 
@@ -167,6 +195,10 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			return
 		}
 		c.Role = u.Role // роль берём актуальную из БД
+		if ri := requestInfo(r); ri != nil {
+			uid := c.UID
+			ri.uid = &uid
+		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), claimsKey, c)))
 	})
 }
@@ -199,23 +231,45 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		Username string `json:"username"`
 		Password string `json:"password"`
 	}
+	ev := applog.LoginEvent{IP: clientIP(r), UserAgent: r.UserAgent()}
 	if err := readJSON(r, &in); err != nil || strings.TrimSpace(in.Username) == "" || in.Password == "" {
+		if ev.Username = strings.TrimSpace(in.Username); ev.Username != "" {
+			ev.Reason = "credentials_required"
+			ev.AuthSource, ev.UserID = s.Auth.SourceFor(r.Context(), ev.Username)
+			applog.RecordLogin(ev)
+		}
 		writeErr(w, http.StatusBadRequest, "credentials_required")
 		return
 	}
-	u, tok, err := s.Auth.Login(r.Context(), strings.TrimSpace(in.Username), in.Password)
+	ev.Username = strings.TrimSpace(in.Username)
+	u, tok, err := s.Auth.Login(r.Context(), ev.Username, in.Password)
 	if err != nil {
+		ev.AuthSource, ev.UserID = s.Auth.SourceFor(r.Context(), ev.Username)
+		code, status := "invalid_credentials", http.StatusUnauthorized
 		switch {
 		case errors.Is(err, auth.ErrInvalidCredentials):
-			writeErr(w, http.StatusUnauthorized, "invalid_credentials")
 		case errors.Is(err, auth.ErrInactive):
-			writeErr(w, http.StatusForbidden, "user_inactive")
+			code, status = "user_inactive", http.StatusForbidden
+		case errors.Is(err, auth.ErrLDAPUnavailable):
+			code, status = "ldap_unavailable", http.StatusServiceUnavailable
 		default:
-			log.Printf("ошибка входа: %v", err)
-			writeErr(w, http.StatusUnauthorized, "invalid_credentials")
+			ev.Reason = "internal_error"
+			applog.Write(applog.Entry{Level: applog.LevelError, Module: "auth", Message: "ошибка входа",
+				Details: map[string]any{"username": ev.Username, "error": err}, RequestID: middleware.GetReqID(r.Context()), Path: r.URL.Path})
 		}
+		if ev.Reason == "" {
+			ev.Reason = code
+		}
+		applog.RecordLogin(ev)
+		if code == "invalid_credentials" {
+			applog.Write(applog.Entry{Level: applog.LevelWarning, Module: "auth", Message: "неудачная попытка входа",
+				Details: map[string]any{"username": ev.Username, "ip": ev.IP, "reason": ev.Reason}, RequestID: middleware.GetReqID(r.Context()), Path: r.URL.Path})
+		}
+		writeErr(w, status, code)
 		return
 	}
+	ev.Success, ev.UserID, ev.AuthSource = true, &u.ID, u.AuthSource
+	applog.RecordLogin(ev)
 	writeJSON(w, http.StatusOK, map[string]any{"token": tok, "user": u})
 }
 

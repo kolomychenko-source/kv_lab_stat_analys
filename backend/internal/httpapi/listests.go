@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/applog"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/report"
 )
 
@@ -39,11 +40,17 @@ func (s *Server) searchLisTests(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
+	start := time.Now()
 	items, err := cl.SearchTests(ctx, strings.TrimSpace(cfg["lis_tests_method"]), search)
+	ev := applog.QueryEvent{UserID: uidPtr(r), Kind: "lis_tests", Params: map[string]any{"search": search}, Duration: time.Since(start), Success: err == nil, Rows: len(items)}
 	if err != nil {
+		ev.Error = err.Error()
+		applog.RecordQuery(ev)
+		noteErr(w, "lis", err)
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "lis_request_failed", "details": err.Error()})
 		return
 	}
+	applog.RecordQuery(ev)
 	codes := make([]string, 0, len(items))
 	for _, it := range items {
 		codes = append(codes, it.Code)

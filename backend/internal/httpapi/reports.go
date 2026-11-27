@@ -3,24 +3,31 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/applog"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/report"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/scheduler"
 )
 
-// runAsync выполняет отчёт в фоне (запросы в ЛИС могут идти долго).
-func (s *Server) runAsync(id int64) {
+// runAsync выполняет отчёт в фоне (запросы в ЛИС могут идти долго) и фиксирует
+// событие в статистике запросов (kind = report_build | report_rerun).
+func (s *Server) runAsync(id int64, kind string, uid *int64) {
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		ctx, cancel := context.WithTimeout(applog.WithUser(context.Background(), uid), 30*time.Minute)
 		defer cancel()
-		if err := s.Reports.Run(ctx, id); err != nil {
-			log.Printf("отчёт %d: ошибка выполнения: %v", id, err)
+		start := time.Now()
+		res, err := s.Reports.Run(ctx, id)
+		ev := applog.QueryEvent{UserID: uid, Kind: kind, TestCode: res.TestCode, Params: map[string]any{"reportId": id},
+			Duration: time.Since(start), Rows: res.Rows, Success: err == nil && res.Status != "error", Error: res.Error}
+		if err != nil {
+			ev.Error = err.Error()
+			applog.Error("report", "ошибка выполнения отчёта", "report", id, "err", err)
 		}
+		applog.RecordQuery(ev)
 	}()
 }
 
@@ -87,7 +94,7 @@ func (s *Server) createReport(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	s.runAsync(id)
+	s.runAsync(id, "report_build", &uid)
 	writeJSON(w, http.StatusAccepted, map[string]int64{"id": id})
 }
 
@@ -135,7 +142,7 @@ func (s *Server) rerunReport(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "report_running")
 		return
 	}
-	s.runAsync(id)
+	s.runAsync(id, "report_rerun", uidPtr(r))
 	writeJSON(w, http.StatusAccepted, map[string]int64{"id": id})
 }
 
@@ -149,6 +156,7 @@ func (s *Server) deleteReport(w http.ResponseWriter, r *http.Request) {
 		dbErr(w, err)
 		return
 	}
+	s.audit(r, "отчёт удалён", "report", id)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -159,11 +167,17 @@ func (s *Server) compareReports(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_id")
 		return
 	}
+	start := time.Now()
 	res, err := s.Reports.Compare(r.Context(), a, b)
+	ev := applog.QueryEvent{UserID: uidPtr(r), Kind: "compare", Params: map[string]any{"a": a, "b": b}, Duration: time.Since(start), Success: err == nil}
 	if err != nil {
+		ev.Error = err.Error()
+		applog.RecordQuery(ev)
 		dbErr(w, err)
 		return
 	}
+	ev.TestCode, ev.Rows = res.B.TestCode, res.Overall.NA+res.Overall.NB
+	applog.RecordQuery(ev)
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -196,7 +210,17 @@ func (s *Server) trend(w http.ResponseWriter, r *http.Request) {
 		}
 		opts.MinDailyN = n
 	}
-	res, err := s.Reports.Trend(r.Context(), code, sex, strings.TrimSpace(q.Get("age_range_code")), limit, opts)
+	start := time.Now()
+	ageCode := strings.TrimSpace(q.Get("age_range_code"))
+	res, err := s.Reports.Trend(r.Context(), code, sex, ageCode, limit, opts)
+	ev := applog.QueryEvent{UserID: uidPtr(r), Kind: "trend", TestCode: code, Duration: time.Since(start), Success: err == nil,
+		Params: map[string]any{"sex": sex, "ageRangeCode": ageCode, "limit": limit, "outlierMethod": opts.OutlierMethod, "minDailyN": opts.MinDailyN}}
+	if err != nil {
+		ev.Error = err.Error()
+	} else {
+		ev.Rows = len(res.Points)
+	}
+	applog.RecordQuery(ev)
 	if err != nil {
 		if msg := err.Error(); msg == "bad_outlier_k" || msg == "bad_min_daily_n" {
 			writeErr(w, http.StatusBadRequest, msg)
@@ -242,6 +266,7 @@ func (s *Server) createSchedule(w http.ResponseWriter, r *http.Request) {
 		scheduleErr(w, err)
 		return
 	}
+	s.audit(r, "расписание создано", "schedule", id, "name", in.Name)
 	writeJSON(w, http.StatusCreated, map[string]int64{"id": id})
 }
 
@@ -260,6 +285,7 @@ func (s *Server) updateSchedule(w http.ResponseWriter, r *http.Request) {
 		scheduleErr(w, err)
 		return
 	}
+	s.audit(r, "расписание изменено", "schedule", id, "name", in.Name, "active", in.IsActive)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -273,6 +299,7 @@ func (s *Server) deleteSchedule(w http.ResponseWriter, r *http.Request) {
 		dbErr(w, err)
 		return
 	}
+	s.audit(r, "расписание удалено", "schedule", id)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
