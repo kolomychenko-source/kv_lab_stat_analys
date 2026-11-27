@@ -130,9 +130,15 @@ function LisSearchModal({ onClose }: { onClose: () => void }) {
         <button className="btn" disabled={!sel.size || add.isPending} onClick={() => add.mutate()}><Plus className="icon-sm" />{t('tests.addSelected')}</button>
       </>}>
       <div className="flex flex-col h-full gap-3">
-        <form className="flex gap-2 items-start" onSubmit={(e) => { e.preventDefault(); if (search.trim().length >= 2) find.mutate(); }}>
-          <input className="input" autoFocus placeholder={t('tests.lisSearchPh')} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <form className="flex gap-2 items-start flex-wrap" onSubmit={(e) => { e.preventDefault(); if (search.trim().length >= 2) find.mutate(); }}>
+          <input className="input flex-1 min-w-[200px]" autoFocus placeholder={t('tests.lisSearchPh')} value={search} onChange={(e) => setSearch(e.target.value)} />
           <button className="btn" disabled={search.trim().length < 2 || find.isPending}><Search className="icon-sm" />{find.isPending ? t('common.loading') : t('common.search')}</button>
+          {selectable.length > 0 && (
+            <button type="button" className="btn-secondary"
+              onClick={() => setSel(allSel ? new Set() : new Set(selectable.map((x) => x.lisId)))}>
+              {allSel ? t('tests.clearSelection') : t('tests.selectAll', { n: selectable.length })}
+            </button>
+          )}
         </form>
         <span className="text-[0.8571rem] text-muted">{t('tests.lisSearchHint')}</span>
         <ErrorBox error={find.error || add.error} />

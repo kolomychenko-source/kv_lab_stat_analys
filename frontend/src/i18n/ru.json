@@ -528,6 +528,8 @@
   "status.pending": "В очереди",
   "status.running": "Выполняется",
   "tests.addSelected": "Добавить выбранные",
+  "tests.selectAll": "Выбрать все ({n})",
+  "tests.clearSelection": "Снять выбор",
   "tests.code": "Код",
   "tests.confirmDelete": "Удалить тест?",
   "tests.csvHint": "Строки формата: код;название;ед. изм.;описание (разделитель ; или ,)",
