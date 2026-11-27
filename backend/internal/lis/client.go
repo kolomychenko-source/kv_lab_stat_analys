@@ -41,17 +41,19 @@ type Value struct {
 
 // Response — ответ метода get_lis_test_stats_by_sex_age.
 type Response struct {
-	FilterParams string   `json:"filterParams"`
-	Count        int      `json:"count"`
-	MinValue     *float64 `json:"minValue"`
-	MaxValue     *float64 `json:"maxValue"`
-	AvgValue     *float64 `json:"avgValue"`
-	MedianValue  *float64 `json:"medianValue"`
-	NormalCount  int      `json:"normalCount"`
-	LowCount     int      `json:"lowCount"`
-	HighCount    int      `json:"highCount"`
-	NoNormCount  int      `json:"noNormCount"`
-	Values       []Value  `json:"values"`
+	// filterParams в ЛИС — объект {testCode, sex, ageFrom, ...}; в старых версиях/mock — строка.
+	// Храним как есть, чтобы принимать оба варианта.
+	FilterParams json.RawMessage `json:"filterParams,omitempty"`
+	Count        int             `json:"count"`
+	MinValue     *float64        `json:"minValue"`
+	MaxValue     *float64        `json:"maxValue"`
+	AvgValue     *float64        `json:"avgValue"`
+	MedianValue  *float64        `json:"medianValue"`
+	NormalCount  int             `json:"normalCount"`
+	LowCount     int             `json:"lowCount"`
+	HighCount    int             `json:"highCount"`
+	NoNormCount  int             `json:"noNormCount"`
+	Values       []Value         `json:"values"`
 }
 
 // Query — параметры запроса.
@@ -153,7 +155,7 @@ func Merge(parts ...*Response) *Response {
 		if p == nil {
 			continue
 		}
-		if out.FilterParams == "" {
+		if len(out.FilterParams) == 0 {
 			out.FilterParams = p.FilterParams
 		}
 		out.Count += p.Count

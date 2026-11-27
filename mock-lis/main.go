@@ -60,17 +60,17 @@ type value struct {
 }
 
 type statsResponse struct {
-	FilterParams string   `json:"filterParams"`
-	Count        int      `json:"count"`
-	MinValue     *float64 `json:"minValue"`
-	MaxValue     *float64 `json:"maxValue"`
-	AvgValue     *float64 `json:"avgValue"`
-	MedianValue  *float64 `json:"medianValue"`
-	NormalCount  int      `json:"normalCount"`
-	LowCount     int      `json:"lowCount"`
-	HighCount    int      `json:"highCount"`
-	NoNormCount  int      `json:"noNormCount"`
-	Values       []value  `json:"values"`
+	FilterParams map[string]any `json:"filterParams"` // как в KVAPI: объект
+	Count        int            `json:"count"`
+	MinValue     *float64       `json:"minValue"`
+	MaxValue     *float64       `json:"maxValue"`
+	AvgValue     *float64       `json:"avgValue"`
+	MedianValue  *float64       `json:"medianValue"`
+	NormalCount  int            `json:"normalCount"`
+	LowCount     int            `json:"lowCount"`
+	HighCount    int            `json:"highCount"`
+	NoNormCount  int            `json:"noNormCount"`
+	Values       []value        `json:"values"`
 }
 
 type lisTest struct {
@@ -163,8 +163,7 @@ func buildStats(t *testDef, code string, sex, ageFrom, ageTo int, from, to time.
 	if t != nil {
 		fp["testName"] = t.Name
 	}
-	fpb, _ := json.Marshal(fp)
-	resp := statsResponse{FilterParams: string(fpb), Values: []value{}}
+	resp := statsResponse{FilterParams: fp, Values: []value{}}
 	if t == nil {
 		return resp
 	}
@@ -242,7 +241,8 @@ func handler(apiKey string) http.Handler {
 			}
 			sex, _ := strconv.Atoi(q.Get("Sex"))
 			code := q.Get("TestCode")
-			writeJSON(w, 200, buildStats(findTest(code), code, sex, ageFrom, ageTo, from, to))
+			// Формат реального KVAPI: {"result_type":"raw_json","data":{...}}
+			writeJSON(w, 200, map[string]any{"result_type": "raw_json", "data": buildStats(findTest(code), code, sex, ageFrom, ageTo, from, to)})
 		default:
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown method"})
 		}

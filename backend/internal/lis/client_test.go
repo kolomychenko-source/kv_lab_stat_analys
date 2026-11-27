@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -71,5 +72,27 @@ func TestFetchHTTPErrorCarriesDiagnostics(t *testing.T) {
 	}
 	if re.Status != 502 || re.RequestID != "req-42" || !strings.Contains(re.Body, "корректный JSON") || !strings.Contains(re.URL, "AgeFrom=30") {
 		t.Fatalf("bad diagnostics: %+v", re)
+	}
+}
+
+// Реальный ответ KVAPI: обёртка result_type/data, filterParams — объект.
+func TestParseKVAPIResponseWithObjectFilterParams(t *testing.T) {
+	body, err := os.ReadFile("testdata/kvapi_stats_64-01.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Parse(body)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if r.Count != 39 || len(r.Values) != 39 || r.Values[0].Value == nil || *r.Values[0].Value != 2.98 {
+		t.Fatalf("bad parse: count=%d values=%d", r.Count, len(r.Values))
+	}
+	if !strings.Contains(string(r.FilterParams), `"testCode":"64-01"`) && !strings.Contains(string(r.FilterParams), `"testCode": "64-01"`) {
+		t.Fatalf("filterParams lost: %s", r.FilterParams)
+	}
+	// строковый вариант (старый формат/mock) по-прежнему разбирается
+	if _, err := Parse([]byte(`{"filterParams":"TestCode=10-D","count":0,"values":[]}`)); err != nil {
+		t.Fatalf("string filterParams: %v", err)
 	}
 }

@@ -341,7 +341,7 @@
 **Параметры:** `TestCode`, `Sex` (1/2, обязателен; при «оба пола» сервис делает два запроса — Sex=1 и Sex=2 — и объединяет ответы), `AgeFrom`, `AgeTo`, `DateFrom`/`DateTo` (dd.MM.yyyy)
 
 **Ответ:** Текстовый префикс + JSON-объект с полями:
-- `filterParams` — переданные фильтры
+- `filterParams` — переданные фильтры (объект `{testCode, testName, sex, ageFrom, ageTo, dateFrom, dateTo}`; строка тоже принимается). Ответ может быть обёрнут: `{"result_type":"raw_json","data":{...}}`
 - `count` — количество результатов
 - `min`/`max`/`avg`/`medianValue` — агрегаты
 - `normal`/`low`/`high`/`noNormCount` — количество по статусам нормы
