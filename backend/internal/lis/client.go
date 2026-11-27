@@ -6,81 +6,81 @@
 //
 // Пример запроса:
 //
-//      GET {lis_api_url}?method=get_lis_test_stats_by_sex_age&AgeFrom=30&AgeTo=50
-//          &DateFrom=01.01.2026&DateTo=10.01.2026&Sex=2&TestCode=10-22F
-//      Authorization: Bearer <API_KEY>
+//	GET {lis_api_url}?method=get_lis_test_stats_by_sex_age&AgeFrom=30&AgeTo=50
+//	    &DateFrom=01.01.2026&DateTo=10.01.2026&Sex=2&TestCode=10-22F
+//	Authorization: Bearer <API_KEY>
 package lis
 
 import (
-        "bytes"
-        "context"
-        "encoding/json"
-        "errors"
-        "fmt"
-        "io"
-        "net/http"
-        "net/url"
-        "sort"
-        "strconv"
-        "strings"
-        "time"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // Value — одно значение из ответа ЛИС.
 type Value struct {
-        Age         int      `json:"age"`
-        Sex         int      `json:"sex"`
-        RequestDate string   `json:"requestDate"`
-        Value       *float64 `json:"value"`
-        ValueRaw    string   `json:"valueRaw"`
-        Unit        string   `json:"unit"`
-        NormLow     *float64 `json:"normLow"`
-        NormHigh    *float64 `json:"normHigh"`
-        NormStatus  string   `json:"normStatus"`
+	Age         int      `json:"age"`
+	Sex         int      `json:"sex"`
+	RequestDate string   `json:"requestDate"`
+	Value       *float64 `json:"value"`
+	ValueRaw    string   `json:"valueRaw"`
+	Unit        string   `json:"unit"`
+	NormLow     *float64 `json:"normLow"`
+	NormHigh    *float64 `json:"normHigh"`
+	NormStatus  string   `json:"normStatus"`
 }
 
 // Response — ответ метода get_lis_test_stats_by_sex_age.
 type Response struct {
-        FilterParams string   `json:"filterParams"`
-        Count        int      `json:"count"`
-        MinValue     *float64 `json:"minValue"`
-        MaxValue     *float64 `json:"maxValue"`
-        AvgValue     *float64 `json:"avgValue"`
-        MedianValue  *float64 `json:"medianValue"`
-        NormalCount  int      `json:"normalCount"`
-        LowCount     int      `json:"lowCount"`
-        HighCount    int      `json:"highCount"`
-        NoNormCount  int      `json:"noNormCount"`
-        Values       []Value  `json:"values"`
+	FilterParams string   `json:"filterParams"`
+	Count        int      `json:"count"`
+	MinValue     *float64 `json:"minValue"`
+	MaxValue     *float64 `json:"maxValue"`
+	AvgValue     *float64 `json:"avgValue"`
+	MedianValue  *float64 `json:"medianValue"`
+	NormalCount  int      `json:"normalCount"`
+	LowCount     int      `json:"lowCount"`
+	HighCount    int      `json:"highCount"`
+	NoNormCount  int      `json:"noNormCount"`
+	Values       []Value  `json:"values"`
 }
 
 // Query — параметры запроса.
 type Query struct {
-        TestCode string
-        Sex      int // 0 = оба пола (Fetch делает два запроса: Sex=1 и Sex=2), 1 = муж., 2 = жен.
-        AgeFrom  int
-        AgeTo    int
-        DateFrom time.Time
-        DateTo   time.Time
+	TestCode string
+	Sex      int // 0 = оба пола (Fetch делает два запроса: Sex=1 и Sex=2), 1 = муж., 2 = жен.
+	AgeFrom  int
+	AgeTo    int
+	DateFrom time.Time
+	DateTo   time.Time
 }
 
 // Client — HTTP-клиент ЛИС.
 type Client struct {
-        BaseURL string
-        APIKey  string
-        Method  string
-        HTTP    *http.Client
+	BaseURL string
+	APIKey  string
+	Method  string
+	HTTP    *http.Client
 }
 
 func New(baseURL, apiKey, method string, timeout time.Duration) *Client {
-        if method == "" {
-                method = "get_lis_test_stats_by_sex_age"
-        }
-        if timeout <= 0 {
-                timeout = 60 * time.Second
-        }
-        return &Client{BaseURL: strings.TrimRight(baseURL, "/"), APIKey: apiKey, Method: method,
-                HTTP: &http.Client{Timeout: timeout}}
+	if method == "" {
+		method = "get_lis_test_stats_by_sex_age"
+	}
+	if timeout <= 0 {
+		timeout = 60 * time.Second
+	}
+	return &Client{BaseURL: strings.TrimRight(baseURL, "/"), APIKey: apiKey, Method: method,
+		HTTP: &http.Client{Timeout: timeout}}
 }
 
 const dateFmt = "02.01.2006"
@@ -91,225 +91,225 @@ const DefaultPath = "/api/v1/query"
 // endpoint разбирает lis_api_url. Полный URL используется как есть; если путь не указан
 // (например http://192.168.29.137:6060), подставляется DefaultPath.
 func (c *Client) endpoint() (*url.URL, error) {
-        u, err := url.Parse(c.BaseURL)
-        if err != nil || u.Scheme == "" || u.Host == "" {
-                return nil, fmt.Errorf("некорректный адрес API ЛИС: %q", c.BaseURL)
-        }
-        if u.Path == "" || u.Path == "/" {
-                u.Path = DefaultPath
-        }
-        return u, nil
+	u, err := url.Parse(c.BaseURL)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return nil, fmt.Errorf("некорректный адрес API ЛИС: %q", c.BaseURL)
+	}
+	if u.Path == "" || u.Path == "/" {
+		u.Path = DefaultPath
+	}
+	return u, nil
 }
 
 // BuildURL формирует URL запроса (без ключа — ключ передаётся только в заголовке).
 func (c *Client) BuildURL(q Query) (string, error) {
-        if c.BaseURL == "" {
-                return "", errors.New("не задан адрес API ЛИС (настройка lis_api_url)")
-        }
-        u, err := c.endpoint()
-        if err != nil {
-                return "", err
-        }
-        v := url.Values{}
-        v.Set("method", c.Method)
-        v.Set("AgeFrom", strconv.Itoa(q.AgeFrom))
-        v.Set("AgeTo", strconv.Itoa(q.AgeTo))
-        v.Set("DateFrom", q.DateFrom.Format(dateFmt))
-        v.Set("DateTo", q.DateTo.Format(dateFmt))
-        if q.Sex == 1 || q.Sex == 2 {
-                v.Set("Sex", strconv.Itoa(q.Sex))
-        }
-        v.Set("TestCode", q.TestCode)
-        u.RawQuery = v.Encode()
-        return u.String(), nil
+	if c.BaseURL == "" {
+		return "", errors.New("не задан адрес API ЛИС (настройка lis_api_url)")
+	}
+	u, err := c.endpoint()
+	if err != nil {
+		return "", err
+	}
+	v := url.Values{}
+	v.Set("method", c.Method)
+	v.Set("AgeFrom", strconv.Itoa(q.AgeFrom))
+	v.Set("AgeTo", strconv.Itoa(q.AgeTo))
+	v.Set("DateFrom", q.DateFrom.Format(dateFmt))
+	v.Set("DateTo", q.DateTo.Format(dateFmt))
+	if q.Sex == 1 || q.Sex == 2 {
+		v.Set("Sex", strconv.Itoa(q.Sex))
+	}
+	v.Set("TestCode", q.TestCode)
+	u.RawQuery = v.Encode()
+	return u.String(), nil
 }
 
 // Fetch выполняет запрос и возвращает разобранный ответ и сырое тело.
 // API ЛИС требует параметр Sex, поэтому для «оба пола» (Sex=0) выполняются два запроса
 // (Sex=1 и Sex=2), результаты объединяются; сырое тело — от последнего запроса.
 func (c *Client) Fetch(ctx context.Context, q Query) (*Response, []byte, error) {
-        if q.Sex == 1 || q.Sex == 2 {
-                return c.fetchOne(ctx, q)
-        }
-        var parts []*Response
-        var raw []byte
-        for _, sex := range []int{1, 2} {
-                qq := q
-                qq.Sex = sex
-                r, body, err := c.fetchOne(ctx, qq)
-                if err != nil {
-                        return nil, body, err
-                }
-                parts, raw = append(parts, r), body
-        }
-        return Merge(parts...), raw, nil
+	if q.Sex == 1 || q.Sex == 2 {
+		return c.fetchOne(ctx, q)
+	}
+	var parts []*Response
+	var raw []byte
+	for _, sex := range []int{1, 2} {
+		qq := q
+		qq.Sex = sex
+		r, body, err := c.fetchOne(ctx, qq)
+		if err != nil {
+			return nil, body, err
+		}
+		parts, raw = append(parts, r), body
+	}
+	return Merge(parts...), raw, nil
 }
 
 // Merge объединяет ответы ЛИС (например, по мужчинам и женщинам) в один.
 func Merge(parts ...*Response) *Response {
-        out := &Response{Values: []Value{}}
-        var nums []float64
-        for _, p := range parts {
-                if p == nil {
-                        continue
-                }
-                if out.FilterParams == "" {
-                        out.FilterParams = p.FilterParams
-                }
-                out.Count += p.Count
-                out.NormalCount += p.NormalCount
-                out.LowCount += p.LowCount
-                out.HighCount += p.HighCount
-                out.NoNormCount += p.NoNormCount
-                out.Values = append(out.Values, p.Values...)
-                for _, v := range p.Values {
-                        if v.Value != nil {
-                                nums = append(nums, *v.Value)
-                        }
-                }
-        }
-        if len(nums) > 0 {
-                sort.Float64s(nums)
-                mn, mx := nums[0], nums[len(nums)-1]
-                sum := 0.0
-                for _, x := range nums {
-                        sum += x
-                }
-                avg := sum / float64(len(nums))
-                med := nums[len(nums)/2]
-                if len(nums)%2 == 0 {
-                        med = (nums[len(nums)/2-1] + nums[len(nums)/2]) / 2
-                }
-                out.MinValue, out.MaxValue, out.AvgValue, out.MedianValue = &mn, &mx, &avg, &med
-        }
-        return out
+	out := &Response{Values: []Value{}}
+	var nums []float64
+	for _, p := range parts {
+		if p == nil {
+			continue
+		}
+		if out.FilterParams == "" {
+			out.FilterParams = p.FilterParams
+		}
+		out.Count += p.Count
+		out.NormalCount += p.NormalCount
+		out.LowCount += p.LowCount
+		out.HighCount += p.HighCount
+		out.NoNormCount += p.NoNormCount
+		out.Values = append(out.Values, p.Values...)
+		for _, v := range p.Values {
+			if v.Value != nil {
+				nums = append(nums, *v.Value)
+			}
+		}
+	}
+	if len(nums) > 0 {
+		sort.Float64s(nums)
+		mn, mx := nums[0], nums[len(nums)-1]
+		sum := 0.0
+		for _, x := range nums {
+			sum += x
+		}
+		avg := sum / float64(len(nums))
+		med := nums[len(nums)/2]
+		if len(nums)%2 == 0 {
+			med = (nums[len(nums)/2-1] + nums[len(nums)/2]) / 2
+		}
+		out.MinValue, out.MaxValue, out.AvgValue, out.MedianValue = &mn, &mx, &avg, &med
+	}
+	return out
 }
 
 func (c *Client) fetchOne(ctx context.Context, q Query) (*Response, []byte, error) {
-        if c.APIKey == "" {
-                return nil, nil, errors.New("не задан API-ключ ЛИС (Администрирование → Настройки)")
-        }
-        full, err := c.BuildURL(q)
-        if err != nil {
-                return nil, nil, err
-        }
-        req, err := http.NewRequestWithContext(ctx, http.MethodGet, full, nil)
-        if err != nil {
-                return nil, nil, err
-        }
-        req.Header.Set("Authorization", "Bearer "+c.APIKey)
-        req.Header.Set("Accept", "application/json")
-        resp, err := c.HTTP.Do(req)
-        if err != nil {
-                return nil, nil, fmt.Errorf("ошибка соединения с API ЛИС: %w", err)
-        }
-        defer resp.Body.Close()
-        body, err := io.ReadAll(io.LimitReader(resp.Body, 200<<20))
-        if err != nil {
-                return nil, nil, fmt.Errorf("ошибка чтения ответа ЛИС: %w", err)
-        }
-        if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-                return nil, body, fmt.Errorf("API ЛИС отклонил ключ доступа (HTTP %d)", resp.StatusCode)
-        }
-        if resp.StatusCode >= 300 {
-                // URL запроса (без ключа — он только в заголовке) помогает сверить вызов с Postman.
-                return nil, body, fmt.Errorf("API ЛИС вернул HTTP %d: %s; запрос: GET %s", resp.StatusCode, snippet(body), full)
-        }
-        r, err := Parse(body)
-        if err != nil {
-                return nil, body, err
-        }
-        return r, body, nil
+	if c.APIKey == "" {
+		return nil, nil, errors.New("не задан API-ключ ЛИС (Администрирование → Настройки)")
+	}
+	full, err := c.BuildURL(q)
+	if err != nil {
+		return nil, nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, full, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, nil, fmt.Errorf("ошибка соединения с API ЛИС: %w", err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 200<<20))
+	if err != nil {
+		return nil, nil, fmt.Errorf("ошибка чтения ответа ЛИС: %w", err)
+	}
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return nil, body, fmt.Errorf("API ЛИС отклонил ключ доступа (HTTP %d)", resp.StatusCode)
+	}
+	if resp.StatusCode >= 300 {
+		// URL запроса (без ключа — он только в заголовке) помогает сверить вызов с Postman.
+		return nil, body, fmt.Errorf("API ЛИС вернул HTTP %d: %s; запрос: GET %s", resp.StatusCode, snippet(body), full)
+	}
+	r, err := Parse(body)
+	if err != nil {
+		return nil, body, err
+	}
+	return r, body, nil
 }
 
 func snippet(b []byte) string {
-        s := strings.TrimSpace(string(b))
-        if len([]rune(s)) > 300 {
-                s = string([]rune(s)[:300]) + "…"
-        }
-        return s
+	s := strings.TrimSpace(string(b))
+	if len([]rune(s)) > 300 {
+		s = string([]rune(s)[:300]) + "…"
+	}
+	return s
 }
 
 // Parse разбирает ответ. Допускаются обёртки {"data": {...}}, {"data": [{...}]}, [{...}],
 // а также текстовый префикс перед JSON.
 func Parse(body []byte) (*Response, error) {
-        body = bytes.TrimSpace(body)
-        if i := bytes.IndexAny(body, "{["); i > 0 {
-                body = body[i:]
-        }
-        if len(body) == 0 {
-                return nil, errors.New("пустой ответ API ЛИС")
-        }
-        var probe any
-        if err := json.Unmarshal(body, &probe); err != nil {
-                return nil, fmt.Errorf("ответ API ЛИС не является JSON: %w", err)
-        }
-        obj, err := unwrap(probe)
-        if err != nil {
-                return nil, err
-        }
-        b, _ := json.Marshal(obj)
-        var r Response
-        if err := json.Unmarshal(b, &r); err != nil {
-                return nil, fmt.Errorf("неожиданный формат ответа ЛИС: %w", err)
-        }
-        if r.Values == nil {
-                r.Values = []Value{}
-        }
-        return &r, nil
+	body = bytes.TrimSpace(body)
+	if i := bytes.IndexAny(body, "{["); i > 0 {
+		body = body[i:]
+	}
+	if len(body) == 0 {
+		return nil, errors.New("пустой ответ API ЛИС")
+	}
+	var probe any
+	if err := json.Unmarshal(body, &probe); err != nil {
+		return nil, fmt.Errorf("ответ API ЛИС не является JSON: %w", err)
+	}
+	obj, err := unwrap(probe)
+	if err != nil {
+		return nil, err
+	}
+	b, _ := json.Marshal(obj)
+	var r Response
+	if err := json.Unmarshal(b, &r); err != nil {
+		return nil, fmt.Errorf("неожиданный формат ответа ЛИС: %w", err)
+	}
+	if r.Values == nil {
+		r.Values = []Value{}
+	}
+	return &r, nil
 }
 
 func unwrap(v any) (map[string]any, error) {
-        for depth := 0; depth < 6; depth++ {
-                switch t := v.(type) {
-                case []any:
-                        if len(t) == 0 {
-                                return map[string]any{"values": []any{}}, nil
-                        }
-                        v = t[0]
-                case map[string]any:
-                        if _, ok := t["values"]; ok {
-                                return t, nil
-                        }
-                        if _, ok := t["count"]; ok {
-                                return t, nil
-                        }
-                        found := false
-                        for _, k := range []string{"data", "result", "rows", "items"} {
-                                if inner, ok := t[k]; ok {
-                                        v, found = inner, true
-                                        break
-                                }
-                        }
-                        if !found {
-                                if msg, ok := t["error"]; ok {
-                                        return nil, fmt.Errorf("API ЛИС вернул ошибку: %v", msg)
-                                }
-                                return nil, errors.New("в ответе ЛИС не найдено поле values")
-                        }
-                case string:
-                        // ЛИС может вернуть JSON, упакованный в строку: [{"result":"{...}"}]
-                        var inner any
-                        if err := json.Unmarshal([]byte(t), &inner); err != nil {
-                                return nil, errors.New("неожиданный формат ответа ЛИС")
-                        }
-                        v = inner
-                default:
-                        return nil, errors.New("неожиданный формат ответа ЛИС")
-                }
-        }
-        return nil, errors.New("слишком глубокая вложенность ответа ЛИС")
+	for depth := 0; depth < 6; depth++ {
+		switch t := v.(type) {
+		case []any:
+			if len(t) == 0 {
+				return map[string]any{"values": []any{}}, nil
+			}
+			v = t[0]
+		case map[string]any:
+			if _, ok := t["values"]; ok {
+				return t, nil
+			}
+			if _, ok := t["count"]; ok {
+				return t, nil
+			}
+			found := false
+			for _, k := range []string{"data", "result", "rows", "items"} {
+				if inner, ok := t[k]; ok {
+					v, found = inner, true
+					break
+				}
+			}
+			if !found {
+				if msg, ok := t["error"]; ok {
+					return nil, fmt.Errorf("API ЛИС вернул ошибку: %v", msg)
+				}
+				return nil, errors.New("в ответе ЛИС не найдено поле values")
+			}
+		case string:
+			// ЛИС может вернуть JSON, упакованный в строку: [{"result":"{...}"}]
+			var inner any
+			if err := json.Unmarshal([]byte(t), &inner); err != nil {
+				return nil, errors.New("неожиданный формат ответа ЛИС")
+			}
+			v = inner
+		default:
+			return nil, errors.New("неожиданный формат ответа ЛИС")
+		}
+	}
+	return nil, errors.New("слишком глубокая вложенность ответа ЛИС")
 }
 
 // Ping проверяет соединение и ключ: выполняет короткий запрос за 1 день.
 func (c *Client) Ping(ctx context.Context, testCode string) (int, error) {
-        if testCode == "" {
-                testCode = "__ping__"
-        }
-        now := time.Now()
-        r, _, err := c.Fetch(ctx, Query{TestCode: testCode, Sex: 2, AgeFrom: 0, AgeTo: 120, DateFrom: now, DateTo: now})
-        if err != nil {
-                return 0, err
-        }
-        return r.Count, nil
+	if testCode == "" {
+		testCode = "__ping__"
+	}
+	now := time.Now()
+	r, _, err := c.Fetch(ctx, Query{TestCode: testCode, Sex: 2, AgeFrom: 0, AgeTo: 120, DateFrom: now, DateTo: now})
+	if err != nil {
+		return 0, err
+	}
+	return r.Count, nil
 }
