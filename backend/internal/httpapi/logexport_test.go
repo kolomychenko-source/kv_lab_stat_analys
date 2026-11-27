@@ -50,7 +50,7 @@ func TestExtractLogExportToken(t *testing.T) {
 	if got := extractLogExportToken(r); got != "" {
 		t.Fatalf("Basic не должен считаться токеном: %q", got)
 	}
-	if tok, err := generateLogExportToken(); err != nil || !strings.HasPrefix(tok, "kvl_") || len(tok) < 40 {
+	if tok, err := generateLogExportToken(); err != nil || len(tok) != 64 || strings.Trim(tok, "0123456789abcdef") != "" {
 		t.Fatalf("generateLogExportToken: %q %v", tok, err)
 	}
 }
@@ -72,13 +72,17 @@ func TestParseLogExportQuery(t *testing.T) {
 	if !reflect.DeepEqual(q.Levels, []string{"warning", "error", "critical"}) {
 		t.Fatalf("один уровень = минимальный: %v", q.Levels)
 	}
+	q, _ = parseLogExportQuery(url.Values{"level": {"FATAL"}})
+	if !reflect.DeepEqual(q.Levels, []string{"critical"}) {
+		t.Fatalf("level=FATAL: %v", q.Levels)
+	}
 	q, _ = parseLogExportQuery(url.Values{"level": {"error,info"}})
 	if !reflect.DeepEqual(q.Levels, []string{"error", "info"}) {
 		t.Fatalf("список уровней: %v", q.Levels)
 	}
 	q, _ = parseLogExportQuery(url.Values{"filter": {"errors"}})
-	if !reflect.DeepEqual(q.Levels, []string{"error", "critical"}) {
-		t.Fatalf("filter=errors: %v", q.Levels)
+	if !reflect.DeepEqual(q.Levels, []string{"warning", "error", "critical"}) {
+		t.Fatalf("filter=errors (WARN, ERROR, FATAL): %v", q.Levels)
 	}
 	for k, v := range map[string]string{"since_id": "-1", "limit": "abc", "days": "x", "offset": "-3", "filter": "zzz", "level": "loud"} {
 		if _, e := parseLogExportQuery(url.Values{k: {v}}); e == "" {
@@ -99,12 +103,13 @@ func TestLogExportResponseFormat(t *testing.T) {
 		logs = append(logs, exportLogItem(r))
 	}
 	q, _ := parseLogExportQuery(url.Values{"since_id": {"10"}})
-	b, err := json.Marshal(logExportResponse(q, nil, 2, 12, logs))
+	b, err := json.Marshal(logExportResponse(map[string]any{"code": systemCode, "name": systemName, "instance": "test"}, q, nil, ts, 2, 12, logs))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var out struct {
-		System string           `json:"system"`
+		System map[string]any   `json:"system"`
+		To     string           `json:"to"`
 		MaxID  int64            `json:"max_id"`
 		Count  int              `json:"count"`
 		Logs   []map[string]any `json:"logs"`
@@ -112,10 +117,10 @@ func TestLogExportResponseFormat(t *testing.T) {
 	if err := json.Unmarshal(b, &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.System != systemCode || out.MaxID != 12 || out.Count != 2 || len(out.Logs) != 2 {
+	if out.System["code"] != systemCode || out.To != "2026-11-27T10:00:00Z" || out.MaxID != 12 || out.Count != 2 || len(out.Logs) != 2 {
 		t.Fatalf("ответ: %s", b)
 	}
-	for _, k := range []string{"id", "ts", "timestamp", "created_at", "level", "module", "message", "details"} {
+	for _, k := range []string{"id", "created_at", "level", "module", "message", "context_json", "user_id"} {
 		if _, ok := out.Logs[0][k]; !ok {
 			t.Errorf("нет поля %q в записи", k)
 		}
@@ -123,10 +128,30 @@ func TestLogExportResponseFormat(t *testing.T) {
 	if out.Logs[0]["id"].(float64) != 12 || out.Logs[1]["id"].(float64) != 11 {
 		t.Errorf("ожидался порядок newest-first: %v", out.Logs)
 	}
-	if out.Logs[0]["ts"] != "2026-11-27T10:00:00Z" {
-		t.Errorf("ts: %v", out.Logs[0]["ts"])
+	if out.Logs[0]["created_at"] != "2026-11-27T10:00:00Z" {
+		t.Errorf("created_at: %v", out.Logs[0]["created_at"])
 	}
-	if d, ok := out.Logs[1]["details"].(map[string]any); !ok || len(d) != 0 {
-		t.Errorf("пустые details должны быть {}: %v", out.Logs[1]["details"])
+	if out.Logs[0]["level"] != "ERROR" || out.Logs[1]["level"] != "INFO" {
+		t.Errorf("уровни должны быть в формате контракта: %v / %v", out.Logs[0]["level"], out.Logs[1]["level"])
+	}
+	if c, ok := out.Logs[0]["context_json"].(map[string]any); !ok || c["code"].(float64) != 502 || c["path"] != "/api/lis/tests" {
+		t.Errorf("context_json: %v", out.Logs[0]["context_json"])
+	}
+	if c, ok := out.Logs[1]["context_json"].(map[string]any); !ok || len(c) != 0 {
+		t.Errorf("пустой context_json должен быть {}: %v", out.Logs[1]["context_json"])
+	}
+	if _, ok := out.Logs[1]["user_id"]; ok {
+		t.Errorf("user_id без значения не должен выводиться")
+	}
+}
+
+func TestExportLevel(t *testing.T) {
+	for in, want := range map[string]string{"debug": "DEBUG", "info": "INFO", "warning": "WARN", "error": "ERROR", "critical": "FATAL"} {
+		if got := exportLevel(in); got != want {
+			t.Errorf("exportLevel(%q) = %q, ожидалось %q", in, got, want)
+		}
+	}
+	if migrationName(3) != "00003_logs_and_stats.sql" {
+		t.Errorf("migrationName(3) = %q", migrationName(3))
 	}
 }

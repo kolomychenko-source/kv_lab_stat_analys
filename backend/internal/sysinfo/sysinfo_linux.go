@@ -39,7 +39,7 @@ func gatherOS(r *Resources) {
 	if i1, t1, ok := readCPU(); ok {
 		time.Sleep(200 * time.Millisecond)
 		if i2, t2, ok := readCPU(); ok && t2 > t1 {
-			r.CPU.Percent = round(100*(1-float64(i2-i1)/float64(t2-t1)), 1)
+			r.CPU.UsagePercent = round(100*(1-float64(i2-i1)/float64(t2-t1)), 1)
 		}
 	}
 	if f, err := os.Open("/proc/meminfo"); err == nil {
@@ -55,15 +55,20 @@ func gatherOS(r *Resources) {
 		f.Close()
 		if tot := vals["MemTotal"]; tot > 0 {
 			used := tot - vals["MemAvailable"]
-			r.RAM.TotalMB = round(tot/1024, 1)
-			r.RAM.UsedMB = round(used/1024, 1)
-			r.RAM.Percent = round(100*used/tot, 1)
+			r.RAM.TotalMB = int64(tot / 1024)
+			r.RAM.UsedMB = int64(used / 1024)
+			r.RAM.FreeMB = int64(vals["MemFree"] / 1024)
+			r.RAM.AvailableMB = int64(vals["MemAvailable"] / 1024)
+			r.RAM.UsagePercent = round(100*used/tot, 1)
 		}
 	}
 	var st syscall.Statfs_t
 	if err := syscall.Statfs("/", &st); err == nil && st.Blocks > 0 {
 		total := float64(st.Blocks) * float64(st.Bsize)
 		free := float64(st.Bavail) * float64(st.Bsize)
-		r.Disk = Disk{Path: "/", TotalGB: round(total/1e9, 2), UsedGB: round((total-free)/1e9, 2), Percent: round(100*(total-free)/total, 1)}
+		used := float64(st.Blocks-st.Bfree) * float64(st.Bsize)
+		const mb = 1024 * 1024
+		r.Disk = Disk{Path: "/", TotalMB: int64(total / mb), UsedMB: int64(used / mb), FreeMB: int64(free / mb),
+			UsagePercent: round(100*used/total, 1)}
 	}
 }

@@ -13,7 +13,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
-	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -21,6 +21,7 @@ import (
 	"net/url"
 	"os"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,7 @@ import (
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/applog"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/settings"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/sysinfo"
+	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/migrations"
 )
 
 const (
@@ -80,76 +82,186 @@ func (s *Server) authorizeLogExport(w http.ResponseWriter, r *http.Request) bool
 	return true
 }
 
-// generateLogExportToken — случайный токен "kvl_" + base64url(32 байта).
+// generateLogExportToken — случайный токен: 32 байта в hex (64 символа), как в других системах экосистемы.
 func generateLogExportToken() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
-	return "kvl_" + base64.RawURLEncoding.EncodeToString(b), nil
+	return hex.EncodeToString(b), nil
+}
+
+// exportLevel переводит внутренний уровень в уровень контракта: DEBUG|INFO|WARN|ERROR|FATAL.
+func exportLevel(l string) string {
+	switch l {
+	case applog.LevelDebug:
+		return "DEBUG"
+	case applog.LevelWarning:
+		return "WARN"
+	case applog.LevelError:
+		return "ERROR"
+	case applog.LevelCritical:
+		return "FATAL"
+	}
+	return "INFO"
+}
+
+// exportLevels — уровни контракта в порядке возрастания важности.
+var exportLevels = []string{"DEBUG", "INFO", "WARN", "ERROR", "FATAL"}
+
+func (s *Server) systemRef() map[string]any {
+	host, _ := os.Hostname()
+	return map[string]any{"code": systemCode, "name": systemName, "instance": host}
 }
 
 func (s *Server) systemInfo() map[string]any {
-	host, _ := os.Hostname()
-	return map[string]any{"code": systemCode, "name": systemName, "version": s.Version, "instance": host,
-		"time": time.Now().Format(time.RFC3339)}
+	m := s.systemRef()
+	m["version"] = s.Version
+	m["time"] = time.Now().UTC().Format(time.RFC3339)
+	return m
 }
 
 func (s *Server) buildInfo() map[string]any {
-	return map[string]any{"version": s.Version, "go": runtime.Version(), "started_at": s.StartedAt.Format(time.RFC3339),
+	return map[string]any{"version": s.Version, "commit": envOr("APP_COMMIT", "unknown"), "built_at": envOr("APP_BUILT_AT", "unknown"),
+		"go_version": runtime.Version(), "started_at": s.StartedAt.UTC().Format(time.RFC3339),
 		"uptime_sec": int64(time.Since(s.StartedAt).Seconds())}
 }
 
-func (s *Server) dbVersion(ctx context.Context) int64 {
-	var v *int64
-	_ = s.DB.QueryRow(ctx, `SELECT max(version_id) FROM goose_db_version WHERE is_applied`).Scan(&v)
-	if v == nil {
-		return 0
+func envOr(k, def string) string {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		return v
 	}
-	return *v
+	return def
 }
 
-type moduleStat struct {
-	Name        string     `json:"name"`
-	Module      string     `json:"module"`
-	Status      string     `json:"status"`
-	Logs24h     int        `json:"logs_24h"`
-	Errors24h   int        `json:"errors_24h"`
-	LastErrorAt *time.Time `json:"last_error_at"`
+// dbVersion — версия схемы БД по таблице миграций goose.
+func (s *Server) dbVersion(ctx context.Context) map[string]any {
+	var ver, cnt int64
+	var at *time.Time
+	_ = s.DB.QueryRow(ctx, `SELECT COALESCE(max(version_id),0), count(*) FILTER (WHERE version_id > 0), max(tstamp)
+		FROM goose_db_version WHERE is_applied`).Scan(&ver, &cnt, &at)
+	mig := migrationName(ver)
+	out := map[string]any{"schema_version": ver, "applied_count": cnt, "migration": mig, "latest": mig}
+	if at != nil {
+		ts := at.UTC().Format(time.RFC3339)
+		out["applied_at"], out["updated_at"] = ts, ts
+	}
+	return out
 }
 
-func (s *Server) moduleStats(ctx context.Context) []moduleStat {
-	m := map[string]*moduleStat{}
-	order := []string{}
-	for _, name := range applog.Modules {
-		m[name] = &moduleStat{Name: name, Module: name, Status: "ok"}
-		order = append(order, name)
+// migrationName ищет имя файла миграции по номеру версии во встроенных миграциях.
+func migrationName(ver int64) string {
+	ents, err := migrations.FS.ReadDir(".")
+	if err != nil {
+		return ""
 	}
-	rows, err := s.DB.Query(ctx, `SELECT module, count(*), count(*) FILTER (WHERE level IN ('error','critical')),
-		max(ts) FILTER (WHERE level IN ('error','critical'))
-		FROM system_logs WHERE ts > now() - interval '24 hours' GROUP BY module`)
+	prefix := fmt.Sprintf("%05d_", ver)
+	for _, e := range ents {
+		if strings.HasPrefix(e.Name(), prefix) {
+			return e.Name()
+		}
+	}
+	return ""
+}
+
+// subsystems — число записей журнала за 24 ч по модулям (все известные модули + встретившиеся).
+func (s *Server) subsystems(ctx context.Context) []map[string]any {
+	counts := map[string]int{}
+	rows, err := s.DB.Query(ctx, `SELECT module, count(*) FROM system_logs WHERE ts > now() - interval '24 hours' GROUP BY module`)
 	if err == nil {
 		for rows.Next() {
-			var x moduleStat
-			if rows.Scan(&x.Module, &x.Logs24h, &x.Errors24h, &x.LastErrorAt) != nil {
-				continue
+			var m string
+			var n int
+			if rows.Scan(&m, &n) == nil {
+				counts[m] = n
 			}
-			x.Name = x.Module
-			x.Status = "ok"
-			if x.Errors24h > 0 {
-				x.Status = "degraded"
-			}
-			if _, ok := m[x.Module]; !ok {
-				order = append(order, x.Module)
-			}
-			cp := x
-			m[x.Module] = &cp
 		}
 		rows.Close()
 	}
-	out := make([]moduleStat, 0, len(order))
-	for _, k := range order {
-		out = append(out, *m[k])
+	out := []map[string]any{}
+	seen := map[string]bool{}
+	for _, m := range applog.Modules {
+		seen[m] = true
+		out = append(out, map[string]any{"module": m, "logs_24h": counts[m]})
+	}
+	for m, n := range counts {
+		if !seen[m] {
+			out = append(out, map[string]any{"module": m, "logs_24h": n})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i]["logs_24h"].(int) > out[j]["logs_24h"].(int) })
+	return out
+}
+
+// settingModules описывает группировку настроек по модулям для /status (секреты маскируются).
+var settingModules = []struct {
+	Module, Prefix, EnabledKey string
+}{
+	{"lis", "lis_", ""},
+	{"ldap", "ldap_", "ldap_enabled"},
+	{"analysis", "analysis_", ""},
+	{"log_export", "log_export_", "log_export_enabled"},
+	{"logging", "log_", ""},
+	{"stats", "stats_", ""},
+}
+
+var settingDescriptions = map[string]string{
+	"lis_api_url":                   "Адрес API ЛИС",
+	"lis_api_key":                   "Ключ API ЛИС (секрет)",
+	"lis_api_method":                "Метод статистики по полу/возрасту",
+	"lis_tests_method":              "Метод получения списка тестов",
+	"lis_timeout_sec":               "Таймаут запроса к ЛИС, с",
+	"lis_test_code":                 "Код теста для проверки соединения",
+	"ldap_enabled":                  "Вход через LDAP/AD включён",
+	"ldap_host":                     "Сервер LDAP",
+	"ldap_port":                     "Порт LDAP",
+	"ldap_use_tls":                  "LDAPS (TLS)",
+	"ldap_base_dn":                  "Base DN",
+	"ldap_bind_dn":                  "Сервисная учётная запись (bind DN)",
+	"ldap_bind_password":            "Пароль сервисной учётной записи (секрет)",
+	"ldap_user_filter":              "Фильтр поиска пользователя",
+	"ldap_auto_create":              "Автосоздание пользователей LDAP",
+	"analysis_min_n":                "Минимальное число наблюдений",
+	"analysis_bias_index_threshold": "Порог индекса смещения",
+	"analysis_shift_threshold_pct":  "Порог сдвига медианы, %",
+	"analysis_p_value":              "Уровень значимости",
+	"analysis_ewma_lambda":          "Параметр сглаживания EWMA",
+	"analysis_baseline_points":      "Точек базового периода",
+	"log_retention_days":            "Хранение журнала событий, дней",
+	"log_db_min_level":              "Минимальный уровень записи журнала в БД",
+	"stats_retention_days":          "Хранение статистики входов и запросов, дней",
+	"log_export_enabled":            "Экспорт журнала в КВАНИТОРИГ включён",
+	"log_export_token":              "Токен экспорта журнала (секрет)",
+}
+
+func (s *Server) settingsModules(ctx context.Context) []map[string]any {
+	items, err := s.Settings.Public(ctx)
+	if err != nil {
+		return []map[string]any{}
+	}
+	out := []map[string]any{}
+	used := map[string]bool{}
+	for _, g := range settingModules {
+		params := []map[string]any{}
+		enabled := ""
+		for _, it := range items {
+			if used[it.Key] || !strings.HasPrefix(it.Key, g.Prefix) {
+				continue
+			}
+			used[it.Key] = true
+			if it.Key == g.EnabledKey {
+				enabled = it.Value
+			}
+			params = append(params, map[string]any{"key": it.Key, "value": it.Value, "description": settingDescriptions[it.Key]})
+		}
+		if len(params) == 0 {
+			continue
+		}
+		m := map[string]any{"module": g.Module, "params": params}
+		if g.EnabledKey != "" {
+			m["enabled"] = enabled == "true"
+		}
+		out = append(out, m)
 	}
 	return out
 }
@@ -159,34 +271,113 @@ func (s *Server) logExportInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	subs := []map[string]any{}
-	for _, m := range s.moduleStats(ctx) {
-		subs = append(subs, map[string]any{"module": m.Module, "logs_24h": m.Logs24h})
+	field := func(f, t, d string) map[string]string {
+		return map[string]string{"field": f, "type": t, "description": d}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"system":     s.systemInfo(),
 		"build":      s.buildInfo(),
 		"db_version": s.dbVersion(ctx),
-		"log_levels": applog.Levels,
-		"modules":    applog.Modules,
-		"filters": map[string]any{
-			"filter":   []string{"all", "debug", "errors"},
-			"level":    "минимальный уровень или список через запятую: " + strings.Join(applog.Levels, ","),
-			"module":   "модуль (подсистема)",
-			"since_id": "вернуть только записи с id > since_id (watermark)",
-			"days":     fmt.Sprintf("глубина в днях (1..%d)", logExportMaxDays),
+		"log_levels": exportLevels,
+		"filters": []map[string]any{
+			{"name": "all", "description": "все уровни логов", "levels": []string{}},
+			{"name": "debug", "description": "только отладочные записи (DEBUG)", "levels": []string{"DEBUG"}},
+			{"name": "errors", "description": "ошибки и предупреждения (WARN, ERROR, FATAL)", "levels": []string{"WARN", "ERROR", "FATAL"}},
 		},
 		"limits": map[string]int{"default_days": logExportDefaultDays, "max_days": logExportMaxDays,
 			"default_limit": logExportDefaultLimit, "max_limit": logExportMaxLimit},
-		"log_schema": map[string]string{
-			"id": "integer, монотонно возрастает", "created_at": "RFC3339", "ts": "RFC3339 (синоним created_at)",
-			"timestamp": "RFC3339 (синоним created_at)", "level": strings.Join(applog.Levels, "|"), "module": "string",
-			"message": "string", "details": "object", "context_json": "string (details в JSON)", "request_id": "string",
-			"user_id": "integer|null", "path": "string", "status": "integer (HTTP-код, 0 — не HTTP)",
+		"log_schema": []map[string]string{
+			field("id", "integer", "уникальный идентификатор записи (монотонно возрастает)"),
+			field("created_at", "string (RFC3339)", "время события (UTC)"),
+			field("level", "string", "уровень: DEBUG|INFO|WARN|ERROR|FATAL"),
+			field("module", "string", "подсистема-источник (см. subsystems)"),
+			field("message", "string", "текст сообщения (секреты не пишутся в журнал)"),
+			field("context_json", "object", "структурированный контекст события (может отсутствовать)"),
+			field("trace_id", "string", "идентификатор запроса (может отсутствовать)"),
+			field("user_id", "integer", "пользователь (может отсутствовать)"),
 		},
-		"subsystems": subs,
-		"endpoints":  []string{"/api/v1/log-export/info", "/api/v1/log-export/status", "/api/v1/log-export/logs"},
+		"subsystems": s.subsystems(ctx),
+		"endpoints": map[string]any{
+			"info":   map[string]string{"method": "GET", "path": "/api/v1/log-export/info"},
+			"status": map[string]string{"method": "GET", "path": "/api/v1/log-export/status"},
+			"logs": map[string]any{"method": "GET", "path": "/api/v1/log-export/logs", "query": map[string]string{
+				"days":     fmt.Sprintf("число, 1..%d (по умолчанию %d)", logExportMaxDays, logExportDefaultDays),
+				"filter":   "all | debug | errors (по умолчанию all)",
+				"limit":    fmt.Sprintf("число, 1..%d (по умолчанию %d)", logExportMaxLimit, logExportDefaultLimit),
+				"offset":   "число, смещение для постраничной выгрузки",
+				"module":   "необязательно: код подсистемы для сужения выборки",
+				"level":    "необязательно: минимальный уровень (DEBUG|INFO|WARN|ERROR|FATAL) или список через запятую",
+				"since_id": "необязательно: только записи с id > since_id (инкрементальная выгрузка)",
+			}},
+		},
 	})
+}
+
+// dbResources — сведения о БД в формате эталона (size_mb, size_pretty, stats, activity, tables).
+func (s *Server) dbResources(ctx context.Context) map[string]any {
+	out := map[string]any{"ok": s.DB.Ping(ctx) == nil}
+	var sizeMB int64
+	var pretty string
+	if s.DB.QueryRow(ctx, `SELECT pg_database_size(current_database())/(1024*1024), pg_size_pretty(pg_database_size(current_database()))`).Scan(&sizeMB, &pretty) == nil {
+		out["size_mb"], out["size_pretty"] = sizeMB, pretty
+	}
+	var ver string
+	var started *time.Time
+	var backends, deadlocks, tempFiles int64
+	var commit, rollback, read, hit, ret, fetched, ins, upd, del, tempBytes, conflicts int64
+	if s.DB.QueryRow(ctx, `SELECT current_setting('server_version'), pg_postmaster_start_time(), numbackends, xact_commit, xact_rollback,
+		blks_read, blks_hit, tup_returned, tup_fetched, tup_inserted, tup_updated, tup_deleted, conflicts, temp_files, temp_bytes, deadlocks
+		FROM pg_stat_database WHERE datname = current_database()`).Scan(&ver, &started, &backends, &commit, &rollback, &read, &hit,
+		&ret, &fetched, &ins, &upd, &del, &conflicts, &tempFiles, &tempBytes, &deadlocks) == nil {
+		hitPct := 100.0
+		if read+hit > 0 {
+			hitPct = float64(int64(10000*float64(hit)/float64(read+hit))) / 100
+		}
+		st := map[string]any{"server_version": ver, "backends": backends, "xact_commit": commit, "xact_rollback": rollback,
+			"blks_read": read, "blks_hit": hit, "cache_hit_percent": hitPct, "tup_returned": ret, "tup_fetched": fetched,
+			"tup_inserted": ins, "tup_updated": upd, "tup_deleted": del, "conflicts": conflicts, "temp_files": tempFiles,
+			"temp_bytes": tempBytes, "deadlocks": deadlocks}
+		if started != nil {
+			st["started_at"] = started.UTC().Format(time.RFC3339Nano)
+		}
+		out["stats"] = st
+	}
+	var maxConn, total, active, idle, idleTx, idleTxAb, waiting int64
+	var longest, longestIdleTx float64
+	if s.DB.QueryRow(ctx, `SELECT current_setting('max_connections')::int, count(*),
+		count(*) FILTER (WHERE state = 'active'), count(*) FILTER (WHERE state = 'idle'),
+		count(*) FILTER (WHERE state = 'idle in transaction'), count(*) FILTER (WHERE state = 'idle in transaction (aborted)'),
+		count(*) FILTER (WHERE wait_event_type = 'Lock'),
+		COALESCE(max(EXTRACT(EPOCH FROM now() - query_start)) FILTER (WHERE state = 'active' AND pid <> pg_backend_pid()), 0),
+		COALESCE(max(EXTRACT(EPOCH FROM now() - xact_start)) FILTER (WHERE state LIKE 'idle in transaction%'), 0)
+		FROM pg_stat_activity WHERE datname = current_database()`).Scan(&maxConn, &total, &active, &idle, &idleTx, &idleTxAb, &waiting,
+		&longest, &longestIdleTx) == nil {
+		usage := int64(0)
+		if maxConn > 0 {
+			usage = total * 100 / maxConn
+		}
+		out["activity"] = map[string]any{"max_connections": maxConn, "total": total, "active": active, "idle": idle,
+			"idle_in_transaction": idleTx, "idle_in_transaction_aborted": idleTxAb, "waiting_on_lock": waiting,
+			"longest_query_sec": int64(longest), "longest_idle_in_transaction_sec": int64(longestIdleTx), "usage_percent": usage}
+	}
+	tables := []map[string]any{}
+	if rows, err := s.DB.Query(ctx, `SELECT schemaname, relname, n_live_tup, n_dead_tup, seq_scan, seq_tup_read,
+		COALESCE(idx_scan,0), COALESCE(idx_tup_fetch,0), n_tup_ins, n_tup_upd, n_tup_del, pg_total_relation_size(relid)
+		FROM pg_stat_user_tables ORDER BY pg_total_relation_size(relid) DESC LIMIT 30`); err == nil {
+		for rows.Next() {
+			var sch, tbl string
+			var live, dead, seq, seqRead, idx, idxFetch, tins, tupd, tdel, size int64
+			if rows.Scan(&sch, &tbl, &live, &dead, &seq, &seqRead, &idx, &idxFetch, &tins, &tupd, &tdel, &size) != nil {
+				continue
+			}
+			tables = append(tables, map[string]any{"schema": sch, "table": tbl, "live_tuples": live, "dead_tuples": dead,
+				"seq_scan": seq, "seq_tup_read": seqRead, "idx_scan": idx, "idx_tup_fetch": idxFetch, "total_scans": seq + idx,
+				"tup_inserted": tins, "tup_updated": tupd, "tup_deleted": tdel, "size_bytes": size})
+		}
+		rows.Close()
+	}
+	out["tables"] = tables
+	return out
 }
 
 func (s *Server) logExportStatus(w http.ResponseWriter, r *http.Request) {
@@ -195,31 +386,26 @@ func (s *Server) logExportStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	res := sysinfo.Gather()
-	dbOK := s.DB.Ping(ctx) == nil
-	var dbSize int64
-	var conns int
-	_ = s.DB.QueryRow(ctx, `SELECT pg_database_size(current_database()), (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database())`).Scan(&dbSize, &conns)
-	dbMB := float64(dbSize) / 1024 / 1024
+	db := s.dbResources(ctx)
 	status := "ok"
-	if !dbOK {
+	if ok, _ := db["ok"].(bool); !ok {
 		status = "degraded"
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"system":     s.systemInfo(),
 		"status":     status,
 		"build":      s.buildInfo(),
+		"builds":     map[string]any{"backend": []map[string]any{{"component": "backend", "version": s.Version, "commit": envOr("APP_COMMIT", "unknown"), "built_at": envOr("APP_BUILT_AT", "unknown")}}},
 		"db_version": s.dbVersion(ctx),
-		"modules":    s.moduleStats(ctx),
+		"modules":    s.settingsModules(ctx),
+		"subsystems": s.subsystems(ctx),
 		"resources": map[string]any{
 			"cpu":        res.CPU,
 			"ram":        res.RAM,
 			"disk":       res.Disk,
-			"database":   map[string]any{"ok": dbOK, "size_mb": float64(int64(dbMB*10)) / 10, "connections": conns},
+			"database":   db,
 			"goroutines": res.Goroutines,
 		},
-		// Плоские метрики (совместимость с форматом MetricsInput КВАНИТОРИГ).
-		"metrics": map[string]any{"cpu_percent": res.CPU.Percent, "ram_percent": res.RAM.Percent, "ram_used_mb": res.RAM.UsedMB,
-			"ram_total_mb": res.RAM.TotalMB, "disk_percent": res.Disk.Percent, "db_size_mb": float64(int64(dbMB*10)) / 10},
 		"log_buffer_dropped": s.Log.Dropped(),
 	})
 }
@@ -275,7 +461,7 @@ func parseLogExportQuery(v url.Values) (logExportQuery, string) {
 		}
 	case "errors":
 		q.Filter = f
-		q.Levels = []string{applog.LevelError, applog.LevelCritical}
+		q.Levels = []string{applog.LevelWarning, applog.LevelError, applog.LevelCritical}
 	default:
 		return q, "bad_filter"
 	}
@@ -302,18 +488,31 @@ func parseLogExportQuery(v url.Values) (logExportQuery, string) {
 	return q, ""
 }
 
-// exportLogItem — запись журнала в формате контракта log-export.
+// exportLogItem — запись журнала в формате контракта log-export (как в эталоне КВАНИТОРИГ).
 func exportLogItem(x logRow) map[string]any {
 	ts := x.TS.UTC().Format(time.RFC3339Nano)
-	details := x.Details
-	if len(details) == 0 {
-		details = json.RawMessage(`{}`)
+	var ctxObj map[string]any
+	if len(x.Details) > 0 {
+		_ = json.Unmarshal(x.Details, &ctxObj)
 	}
-	return map[string]any{
-		"id": x.ID, "created_at": ts, "ts": ts, "timestamp": ts, "level": x.Level, "module": x.Module,
-		"message": x.Message, "details": details, "context_json": string(details), "request_id": x.RequestID,
-		"user_id": x.UserID, "path": x.Path, "status": x.Status,
+	if ctxObj == nil {
+		ctxObj = map[string]any{}
 	}
+	if x.Path != "" {
+		ctxObj["path"] = x.Path
+	}
+	if x.Status != 0 {
+		ctxObj["status"] = x.Status
+	}
+	m := map[string]any{"id": x.ID, "created_at": ts, "level": exportLevel(x.Level), "module": x.Module,
+		"message": x.Message, "context_json": ctxObj}
+	if x.RequestID != "" {
+		m["trace_id"] = x.RequestID
+	}
+	if x.UserID != nil {
+		m["user_id"] = *x.UserID
+	}
+	return m
 }
 
 func (s *Server) logExportLogs(w http.ResponseWriter, r *http.Request) {
@@ -326,10 +525,11 @@ func (s *Server) logExportLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wh := &sqlWhere{}
+	now := time.Now()
 	var from *time.Time
 	// При since_id без явного days окно по времени не ограничивается (догрузка по watermark).
 	if q.SinceID == 0 || q.DaysSet {
-		f := time.Now().AddDate(0, 0, -q.Days)
+		f := now.AddDate(0, 0, -q.Days)
 		from = &f
 		wh.add("ts >= $%d", f)
 	}
@@ -369,22 +569,32 @@ func (s *Server) logExportLogs(w http.ResponseWriter, r *http.Request) {
 		}
 		logs = append(logs, exportLogItem(x))
 	}
-	writeJSON(w, http.StatusOK, logExportResponse(q, from, total, maxID, logs))
+	writeJSON(w, http.StatusOK, logExportResponse(s.systemRef(), q, from, now, total, maxID, logs))
 }
 
-func logExportResponse(q logExportQuery, from *time.Time, total int, maxID int64, logs []map[string]any) map[string]any {
+func logExportResponse(system map[string]any, q logExportQuery, from *time.Time, to time.Time, total int, maxID int64, logs []map[string]any) map[string]any {
 	var fromS any
 	if from != nil {
 		fromS = from.UTC().Format(time.RFC3339)
 	}
-	level := ""
+	out := map[string]any{
+		"system": system, "days": q.Days, "filter": q.Filter, "from": fromS, "to": to.UTC().Format(time.RFC3339),
+		"limit": q.Limit, "offset": q.Offset, "count": len(logs), "total": total, "max_id": maxID, "logs": logs,
+	}
 	if len(q.Levels) > 0 {
-		level = strings.Join(q.Levels, ",")
+		lv := make([]string, len(q.Levels))
+		for i, l := range q.Levels {
+			lv[i] = exportLevel(l)
+		}
+		out["level"] = strings.Join(lv, ",")
 	}
-	return map[string]any{
-		"system": systemCode, "days": q.Days, "filter": q.Filter, "level": level, "module": q.Module, "since_id": q.SinceID,
-		"from": fromS, "limit": q.Limit, "offset": q.Offset, "count": len(logs), "total": total, "max_id": maxID, "logs": logs,
+	if q.Module != "" {
+		out["module"] = q.Module
 	}
+	if q.SinceID > 0 {
+		out["since_id"] = q.SinceID
+	}
+	return out
 }
 
 // ---------- администрирование экспорта ----------
@@ -490,15 +700,17 @@ func (s *Server) testLogExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		DBVersion int64          `json:"db_version"`
-		Status    string         `json:"status"`
-		Modules   []moduleStat   `json:"modules"`
-		Resources map[string]any `json:"resources"`
+		DBVersion struct {
+			SchemaVersion int64 `json:"schema_version"`
+		} `json:"db_version"`
+		Status    string           `json:"status"`
+		Modules   []map[string]any `json:"modules"`
+		Resources map[string]any   `json:"resources"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "log_export_check_failed", "details": err.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "httpStatus": rec.Code, "elapsedMs": time.Since(start).Milliseconds(),
-		"status": body.Status, "dbVersion": body.DBVersion, "modules": len(body.Modules)})
+		"status": body.Status, "dbVersion": body.DBVersion.SchemaVersion, "modules": len(body.Modules)})
 }

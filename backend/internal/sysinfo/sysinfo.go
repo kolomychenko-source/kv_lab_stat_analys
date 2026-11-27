@@ -6,23 +6,27 @@ import (
 	"runtime"
 )
 
+// Поля совпадают с эталонным форматом КВАНИТОРИГ (resources.cpu/ram/disk).
 type CPU struct {
-	Percent float64 `json:"percent"`
-	Cores   int     `json:"cores"`
+	UsagePercent float64 `json:"usage_percent"`
+	CoreCount    int     `json:"core_count"`
 }
 
 type RAM struct {
-	TotalMB   float64 `json:"total_mb"`
-	UsedMB    float64 `json:"used_mb"`
-	Percent   float64 `json:"percent"`
-	ProcessMB float64 `json:"process_mb"`
+	TotalMB      int64   `json:"total_mb"`
+	UsedMB       int64   `json:"used_mb"`
+	FreeMB       int64   `json:"free_mb"`
+	AvailableMB  int64   `json:"available_mb"`
+	UsagePercent float64 `json:"usage_percent"`
+	ProcessMB    float64 `json:"process_mb"`
 }
 
 type Disk struct {
-	Path    string  `json:"path"`
-	TotalGB float64 `json:"total_gb"`
-	UsedGB  float64 `json:"used_gb"`
-	Percent float64 `json:"percent"`
+	TotalMB      int64   `json:"total_mb"`
+	UsedMB       int64   `json:"used_mb"`
+	FreeMB       int64   `json:"free_mb"`
+	UsagePercent float64 `json:"usage_percent"`
+	Path         string  `json:"path"`
 }
 
 type Resources struct {
@@ -42,7 +46,7 @@ func Gather() Resources {
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
 	r := Resources{Goroutines: runtime.NumGoroutine()}
-	r.CPU.Cores = runtime.NumCPU()
+	r.CPU.CoreCount = runtime.NumCPU()
 	r.RAM.ProcessMB = round(float64(ms.Sys)/1024/1024, 1)
 	gatherOS(&r)
 	return r
