@@ -4,6 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>KV Lab Stat Analys</title>
+    <script>
+      // Применяем сохранённые тему и размер шрифта до отрисовки, чтобы не было мигания.
+      (function () {
+        try {
+          var th = localStorage.getItem('theme');
+          if (th === 'dark') document.documentElement.classList.add('dark');
+          var fs = localStorage.getItem('font-size');
+          if (fs === '12' || fs === '14' || fs === '16') document.documentElement.style.setProperty('--font-size-base', fs + 'px');
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -4,12 +4,8 @@ import { api } from '../../lib/api';
 import type { CheckResult, LogExportConfig } from '../../lib/types';
 import { t } from '../../i18n';
 import { ActionField, CheckButton, CheckField, ErrorBox, Field } from '../../components/ui';
+import { Copy, Eye, EyeOff, RefreshCw } from 'lucide-react';
 
-const EyeIcon = ({ open }: { open: boolean }) => open ? (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" /><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" /><path d="M1 1l22 22" /></svg>
-) : (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
-);
 
 async function copyText(text: string) {
   try { await navigator.clipboard.writeText(text); return true; } catch {
@@ -56,7 +52,7 @@ export default function MonitoringSection() {
 
   return (
     <section className="card p-5">
-      <h2 className="text-[16px] font-semibold m-0 mb-1">{t('settings.section.monitoring')}</h2>
+      <h2 className="text-[1.1429rem] font-semibold m-0 mb-1">{t('settings.section.monitoring')}</h2>
       <p className="sub m-0 mb-4">{t('settings.sectionHint.monitoring')}</p>
       <ErrorBox error={cfg.error || toggle.error || reveal.error || rotate.error} />
       <div className="form-grid grid-cols-1 md:grid-cols-[minmax(0,240px)_minmax(0,1fr)_auto]">
@@ -69,17 +65,17 @@ export default function MonitoringSection() {
               disabled={!cfg.data?.hasToken || reveal.isPending}
               title={show ? t('common.hideSecret') : t('common.showSecret')} aria-label={show ? t('common.hideSecret') : t('common.showSecret')}
               onClick={() => { if (show) setShow(false); else if (token) setShow(true); else reveal.mutate(); }}>
-              <EyeIcon open={show} />
+              {show ? <EyeOff className="icon-sm" /> : <Eye className="icon-sm" />}
             </button>
           </div>
         </Field>
         <ActionField>
           <button type="button" className="btn-secondary" disabled={!cfg.data?.hasToken}
-            onClick={async () => { if (await copyText(await getToken())) flash('token'); }}>
+            onClick={async () => { if (await copyText(await getToken())) flash('token'); }}><Copy className="icon-sm" />
             {copied === 'token' ? t('monitoring.copied') : t('monitoring.copy')}
           </button>
           <button type="button" className="btn-secondary" disabled={rotate.isPending}
-            onClick={() => { if (!cfg.data?.hasToken || confirm(t('monitoring.rotateConfirm'))) rotate.mutate(); }}>
+            onClick={() => { if (!cfg.data?.hasToken || confirm(t('monitoring.rotateConfirm'))) rotate.mutate(); }}><RefreshCw className="icon-sm" />
             {cfg.data?.hasToken ? t('monitoring.rotate') : t('monitoring.generate')}
           </button>
         </ActionField>
@@ -90,7 +86,7 @@ export default function MonitoringSection() {
           <input className="input font-mono" readOnly value={base} />
         </Field>
         <ActionField>
-          <button type="button" className="btn-secondary" onClick={async () => { if (await copyText(base)) flash('url'); }}>
+          <button type="button" className="btn-secondary" onClick={async () => { if (await copyText(base)) flash('url'); }}><Copy className="icon-sm" />
             {copied === 'url' ? t('monitoring.copied') : t('monitoring.copy')}
           </button>
         </ActionField>
@@ -100,11 +96,11 @@ export default function MonitoringSection() {
         <div className="flex items-center justify-between gap-2 mb-1">
           <span className="field-label">{t('monitoring.curlExample')}</span>
           <button type="button" className="btn-secondary btn-sm" disabled={!cfg.data?.hasToken}
-            onClick={async () => { if (await copyText(curl(await getToken()))) flash('curl'); }}>
+            onClick={async () => { if (await copyText(curl(await getToken()))) flash('curl'); }}><Copy className="icon-sm" />
             {copied === 'curl' ? t('monitoring.copied') : t('monitoring.copyCurl')}
           </button>
         </div>
-        <pre className="m-0 p-3 rounded-[9px] bg-[#0f172a] text-[#e2e8f0] text-[12px] leading-[18px] overflow-x-auto whitespace-pre">{curl(show && token ? token : '<TOKEN>')}</pre>
+        <pre className="m-0 p-3 rounded-[9px] bg-[#0f172a] text-[#e2e8f0] text-[0.8571rem] leading-[18px] overflow-x-auto whitespace-pre">{curl(show && token ? token : '<TOKEN>')}</pre>
         <p className="field-hint mt-2 mb-0">{t('monitoring.contractHint')}</p>
       </div>
 

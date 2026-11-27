@@ -32,6 +32,8 @@ kv_lab_stat_analys/
 │       ├── report/
 │       │   ├── service.go          # Create/Run/Get/List/Delete + агрегация по возрасту
 │       │   └── period.go           # Расчёт дат для prev_week, prev_month, last_N_days
+│       ├── maintenance/
+│       │   └── maintenance.go      # Регламентные задания: очистка, VACUUM ANALYZE, REINDEX, pg_stat_statements
 │       ├── scheduler/
 │       │   └── scheduler.go        # Cron (robfig/cron v3), тикер 1 мин, запуск отчётов
 │       ├── secret/
@@ -176,6 +178,7 @@ frontend/src/
   pages/admin/Statistics.tsx            страница «Статистика» (вкладки «Входы» и «Запросы»)
   pages/admin/MonitoringSection.tsx     раздел «Мониторинг (КВАНИТОРИГ)» в Настройках
   pages/admin/fmt.ts                    форматирование и перевод машинных кодов
+  pages/admin/Maintenance.tsx           страница «Обслуживание БД» (регламентные задания, pg_stat_statements, сроки хранения)
   components/ui.tsx                     Field, ActionField, CheckField, Pager — единая сетка форм
 mock-lis/                               тестовый API ЛИС (Go, только stdlib), Dockerfile на scratch
 docker-compose.mock.yml                 override: сервис mock-lis без публикации портов

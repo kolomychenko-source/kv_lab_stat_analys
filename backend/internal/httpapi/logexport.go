@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/applog"
+	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/maintenance"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/settings"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/sysinfo"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/migrations"
@@ -203,6 +204,9 @@ var settingModules = []struct {
 	{"log_export", "log_export_", "log_export_enabled"},
 	{"logging", "log_", ""},
 	{"stats", "stats_", ""},
+	{"login_stats", "login_stats_", ""},
+	{"query_stats", "query_stats_", ""},
+	{"db_maintenance", "pg_stat_", ""},
 }
 
 var settingDescriptions = map[string]string{
@@ -229,7 +233,9 @@ var settingDescriptions = map[string]string{
 	"analysis_baseline_points":      "Точек базового периода",
 	"log_retention_days":            "Хранение журнала событий, дней",
 	"log_db_min_level":              "Минимальный уровень записи журнала в БД",
-	"stats_retention_days":          "Хранение статистики входов и запросов, дней",
+	"login_stats_retention_days":    "Хранение статистики входов, дней",
+	"query_stats_retention_days":    "Хранение статистики запросов, дней",
+	"pg_stat_reset_daily":           "Ежедневный сброс pg_stat_statements",
 	"log_export_enabled":            "Экспорт журнала в КВАНИТОРИГ включён",
 	"log_export_token":              "Токен экспорта журнала (секрет)",
 }
@@ -377,6 +383,12 @@ func (s *Server) dbResources(ctx context.Context) map[string]any {
 		rows.Close()
 	}
 	out["tables"] = tables
+	// Топ-5 медленных запросов из pg_stat_statements; null, если расширение недоступно.
+	if sq, ok, err := maintenance.SlowQueries(ctx, s.DB, 5); err == nil && ok {
+		out["slow_queries"] = sq
+	} else {
+		out["slow_queries"] = nil
+	}
 	return out
 }
 

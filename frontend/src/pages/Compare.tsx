@@ -8,6 +8,7 @@ import { fmt, fmtDate, fmtP, fmtSigned, sexLabel } from '../lib/format';
 import DataTable, { Column } from '../components/DataTable';
 import Flags from '../components/Flags';
 import { ActionField, ErrorBox, Field, Kpi, PageHeader } from '../components/ui';
+import { GitCompare } from 'lucide-react';
 
 const label = (r: Report) => `№${r.id} · ${r.testCode} · ${sexLabel(r.sex)} · ${fmtDate(r.dateFrom)}—${fmtDate(r.dateTo)}${r.title ? ` · ${r.title}` : ''}`;
 const dirTag = (d: string) =>
@@ -62,7 +63,7 @@ export default function Compare() {
             {candidates.map((r) => <option key={r.id} value={r.id}>{label(r)}</option>)}
           </select>
         </Field>
-        <ActionField><button className="btn" disabled={!a || !b} onClick={() => setSp({ a, b })}>{t('compare.run')}</button></ActionField>
+        <ActionField><button className="btn" disabled={!a || !b} onClick={() => setSp({ a, b })}><GitCompare className="icon-sm" />{t('compare.run')}</button></ActionField>
       </div>
       <ErrorBox error={list.error || cmp.error} />
       {cmp.isLoading && cmp.fetchStatus !== 'idle' && <div className="sub">{t('common.loading')}</div>}

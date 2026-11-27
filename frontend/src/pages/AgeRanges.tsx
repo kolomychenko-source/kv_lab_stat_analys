@@ -7,6 +7,7 @@ import { useAgeRanges, useIsAdmin } from '../lib/hooks';
 import DataTable, { Column } from '../components/DataTable';
 import Modal from '../components/Modal';
 import { CheckField, ErrorBox, Field, PageHeader } from '../components/ui';
+import { Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 
 function AgeRangeModal({ item, nextOrder, onClose }: { item: AgeRange | null; nextOrder: number; onClose: () => void }) {
   const qc = useQueryClient();
@@ -29,8 +30,8 @@ function AgeRangeModal({ item, nextOrder, onClose }: { item: AgeRange | null; ne
   return (
     <Modal title={item ? t('ageRanges.edit') : t('ageRanges.new')} onClose={onClose}
       footer={<>
-        <button className="btn-secondary" onClick={onClose}>{t('common.cancel')}</button>
-        <button className="btn" disabled={!valid || m.isPending} onClick={() => m.mutate()}>{t('common.save')}</button>
+        <button className="btn-secondary" onClick={onClose}><X className="icon-sm" />{t('common.cancel')}</button>
+        <button className="btn" disabled={!valid || m.isPending} onClick={() => m.mutate()}><Save className="icon-sm" />{t('common.save')}</button>
       </>}>
       <div className="grid gap-4">
         <div className="form-grid grid-cols-3">
@@ -71,15 +72,15 @@ export default function AgeRanges() {
   if (isAdmin) cols.push({
     key: 'actions', title: '', align: 'right', render: (x) => (
       <span className="flex gap-2 justify-end">
-        <button className="btn-secondary btn-sm" onClick={(e) => { e.stopPropagation(); setEdit(x); }}>{t('common.edit')}</button>
-        <button className="btn-danger btn-sm" onClick={(e) => { e.stopPropagation(); if (confirm(t('ageRanges.confirmDelete'))) del.mutate(x.id); }}>{t('common.delete')}</button>
+        <button className="btn-secondary btn-sm" onClick={(e) => { e.stopPropagation(); setEdit(x); }}><Pencil className="icon-sm" />{t('common.edit')}</button>
+        <button className="btn-danger btn-sm" onClick={(e) => { e.stopPropagation(); if (confirm(t('ageRanges.confirmDelete'))) del.mutate(x.id); }}><Trash2 className="icon-sm" />{t('common.delete')}</button>
       </span>
     ),
   });
   return (
     <>
       <PageHeader title={t('ageRanges.header')} sub={t('ageRanges.sub')}
-        actions={isAdmin ? <button className="btn" onClick={() => setEdit(null)}>{t('ageRanges.new')}</button> : undefined} />
+        actions={isAdmin ? <button className="btn" onClick={() => setEdit(null)}><Plus className="icon-sm" />{t('ageRanges.new')}</button> : undefined} />
       <ErrorBox error={q.error || del.error} />
       <DataTable columns={cols} rows={rows} rowKey={(x) => x.id} loading={q.isLoading} empty={t('ageRanges.empty')} onRowClick={isAdmin ? (x) => setEdit(x) : undefined} />
       {edit !== undefined && <AgeRangeModal item={edit} nextOrder={nextOrder} onClose={() => setEdit(undefined)} />}

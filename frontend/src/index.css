@@ -2,39 +2,108 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Темы: светлая — по умолчанию, тёмная — класс .dark на <html>. Все цвета интерфейса — через эти переменные. */
+:root {
+  --font-size-base: 14px;
+  --color-bg: #f6f8fb;
+  --color-surface: #ffffff;
+  --color-subtle: #f2f4f7;
+  --color-border: #e4e7ec;
+  --color-input-border: #d0d5dd;
+  --color-text: #1d2939;
+  --color-text-muted: #667085;
+  --color-primary: #3977d5;
+  --color-primary-hover: #2f66bb;
+  --color-primary-strong: #225bb0;
+  --color-primary-soft: #eef4ff;
+  --color-danger: #b42318;
+  --color-danger-soft: #fff0f0;
+  --color-success: #087443;
+  --color-success-soft: #e6f8f0;
+  --color-warning: #9a6700;
+  --color-warning-soft: #fff5df;
+  --color-info: #225bb0;
+  --color-info-soft: #eef4ff;
+  --color-sidebar: #ffffff;
+  --color-header: #ffffff;
+  --color-table-head: #ffffff;
+  --color-table-row-hover: #f9fafb;
+  --color-shadow: #1018280a;
+  --color-overlay: rgb(0 0 0 / 0.3);
+  color-scheme: light;
+}
+html.dark {
+  --color-bg: #0f1520;
+  --color-surface: #171f2c;
+  --color-subtle: #1f2937;
+  --color-border: #2b3646;
+  --color-input-border: #3a4659;
+  --color-text: #e5e9f0;
+  --color-text-muted: #9aa5b5;
+  --color-primary: #4c8ae6;
+  --color-primary-hover: #6a9ff0;
+  --color-primary-strong: #8fb6f5;
+  --color-primary-soft: #1c2b44;
+  --color-danger: #f97066;
+  --color-danger-soft: #3b1d1f;
+  --color-success: #4bd58f;
+  --color-success-soft: #14321f;
+  --color-warning: #f5b84a;
+  --color-warning-soft: #3a2c12;
+  --color-info: #8fb6f5;
+  --color-info-soft: #1c2b44;
+  --color-sidebar: #131a26;
+  --color-header: #131a26;
+  --color-table-head: #1b2432;
+  --color-table-row-hover: #1f2937;
+  --color-shadow: #00000040;
+  --color-overlay: rgb(0 0 0 / 0.55);
+  color-scheme: dark;
+}
+
+html { font-size: var(--font-size-base); }
 html, body, #root { height: 100%; }
-body { margin: 0; background: #f6f8fb; color: #1d2939; font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif; }
+body { margin: 0; background: var(--color-bg); color: var(--color-text); font: 1rem/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif; transition: background-color .2s, color .2s; }
+
+/* recharts — подстройка под тему */
+.recharts-cartesian-axis-tick-value, .recharts-legend-item-text { fill: var(--color-text-muted); }
+.recharts-legend-item-text { color: var(--color-text) !important; }
+.recharts-cartesian-axis-line, .recharts-cartesian-axis-tick-line { stroke: var(--color-border); }
+.recharts-default-tooltip { background: var(--color-surface) !important; border-color: var(--color-border) !important; color: var(--color-text); }
+.recharts-brush > rect { fill: var(--color-surface); stroke: var(--color-border); }
 
 @layer components {
-  .card { @apply bg-white border border-line rounded-card shadow-[0_3px_12px_#1018280a]; }
+  .card { @apply bg-surface border border-line rounded-card shadow-[0_3px_12px_var(--color-shadow)]; }
   .panel { @apply card p-[18px]; }
   /* Единая система форм: высота контролов 38px (sm — 30px), label сверху фиксированной высоты,
      элементы строки выравниваются по верху поля → поля ввода и кнопки находятся на одном уровне. */
-  .btn { @apply inline-flex items-center justify-center gap-2 h-[38px] rounded-[9px] px-[15px] py-0 bg-brand text-white font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed; }
-  .btn-secondary { @apply btn bg-[#eef4ff] text-[#225bb0]; }
-  .btn-danger { @apply btn bg-[#fff0f0] text-[#b42318]; }
-  .btn-sm { @apply h-[30px] px-[10px] py-0 text-[13px]; }
-  .input { @apply w-full h-[38px] border border-[#d0d5dd] rounded-[9px] px-[10px] py-0 text-[14px] text-ink bg-white outline-none focus:border-brand disabled:bg-[#f9fafb] disabled:text-muted; }
-  .input-sm { @apply h-[30px] text-[13px]; }
+  .btn { @apply inline-flex items-center justify-center gap-2 h-[38px] rounded-[9px] px-[15px] py-0 bg-brand hover:bg-brand-hover text-white font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed; }
+  .btn-secondary { @apply btn bg-primary-soft hover:bg-primary-soft text-primary-strong hover:brightness-95; }
+  .btn-danger { @apply btn bg-danger-soft hover:bg-danger-soft text-danger hover:brightness-95; }
+  .btn-sm { @apply h-[30px] px-[10px] py-0 text-[0.9286rem]; }
+  .input { @apply w-full h-[38px] border border-input rounded-[9px] px-[10px] py-0 text-[1rem] text-ink bg-surface outline-none focus:border-brand disabled:bg-subtle disabled:text-muted; }
+  .input-sm { @apply h-[30px] text-[0.9286rem]; }
   /* многострочные контролы (textarea, select[size]) — высота по содержимому */
   .input-area { @apply h-auto py-[8px]; }
-  .field { @apply flex flex-col gap-[6px] min-w-0 text-[13px] text-muted; }
-  .field-label { @apply block h-[18px] leading-[18px] truncate text-[13px] text-muted; }
-  .field-hint { @apply text-[12px] leading-[16px] text-muted; }
+  .field { @apply flex flex-col gap-[6px] min-w-0 text-[0.9286rem] text-muted; }
+  .field-label { @apply block h-[18px] leading-[18px] truncate text-[0.9286rem] text-muted; }
+  .field-hint { @apply text-[0.8571rem] leading-[16px] text-muted; }
   .form-grid { @apply grid gap-x-4 gap-y-3 items-start; }
   .filter-row { @apply flex flex-wrap gap-3 items-start mb-3; }
-  .check-control { @apply flex items-center gap-2 h-[38px] text-[14px] text-ink cursor-pointer select-none; }
+  .check-control { @apply flex items-center gap-2 h-[38px] text-[1rem] text-ink cursor-pointer select-none; }
   .check-control input { @apply w-4 h-4 m-0 accent-brand; }
-  .control-text { @apply flex items-center h-[38px] text-muted text-[13px] whitespace-nowrap; }
-  .label { @apply text-[12px] text-muted; }
-  .num { @apply text-[24px] font-bold mt-[5px]; }
-  .tag { @apply inline-block rounded-[20px] px-2 py-[2px] text-[11px] whitespace-nowrap; }
-  .tag-ok { @apply tag bg-[#e6f8f0] text-[#087443]; }
-  .tag-high { @apply tag bg-[#fff0f0] text-[#b42318]; }
-  .tag-low { @apply tag bg-[#fff5df] text-[#9a6700]; }
-  .tag-info { @apply tag bg-[#eef4ff] text-[#225bb0]; }
-  .tag-muted { @apply tag bg-[#f2f4f7] text-muted; }
-  .h1 { @apply text-[27px] font-bold m-0 mb-[6px]; }
-  .h2 { @apply text-[17px] font-semibold m-0; }
-  .sub { @apply text-muted text-[13px]; }
+  .control-text { @apply flex items-center h-[38px] text-muted text-[0.9286rem] whitespace-nowrap; }
+  .label { @apply text-[0.8571rem] text-muted; }
+  .num { @apply text-[1.7143rem] font-bold mt-[5px]; }
+  .tag { @apply inline-block rounded-[20px] px-2 py-[2px] text-[0.7857rem] whitespace-nowrap; }
+  .tag-ok { @apply tag bg-success-soft text-success; }
+  .tag-high { @apply tag bg-danger-soft text-danger; }
+  .tag-low { @apply tag bg-warning-soft text-warning; }
+  .tag-info { @apply tag bg-primary-soft text-primary-strong; }
+  .tag-muted { @apply tag bg-subtle text-muted; }
+  .btn-icon { @apply inline-flex items-center justify-center w-[30px] h-[30px] rounded-[8px] text-muted hover:bg-subtle hover:text-ink cursor-pointer; }
+  .icon-sm { @apply w-4 h-4 shrink-0; }
+  .h1 { @apply text-[1.9286rem] font-bold m-0 mb-[6px]; }
+  .h2 { @apply text-[1.2143rem] font-semibold m-0; }
+  .sub { @apply text-muted text-[0.9286rem]; }
 }

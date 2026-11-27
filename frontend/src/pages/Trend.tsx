@@ -12,6 +12,7 @@ import Flags from '../components/Flags';
 import { ActionField, ErrorBox, Field, Kpi, PageHeader } from '../components/ui';
 import { SexSelect } from '../components/Pickers';
 import { defaultYScale, OutlierFields, OutlierOpts, YScale, YScaleControls, yDomain } from '../components/ChartControls';
+import { TrendingUp } from 'lucide-react';
 
 export default function Trend() {
   const [sp, setSp] = useSearchParams();
@@ -95,7 +96,7 @@ export default function Trend() {
         </Field>
         <Field label={t('trend.limit')}><input type="number" min={3} max={200} className="input" value={limit} onChange={(e) => setLimit(Number(e.target.value))} /></Field>
         <OutlierFields value={opts} onChange={setOpts} />
-        <ActionField><button className="btn" disabled={!testCode} onClick={apply}>{t('trend.show')}</button></ActionField>
+        <ActionField><button className="btn" disabled={!testCode} onClick={apply}><TrendingUp className="icon-sm" />{t('trend.show')}</button></ActionField>
       </div>
       <ErrorBox error={q.error} />
       {!applied.test_code && <div className="card p-8 text-center text-muted">{t('trend.hint')}</div>}
@@ -116,11 +117,11 @@ export default function Trend() {
             <div className="grid gap-4 lg:grid-cols-2 mb-4">
               <div className="card p-4">
                 <div className="h2 mb-2">{t('trend.ewmaChart')}</div>
-                <div className="text-[12px] text-muted mb-2">{t('trend.ewmaHint', { lambda: res.lambda })}</div>
+                <div className="text-[0.8571rem] text-muted mb-2">{t('trend.ewmaHint', { lambda: res.lambda })}</div>
                 <YScaleControls value={ewmaY} onChange={setEwmaY} />
                 <ResponsiveContainer width="100%" height={330}>
                   <ComposedChart data={chart}>
-                    <CartesianGrid stroke="#eef0f5" />
+                    <CartesianGrid stroke="var(--color-border)" />
                     <XAxis dataKey="label" fontSize={11} />
                     <YAxis fontSize={11} domain={yDomain(ewmaY)} allowDataOverflow={!ewmaY.auto} />
                     <Tooltip />
@@ -136,11 +137,11 @@ export default function Trend() {
               </div>
               <div className="card p-4">
                 <div className="h2 mb-2">{t('trend.cusumChart')}</div>
-                <div className="text-[12px] text-muted mb-2">{t('trend.cusumHint', { k: res.cusumK, h: res.cusumH })}</div>
+                <div className="text-[0.8571rem] text-muted mb-2">{t('trend.cusumHint', { k: res.cusumK, h: res.cusumH })}</div>
                 <YScaleControls value={cusumY} onChange={setCusumY} />
                 <ResponsiveContainer width="100%" height={330}>
                   <ComposedChart data={chart}>
-                    <CartesianGrid stroke="#eef0f5" />
+                    <CartesianGrid stroke="var(--color-border)" />
                     <XAxis dataKey="label" fontSize={11} />
                     <YAxis fontSize={11} domain={yDomain(cusumY)} allowDataOverflow={!cusumY.auto} />
                     <Tooltip />

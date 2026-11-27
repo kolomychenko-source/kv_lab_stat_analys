@@ -42,8 +42,8 @@ export default function DataTable<T>({ columns, rows, rowKey, loading, empty, on
       className="card overflow-auto relative"
       style={{ height: fill ? h : undefined, maxHeight: fill ? undefined : maxHeight, scrollBehavior: 'smooth' }}
     >
-      <table className="w-full border-collapse text-[13px]">
-        <thead className="sticky top-0 z-10 bg-white">
+      <table className="w-full border-collapse text-[0.9286rem]">
+        <thead className="sticky top-0 z-10 bg-[var(--color-table-head)]">
           <tr>
             {columns.map((c) => (
               <th key={c.key} style={{ width: c.width }}
@@ -56,7 +56,7 @@ export default function DataTable<T>({ columns, rows, rowKey, loading, empty, on
         <tbody>
           {rows.map((r) => (
             <tr key={rowKey(r)} onClick={onRowClick ? () => onRowClick(r) : undefined}
-              className={onRowClick ? 'cursor-pointer hover:bg-[#f9fafb]' : ''}>
+              className={onRowClick ? 'cursor-pointer hover:bg-[var(--color-table-row-hover)]' : ''}>
               {columns.map((c) => (
                 <td key={c.key} className={`px-[10px] py-[8px] border-b border-line whitespace-nowrap text-${c.align ?? 'left'}`}>{c.render(r)}</td>
               ))}

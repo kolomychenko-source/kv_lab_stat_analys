@@ -188,7 +188,7 @@
 
 #### Ключи настроек
 
-Журнал: `log_db_min_level`, `log_retention_days`, `stats_retention_days`. Экспорт (`log_export_enabled`, `log_export_token`) меняется только через `/api/admin/log-export`.
+Журнал: `log_db_min_level`, `log_retention_days`, `login_stats_retention_days`, `query_stats_retention_days`. Обслуживание БД: `pg_stat_reset_daily` (`true|false`). Экспорт (`log_export_enabled`, `log_export_token`) меняется только через `/api/admin/log-export`.
 
 
 | Ключ | Описание |
@@ -253,6 +253,32 @@
 Причины неудачного входа (`reason`): invalid_credentials, user_inactive, ldap_unavailable, internal_error, credentials_required.
 Типы запросов (`kind`): lis_stats, lis_tests, report_build, report_rerun, compare, trend, schedule.
 
+## Обслуживание БД (только admin)
+
+### GET /api/admin/maintenance
+Состояние регламентных заданий и сроки хранения:
+`{jobs:[{job, cron, enabled, nextRunAt, running, lastRunAt, lastStatus(ok|error|""), lastMessage, durationMs}], tz, pgStat, settings:{log_retention_days, login_stats_retention_days, query_stats_retention_days, pg_stat_reset_daily}}`.
+
+Задания (cron в часовом поясе `APP_TIMEZONE`):
+
+| job | расписание | что делает |
+|---|---|---|
+| `cleanup_logs` | `0 3 * * *` | удаляет из `system_logs`, `login_events`, `query_events` записи старше `log_retention_days` / `login_stats_retention_days` / `query_stats_retention_days` |
+| `vacuum_analyze` | `0 2 * * 0` | `VACUUM (ANALYZE)` для каждой таблицы схемы public поочерёдно |
+| `reindex` | `30 2 * * 0` | `REINDEX TABLE CONCURRENTLY` для каждой таблицы (вне транзакции) |
+| `pg_stat_reset` | `30 3 * * *` | `SELECT pg_stat_statements_reset()`, только при `pg_stat_reset_daily=true` |
+
+Результат каждого задания пишется в журнал с модулем `db-maintenance`.
+
+### POST /api/admin/maintenance/run
+Тело `{"job": "cleanup_logs" | "vacuum_analyze" | "reindex" | "pg_stat_reset"}`. Запускает задание в фоне, ответ **202** `{job, status:"accepted"}`.
+Ошибки: 400 `unknown_job`, 409 `job_already_running`.
+
+### GET /api/admin/db/stats
+Топ-20 запросов из `pg_stat_statements` по `mean_exec_time DESC` (только текущая БД):
+`{available, items:[{query, calls, mean_exec_time, total_exec_time, stddev_exec_time, rows}]}` (время — мс).
+`available=false` и пустой список, если расширение не установлено или не загружено через `shared_preload_libraries`.
+
 ## Экспорт журнала для КВАНИТОРИГ
 
 ### Управление (только admin)
@@ -265,6 +291,8 @@
 | POST /api/admin/log-export/test | Самопроверка: `{ok, httpStatus, elapsedMs, status, dbVersion, modules}` или `{ok:false, error, details}` |
 
 ### Публичные эндпоинты (стандарт экосистемы, как в КВЭИЛ)
+
+В `/status` раздел `resources.database.slow_queries` — топ-5 медленных запросов из `pg_stat_statements` (те же поля, что в `/api/admin/db/stats`) или `null`, если расширение недоступно.
 Авторизация: `Authorization: Bearer <токен>` или `X-Log-Export-Token: <токен>`. Токен — 64 hex-символа.
 Ошибки: 403 `log_export_disabled`, 403 `log_export_token_not_set`, 401 `log_export_token_required`, 401 `log_export_token_invalid`.
 

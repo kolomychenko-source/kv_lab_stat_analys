@@ -9,6 +9,7 @@ import { useIsAdmin, useTests } from '../lib/hooks';
 import DataTable, { Column } from '../components/DataTable';
 import Modal from '../components/Modal';
 import { CheckField, ErrorBox, Field, PageHeader } from '../components/ui';
+import { Pencil, Plus, Save, Search, Trash2, Upload, X } from 'lucide-react';
 
 function ImportResultBox({ r }: { r: ImportResult | null }) {
   if (!r) return null;
@@ -32,8 +33,8 @@ function TestModal({ item, onClose }: { item: TestItem | null; onClose: () => vo
   return (
     <Modal title={item ? t('tests.edit') : t('tests.new')} onClose={onClose}
       footer={<>
-        <button className="btn-secondary" onClick={onClose}>{t('common.cancel')}</button>
-        <button className="btn" disabled={!code.trim() || !name.trim() || m.isPending} onClick={() => m.mutate()}>{t('common.save')}</button>
+        <button className="btn-secondary" onClick={onClose}><X className="icon-sm" />{t('common.cancel')}</button>
+        <button className="btn" disabled={!code.trim() || !name.trim() || m.isPending} onClick={() => m.mutate()}><Save className="icon-sm" />{t('common.save')}</button>
       </>}>
       <div className="grid gap-4">
         <div className="form-grid grid-cols-3">
@@ -61,8 +62,8 @@ function CsvImportModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal title={t('tests.importCsv')} onClose={onClose}
       footer={<>
-        <button className="btn-secondary" onClick={onClose}>{t('common.close')}</button>
-        <button className="btn" disabled={!csv.trim() || m.isPending} onClick={() => m.mutate()}>{t('tests.import')}</button>
+        <button className="btn-secondary" onClick={onClose}><X className="icon-sm" />{t('common.close')}</button>
+        <button className="btn" disabled={!csv.trim() || m.isPending} onClick={() => m.mutate()}><Upload className="icon-sm" />{t('tests.import')}</button>
       </>}>
       <div className="grid gap-3">
         <p className="sub m-0">{t('tests.csvHint')}</p>
@@ -124,18 +125,18 @@ function LisSearchModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal title={t('tests.findInLis')} onClose={onClose} width="max-w-5xl" tabs
       footer={<>
-        <span className="mr-auto self-center text-[13px] text-muted">{t('tests.selected', { n: sel.size })}</span>
-        <button className="btn-secondary" onClick={onClose}>{t('common.close')}</button>
-        <button className="btn" disabled={!sel.size || add.isPending} onClick={() => add.mutate()}>{t('tests.addSelected')}</button>
+        <span className="mr-auto self-center text-[0.9286rem] text-muted">{t('tests.selected', { n: sel.size })}</span>
+        <button className="btn-secondary" onClick={onClose}><X className="icon-sm" />{t('common.close')}</button>
+        <button className="btn" disabled={!sel.size || add.isPending} onClick={() => add.mutate()}><Plus className="icon-sm" />{t('tests.addSelected')}</button>
       </>}>
       <div className="flex flex-col h-full gap-3">
         <form className="flex gap-2 items-start" onSubmit={(e) => { e.preventDefault(); if (search.trim().length >= 2) find.mutate(); }}>
           <input className="input" autoFocus placeholder={t('tests.lisSearchPh')} value={search} onChange={(e) => setSearch(e.target.value)} />
-          <button className="btn" disabled={search.trim().length < 2 || find.isPending}>{find.isPending ? t('common.loading') : t('common.search')}</button>
+          <button className="btn" disabled={search.trim().length < 2 || find.isPending}><Search className="icon-sm" />{find.isPending ? t('common.loading') : t('common.search')}</button>
         </form>
-        <span className="text-[12px] text-muted">{t('tests.lisSearchHint')}</span>
+        <span className="text-[0.8571rem] text-muted">{t('tests.lisSearchHint')}</span>
         <ErrorBox error={find.error || add.error} />
-        {details && <div className="text-[12px] text-muted break-all">{details}</div>}
+        {details && <div className="text-[0.8571rem] text-muted break-all">{details}</div>}
         <ImportResultBox r={res} />
         <div className="flex-1 min-h-0">
           <DataTable columns={cols} rows={items ?? []} rowKey={(x) => x.lisId} loading={find.isPending}
@@ -170,8 +171,8 @@ export default function Tests() {
   if (isAdmin) cols.push({
     key: 'actions', title: '', align: 'right', render: (x) => (
       <span className="flex gap-2 justify-end">
-        <button className="btn-secondary btn-sm" onClick={(e) => { e.stopPropagation(); setEdit(x); }}>{t('common.edit')}</button>
-        <button className="btn-danger btn-sm" onClick={(e) => { e.stopPropagation(); if (confirm(t('tests.confirmDelete'))) del.mutate(x.id); }}>{t('common.delete')}</button>
+        <button className="btn-secondary btn-sm" onClick={(e) => { e.stopPropagation(); setEdit(x); }}><Pencil className="icon-sm" />{t('common.edit')}</button>
+        <button className="btn-danger btn-sm" onClick={(e) => { e.stopPropagation(); if (confirm(t('tests.confirmDelete'))) del.mutate(x.id); }}><Trash2 className="icon-sm" />{t('common.delete')}</button>
       </span>
     ),
   });
@@ -179,9 +180,9 @@ export default function Tests() {
     <>
       <PageHeader title={t('tests.header')} sub={t('tests.sub')}
         actions={isAdmin ? <>
-          <button className="btn-secondary" onClick={() => setLisOpen(true)}>{t('tests.findInLis')}</button>
-          <button className="btn-secondary" onClick={() => setCsvOpen(true)}>{t('tests.importCsv')}</button>
-          <button className="btn" onClick={() => setEdit(null)}>{t('tests.new')}</button>
+          <button className="btn-secondary" onClick={() => setLisOpen(true)}><Search className="icon-sm" />{t('tests.findInLis')}</button>
+          <button className="btn-secondary" onClick={() => setCsvOpen(true)}><Upload className="icon-sm" />{t('tests.importCsv')}</button>
+          <button className="btn" onClick={() => setEdit(null)}><Plus className="icon-sm" />{t('tests.new')}</button>
         </> : undefined} />
       <div className="filter-row">
         <input className="input w-[320px]" placeholder={t('picker.testSearch')} value={filter} onChange={(e) => setFilter(e.target.value)} />

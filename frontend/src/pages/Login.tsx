@@ -6,6 +6,7 @@ import type { User } from '../lib/types';
 import { t } from '../i18n';
 import PasswordInput from '../components/PasswordInput';
 import { ErrorBox, Field } from '../components/ui';
+import { LogIn } from 'lucide-react';
 
 export default function Login() {
   const [username, setUsername] = useState('');
@@ -39,7 +40,7 @@ export default function Login() {
           <PasswordInput value={password} onChange={setPassword} autoComplete="current-password" />
         </Field>
         <ErrorBox error={err} />
-        <button className="btn justify-center" disabled={busy || !username || !password}>{busy ? t('common.loading') : t('login.submit')}</button>
+        <button className="btn justify-center" disabled={busy || !username || !password}><LogIn className="icon-sm" />{busy ? t('common.loading') : t('login.submit')}</button>
         <p className="sub m-0">{t('login.hint')}</p>
       </form>
     </div>

@@ -17,6 +17,7 @@ import Logs from './pages/admin/Logs';
 import Statistics from './pages/admin/Statistics';
 import Settings from './pages/admin/Settings';
 import Users from './pages/admin/Users';
+import Maintenance from './pages/admin/Maintenance';
 
 function AdminOnly({ children }: { children: JSX.Element }) {
   const user = useAuth((s) => s.user);
@@ -61,6 +62,7 @@ export default function App() {
         <Route path="/admin/users" element={<AdminOnly><Users /></AdminOnly>} />
         <Route path="/admin/logs" element={<AdminOnly><Logs /></AdminOnly>} />
         <Route path="/admin/stats" element={<AdminOnly><Statistics /></AdminOnly>} />
+        <Route path="/admin/maintenance" element={<AdminOnly><Maintenance /></AdminOnly>} />
         <Route path="*" element={<Navigate to="/reports" replace />} />
       </Route>
     </Routes>

@@ -8,6 +8,7 @@ import DataTable, { Column } from '../../components/DataTable';
 import { ActionField, ErrorBox, Field, Kpi, PageHeader, Pager } from '../../components/ui';
 import { fmt as fmtNum } from '../../lib/format';
 import { fmtTs, tr } from './fmt';
+import { RotateCcw } from 'lucide-react';
 
 const LIMIT = 50;
 const KINDS = ['lis_stats', 'lis_tests', 'report_build', 'report_rerun', 'compare', 'trend', 'schedule'];
@@ -17,18 +18,18 @@ const clean = (o: Record<string, string | number>) => Object.fromEntries(Object.
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="card p-4 min-w-0">
-      <h2 className="text-[15px] font-semibold m-0 mb-3">{title}</h2>
+      <h2 className="text-[1.0714rem] font-semibold m-0 mb-3">{title}</h2>
       {children}
     </section>
   );
 }
 
 function DayChart({ data, keys }: { data: Record<string, unknown>[]; keys: { key: string; name: string; color: string }[] }) {
-  if (!data.length) return <div className="text-muted text-[13px] py-10 text-center">{t('common.empty')}</div>;
+  if (!data.length) return <div className="text-muted text-[0.9286rem] py-10 text-center">{t('common.empty')}</div>;
   return (
     <ResponsiveContainer width="100%" height={240}>
       <BarChart data={data} margin={{ top: 4, right: 8, bottom: 0, left: -12 }}>
-        <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+        <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
         <XAxis dataKey="day" tick={{ fontSize: 11 }} />
         <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
         <Tooltip />
@@ -60,7 +61,7 @@ function Logins() {
     { key: 'ok', title: t('stats.col.result'), width: '110px', render: (r) => <OkTag ok={r.success} /> },
     { key: 'reason', title: t('stats.col.reason'), render: (r) => r.reason ? tr(`loginReason.${r.reason}`, r.reason) : '—' },
     { key: 'src', title: t('stats.col.authSource'), width: '100px', render: (r) => r.authSource ? tr(`authSource.${r.authSource}`, r.authSource) : '—' },
-    { key: 'ip', title: t('stats.col.ip'), width: '130px', render: (r) => <span className="font-mono text-[12px]">{r.ip || '—'}</span> },
+    { key: 'ip', title: t('stats.col.ip'), width: '130px', render: (r) => <span className="font-mono text-[0.8571rem]">{r.ip || '—'}</span> },
   ];
   type U = LoginSummary['byUser'][number];
   const userCols: Column<U>[] = [
@@ -81,7 +82,7 @@ function Logins() {
             <option value="">{t('logs.f.all')}</option><option value="true">{t('stats.ok')}</option><option value="false">{t('stats.fail')}</option>
           </select>
         </Field>
-        <ActionField><button type="button" className="btn-secondary" onClick={() => { setF({ from: '', to: '', username: '', success: '' }); setOffset(0); }}>{t('common.reset')}</button></ActionField>
+        <ActionField><button type="button" className="btn-secondary" onClick={() => { setF({ from: '', to: '', username: '', success: '' }); setOffset(0); }}><RotateCcw className="icon-sm" />{t('common.reset')}</button></ActionField>
       </div>
       <p className="field-hint mt-0 mb-3">{t('stats.periodHint')}</p>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
@@ -96,7 +97,7 @@ function Logins() {
         </Card>
         <Card title={t('stats.failedByIp')}>
           <DataTable columns={[
-            { key: 'ip', title: t('stats.col.ip'), render: (r: { ip: string; failed: number }) => <span className="font-mono text-[12px]">{r.ip || '—'}</span> },
+            { key: 'ip', title: t('stats.col.ip'), render: (r: { ip: string; failed: number }) => <span className="font-mono text-[0.8571rem]">{r.ip || '—'}</span> },
             { key: 'f', title: t('stats.col.failed'), align: 'right', render: (r: { ip: string; failed: number }) => r.failed },
           ]} rows={s?.failedByIp ?? []} rowKey={(r) => r.ip} empty={t('stats.noFailed')} maxHeight={240} />
         </Card>
@@ -139,10 +140,10 @@ function Queries() {
     { key: 'ts', title: t('stats.col.ts'), width: '160px', render: (r) => fmtTs(r.ts) },
     { key: 'user', title: t('stats.col.user'), width: '130px', render: (r) => r.username || '—' },
     { key: 'kind', title: t('stats.col.kind'), width: '160px', render: (r) => kindLabel(r.kind) },
-    { key: 'test', title: t('stats.col.test'), width: '110px', render: (r) => <span className="font-mono text-[12px]">{r.testCode || '—'}</span> },
+    { key: 'test', title: t('stats.col.test'), width: '110px', render: (r) => <span className="font-mono text-[0.8571rem]">{r.testCode || '—'}</span> },
     { key: 'ms', title: t('stats.col.durationMs'), align: 'right', width: '110px', render: (r) => fmtNum(r.durationMs, 0) },
     { key: 'rows', title: t('stats.col.rows'), align: 'right', width: '90px', render: (r) => fmtNum(r.rows, 0) },
-    { key: 'ok', title: t('stats.col.result'), render: (r) => <span className="flex items-center gap-2"><OkTag ok={r.success} />{r.error && <span className="text-[12px] text-muted break-words">{r.error}</span>}</span> },
+    { key: 'ok', title: t('stats.col.result'), render: (r) => <span className="flex items-center gap-2"><OkTag ok={r.success} />{r.error && <span className="text-[0.8571rem] text-muted break-words">{r.error}</span>}</span> },
   ];
   const days = (s?.byDay ?? []).map((d) => ({ day: d.key, ok: d.count - d.failed, failed: d.failed }));
   return (
@@ -163,7 +164,7 @@ function Queries() {
             <option value="">{t('logs.f.all')}</option><option value="true">{t('stats.ok')}</option><option value="false">{t('stats.fail')}</option>
           </select>
         </Field>
-        <ActionField><button type="button" className="btn-secondary" onClick={() => { setF({ from: '', to: '', kind: '', test_code: '', success: '' }); setOffset(0); }}>{t('common.reset')}</button></ActionField>
+        <ActionField><button type="button" className="btn-secondary" onClick={() => { setF({ from: '', to: '', kind: '', test_code: '', success: '' }); setOffset(0); }}><RotateCcw className="icon-sm" />{t('common.reset')}</button></ActionField>
       </div>
       <p className="field-hint mt-0 mb-3">{t('stats.periodHint')}</p>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
@@ -205,7 +206,7 @@ export default function Statistics() {
       <div className="flex gap-1 border-b border-line mb-4">
         {(['logins', 'queries'] as const).map((k) => (
           <button key={k} type="button" onClick={() => setTab(k)}
-            className={`px-4 h-[38px] -mb-px border-b-2 text-[14px] ${tab === k ? 'border-brand text-ink font-medium' : 'border-transparent text-muted hover:text-ink'}`}>
+            className={`px-4 h-[38px] -mb-px border-b-2 text-[1rem] ${tab === k ? 'border-brand text-ink font-medium' : 'border-transparent text-muted hover:text-ink'}`}>
             {t(`stats.tab.${k}`)}
           </button>
         ))}

@@ -20,7 +20,7 @@ export default function Flags({ flags, emptyOk = true }: { flags: Flag[] | null 
   return (
     <ul className="grid gap-2 m-0 p-0 list-none">
       {sorted.map((f, i) => (
-        <li key={i} className="flex items-start gap-2 text-[13px]">
+        <li key={i} className="flex items-start gap-2 text-[0.9286rem]">
           <span className={levelCls[f.level] ?? 'tag-muted'}>{t(`flagLevel.${f.level}`)}</span>
           <span>
             {f.scope && <b className="mr-1">[{f.scope}]</b>}

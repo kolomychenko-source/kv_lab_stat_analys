@@ -33,7 +33,7 @@ const (
 var Levels = []string{LevelDebug, LevelInfo, LevelWarning, LevelError, LevelCritical}
 
 // Modules — известные модули (подсистемы) журнала.
-var Modules = []string{"system", "http", "db", "auth", "ldap", "lis", "report", "scheduler", "admin", "log_export"}
+var Modules = []string{"system", "http", "db", "auth", "ldap", "lis", "report", "scheduler", "admin", "log_export", "db-maintenance"}
 
 // Rank возвращает порядковый номер уровня (неизвестный = info).
 func Rank(level string) int {
@@ -347,8 +347,8 @@ func UserFrom(ctx context.Context) *int64 {
 // SettingsFunc возвращает текущие настройки.
 type SettingsFunc func(ctx context.Context) (map[string]string, error)
 
-// StartMaintenance раз в час применяет уровень журнала из настроек и удаляет старые записи
-// (system_logs — старше log_retention_days, login_events/query_events — старше stats_retention_days).
+// StartMaintenance раз в час применяет уровень журнала из настроек.
+// Очистка старых записей выполняется регламентным заданием cleanup_logs (пакет maintenance).
 func (l *Logger) StartMaintenance(ctx context.Context, get SettingsFunc) {
 	if l == nil || l.db == nil {
 		return
@@ -392,27 +392,4 @@ func (l *Logger) maintain(ctx context.Context, get SettingsFunc) {
 		return
 	}
 	l.ApplySettings(m)
-	logDays := intSetting(m, "log_retention_days", 30)
-	statDays := intSetting(m, "stats_retention_days", 365)
-	c, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	var total int64
-	for _, q := range []struct {
-		sql  string
-		days int
-	}{
-		{`DELETE FROM system_logs WHERE ts < now() - make_interval(days => $1)`, logDays},
-		{`DELETE FROM login_events WHERE ts < now() - make_interval(days => $1)`, statDays},
-		{`DELETE FROM query_events WHERE ts < now() - make_interval(days => $1)`, statDays},
-	} {
-		ct, err := l.db.Exec(c, q.sql, q.days)
-		if err != nil {
-			Error("system", "очистка журнала: ошибка", "err", err)
-			return
-		}
-		total += ct.RowsAffected()
-	}
-	if total > 0 {
-		Info("system", "очистка журнала и статистики выполнена", "deleted", total, "log_retention_days", logDays, "stats_retention_days", statDays)
-	}
 }

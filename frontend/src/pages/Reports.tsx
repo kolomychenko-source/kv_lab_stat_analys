@@ -11,6 +11,7 @@ import Modal from '../components/Modal';
 import { ActionField, ErrorBox, Field, PageHeader, StatusTag } from '../components/ui';
 import { AgeRangePicker, SexSelect, TestPicker } from '../components/Pickers';
 import { OutlierFields, OutlierOpts } from '../components/ChartControls';
+import { Play, Plus, Trash2, X } from 'lucide-react';
 
 function NewReportModal({ onClose }: { onClose: () => void }) {
   const tests = useTests(true);
@@ -33,8 +34,8 @@ function NewReportModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal title={t('reports.new')} onClose={onClose} width="max-w-3xl"
       footer={<>
-        <button className="btn-secondary" onClick={onClose}>{t('common.cancel')}</button>
-        <button className="btn" disabled={!testId || m.isPending} onClick={() => m.mutate()}>{m.isPending ? t('common.loading') : t('reports.run')}</button>
+        <button className="btn-secondary" onClick={onClose}><X className="icon-sm" />{t('common.cancel')}</button>
+        <button className="btn" disabled={!testId || m.isPending} onClick={() => m.mutate()}><Play className="icon-sm" />{m.isPending ? t('common.loading') : t('reports.run')}</button>
       </>}>
       <div className="grid gap-4">
         <Field label={t('reports.test')}><TestPicker tests={tests.data ?? []} value={testId} onChange={setTestId} /></Field>
@@ -81,12 +82,12 @@ export default function Reports() {
   ];
   if (isAdmin) cols.push({
     key: 'actions', title: '', align: 'right', render: (r) => (
-      <button className="btn-danger btn-sm" onClick={(e) => { e.stopPropagation(); if (confirm(t('reports.confirmDelete'))) del.mutate(r.id); }}>{t('common.delete')}</button>
+      <button className="btn-danger btn-sm" onClick={(e) => { e.stopPropagation(); if (confirm(t('reports.confirmDelete'))) del.mutate(r.id); }}><Trash2 className="icon-sm" />{t('common.delete')}</button>
     ),
   });
   return (
     <>
-      <PageHeader title={t('reports.header')} sub={t('reports.sub')} actions={<button className="btn" onClick={() => setOpen(true)}>{t('reports.new')}</button>} />
+      <PageHeader title={t('reports.header')} sub={t('reports.sub')} actions={<button className="btn" onClick={() => setOpen(true)}><Plus className="icon-sm" />{t('reports.new')}</button>} />
       <div className="filter-row">
         <Field label={t('reports.colTest')} className="w-[220px]">
           <input className="input" placeholder={t('reports.filterTest')} value={testCode} onChange={(e) => setTestCode(e.target.value)} />

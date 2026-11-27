@@ -18,7 +18,7 @@ export function TestPicker({ tests, value, onChange }: { tests: TestItem[]; valu
           <option key={x.id} value={x.id}>{x.code} — {x.name}{x.unit ? ` (${x.unit})` : ''}</option>
         ))}
       </select>
-      {list.length === 0 && <span className="text-[12px] text-muted">{t('picker.noTests')}</span>}
+      {list.length === 0 && <span className="text-[0.8571rem] text-muted">{t('picker.noTests')}</span>}
     </div>
   );
 }
@@ -31,13 +31,13 @@ export function AgeRangePicker({ ranges, value, onChange }: { ranges: AgeRange[]
     <div className="grid gap-1">
       <div className="flex flex-wrap gap-2">
         {act.map((r) => (
-          <label key={r.id} className={`cursor-pointer rounded-[20px] border px-3 py-1 text-[13px] ${value.includes(r.id) ? 'border-brand bg-[#eef4ff] text-[#225bb0]' : 'border-line text-ink'}`}>
+          <label key={r.id} className={`cursor-pointer rounded-[20px] border px-3 py-1 text-[0.9286rem] ${value.includes(r.id) ? 'border-brand bg-primary-soft text-primary-strong' : 'border-line text-ink'}`}>
             <input type="checkbox" className="hidden" checked={value.includes(r.id)} onChange={() => toggle(r.id)} />
             {r.name} <span className="text-muted">({r.ageFrom}–{r.ageTo})</span>
           </label>
         ))}
       </div>
-      <span className="text-[12px] text-muted">{t('picker.ageRangesHint')}</span>
+      <span className="text-[0.8571rem] text-muted">{t('picker.ageRangesHint')}</span>
     </div>
   );
 }

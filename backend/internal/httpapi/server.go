@@ -18,6 +18,7 @@ import (
 
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/applog"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/auth"
+	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/maintenance"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/report"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/scheduler"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/settings"
@@ -29,6 +30,7 @@ type Server struct {
 	Settings  *settings.Store
 	Reports   *report.Service
 	Schedules *scheduler.Service
+	Maint     *maintenance.Service
 	Version   string
 	Log       *applog.Logger
 	StartedAt time.Time
@@ -118,6 +120,10 @@ func (s *Server) Router() http.Handler {
 			r.Get("/api/admin/log-export/token", s.revealLogExportToken)
 			r.Post("/api/admin/log-export/token/rotate", s.rotateLogExportToken)
 			r.Post("/api/admin/log-export/test", s.testLogExport)
+
+			r.Get("/api/admin/db/stats", s.dbStats)
+			r.Get("/api/admin/maintenance", s.maintenanceStatus)
+			r.Post("/api/admin/maintenance/run", s.runMaintenance)
 		})
 	})
 	s.handler = r

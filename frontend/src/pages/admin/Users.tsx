@@ -9,6 +9,7 @@ import DataTable, { Column } from '../../components/DataTable';
 import Modal from '../../components/Modal';
 import PasswordInput from '../../components/PasswordInput';
 import { CheckField, ErrorBox, Field, PageHeader } from '../../components/ui';
+import { Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 
 function UserModal({ item, onClose }: { item: User | null; onClose: () => void }) {
   const qc = useQueryClient();
@@ -32,8 +33,8 @@ function UserModal({ item, onClose }: { item: User | null; onClose: () => void }
   return (
     <Modal title={item ? t('users.edit') : t('users.new')} onClose={onClose}
       footer={<>
-        <button className="btn-secondary" onClick={onClose}>{t('common.cancel')}</button>
-        <button className="btn" disabled={!valid || m.isPending} onClick={() => m.mutate()}>{t('common.save')}</button>
+        <button className="btn-secondary" onClick={onClose}><X className="icon-sm" />{t('common.cancel')}</button>
+        <button className="btn" disabled={!valid || m.isPending} onClick={() => m.mutate()}><Save className="icon-sm" />{t('common.save')}</button>
       </>}>
       <div className="grid gap-4">
         {item?.isProtected && <div className="tag-info inline-block">{t('users.protectedHint')}</div>}
@@ -95,17 +96,17 @@ export default function Users() {
     {
       key: 'actions', title: '', align: 'right', render: (u) => (
         <span className="flex gap-2 justify-end">
-          <button className="btn-secondary btn-sm" onClick={(e) => { e.stopPropagation(); setEdit(u); }}>{t('common.edit')}</button>
+          <button className="btn-secondary btn-sm" onClick={(e) => { e.stopPropagation(); setEdit(u); }}><Pencil className="icon-sm" />{t('common.edit')}</button>
           <button className="btn-danger btn-sm" disabled={u.isProtected || u.id === me?.id}
             title={u.isProtected ? t('users.protectedHint') : undefined}
-            onClick={(e) => { e.stopPropagation(); if (confirm(t('users.confirmDelete', { name: u.username }))) del.mutate(u.id); }}>{t('common.delete')}</button>
+            onClick={(e) => { e.stopPropagation(); if (confirm(t('users.confirmDelete', { name: u.username }))) del.mutate(u.id); }}><Trash2 className="icon-sm" />{t('common.delete')}</button>
         </span>
       ),
     },
   ];
   return (
     <>
-      <PageHeader title={t('users.header')} sub={t('users.sub')} actions={<button className="btn" onClick={() => setEdit(null)}>{t('users.new')}</button>} />
+      <PageHeader title={t('users.header')} sub={t('users.sub')} actions={<button className="btn" onClick={() => setEdit(null)}><Plus className="icon-sm" />{t('users.new')}</button>} />
       <div className="filter-row">
         <input className="input w-[320px]" placeholder={t('users.search')} value={filter} onChange={(e) => setFilter(e.target.value)} />
         <span className="control-text">{t('common.total', { n: rows.length })}</span>

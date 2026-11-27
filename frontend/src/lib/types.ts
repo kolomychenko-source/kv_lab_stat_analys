@@ -58,7 +58,7 @@ export interface SystemLog {
 }
 export interface Paged<T> { items: T[]; total: number; limit: number; offset: number }
 export type LogsResponse = Paged<SystemLog>;
-export interface LogsMeta { levels: string[]; modules: string[]; retentionDays: number; statsRetentionDays: number; minLevel: string; total: number; errors24h: number; dropped: number }
+export interface LogsMeta { levels: string[]; modules: string[]; retentionDays: number; loginRetentionDays: number; queryRetentionDays: number; minLevel: string; total: number; errors24h: number; dropped: number }
 export interface LoginEvent { id: number; ts: string; username: string; userId: number | null; success: boolean; reason: string; authSource: string; ip: string; userAgent: string }
 export type LoginStatsResponse = Paged<LoginEvent>;
 export interface LoginSummary {
@@ -72,3 +72,16 @@ export type QueryStatsResponse = Paged<QueryEvent>;
 export interface AggRow { key: string; label?: string; count: number; failed: number; avgMs: number; rows: number }
 export interface QuerySummary { total: number; failed: number; avgDurationMs: number; p95DurationMs: number; totalRows: number; byKind: AggRow[]; byDay: AggRow[]; topTests: AggRow[]; byUser: AggRow[] }
 export interface LogExportToken { token: string }
+
+/** Регламентное задание (раздел «Обслуживание БД»). */
+export interface MaintenanceJob {
+  job: 'cleanup_logs' | 'vacuum_analyze' | 'reindex' | 'pg_stat_reset' | string;
+  cron: string; enabled: boolean; nextRunAt: string | null; running: boolean;
+  lastRunAt: string | null; lastStatus: '' | 'ok' | 'error' | string; lastMessage: string; durationMs: number;
+}
+export interface MaintenanceStatus {
+  jobs: MaintenanceJob[]; tz: string; pgStat: boolean;
+  settings: { log_retention_days: number; login_stats_retention_days: number; query_stats_retention_days: number; pg_stat_reset_daily: boolean };
+}
+export interface SlowQuery { query: string; calls: number; mean_exec_time: number; total_exec_time: number; stddev_exec_time: number; rows: number }
+export interface DbStatsResponse { available: boolean; items: SlowQuery[] }

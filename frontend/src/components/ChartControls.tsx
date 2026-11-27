@@ -15,7 +15,7 @@ export function yDomain(s: YScale): [number | string, number | string] {
 /** YScaleControls — переключатель авто/ручного масштаба оси Y. */
 export function YScaleControls({ value, onChange }: { value: YScale; onChange: (v: YScale) => void }) {
   return (
-    <div className="flex flex-wrap items-center gap-3 mb-2 text-[12px]">
+    <div className="flex flex-wrap items-center gap-3 mb-2 text-[0.8571rem]">
       <span className="text-muted">{t('report.yScale')}:</span>
       <label className="flex items-center gap-1 h-[30px] cursor-pointer">
         <input type="checkbox" checked={value.auto} onChange={(e) => onChange({ ...value, auto: e.target.checked })} />

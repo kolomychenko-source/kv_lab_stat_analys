@@ -10,6 +10,7 @@ import DataTable, { Column } from '../components/DataTable';
 import Modal from '../components/Modal';
 import { CheckField, ErrorBox, Field, PageHeader, StatusTag } from '../components/ui';
 import { AgeRangePicker, SexSelect, TestPicker } from '../components/Pickers';
+import { FileText, Pencil, Play, Plus, Save, Trash2, X } from 'lucide-react';
 
 export const PERIOD_TYPES = ['prev_week', 'prev_month', 'last_7_days', 'last_14_days', 'last_30_days'];
 const CRON_PRESETS = [
@@ -39,8 +40,8 @@ function ScheduleModal({ item, onClose }: { item: Schedule | null; onClose: () =
   return (
     <Modal title={item ? t('schedules.edit') : t('schedules.new')} onClose={onClose} width="max-w-3xl"
       footer={<>
-        <button className="btn-secondary" onClick={onClose}>{t('common.cancel')}</button>
-        <button className="btn" disabled={!testId || !name.trim() || m.isPending} onClick={() => m.mutate()}>{m.isPending ? t('common.loading') : t('common.save')}</button>
+        <button className="btn-secondary" onClick={onClose}><X className="icon-sm" />{t('common.cancel')}</button>
+        <button className="btn" disabled={!testId || !name.trim() || m.isPending} onClick={() => m.mutate()}><Save className="icon-sm" />{m.isPending ? t('common.loading') : t('common.save')}</button>
       </>}>
       <div className="grid gap-4">
         <Field label={t('schedules.name')}><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field>
@@ -93,7 +94,7 @@ export default function Schedules() {
     { key: 'name', title: t('schedules.name'), render: (s) => <span className="font-semibold">{s.name}</span> },
     { key: 'test', title: t('reports.colTest'), render: (s) => <span>{s.testCode} <span className="text-muted">{s.testName}</span></span> },
     { key: 'sex', title: t('reports.colSex'), render: (s) => sexLabel(s.sex) },
-    { key: 'ages', title: t('reports.ageRanges'), render: (s) => <span className="text-[13px]">{rangeNames(s.ageRangeIds)}</span> },
+    { key: 'ages', title: t('reports.ageRanges'), render: (s) => <span className="text-[0.9286rem]">{rangeNames(s.ageRangeIds)}</span> },
     { key: 'period', title: t('schedules.periodType'), render: (s) => t(`period.${s.periodType}`) },
     { key: 'cron', title: t('schedules.cron'), render: (s) => <code>{s.cronExpr}</code> },
     { key: 'active', title: t('common.active'), render: (s) => s.isActive ? <span className="tag-ok">{t('common.yes')}</span> : <span className="tag-info">{t('common.no')}</span>, align: 'center' },
@@ -107,11 +108,11 @@ export default function Schedules() {
   cols.push({
     key: 'actions', title: '', align: 'right', render: (s) => (
       <span className="flex gap-2 justify-end">
-        {s.lastReportId && <button className="btn-secondary btn-sm" onClick={(e) => { e.stopPropagation(); nav(`/reports/${s.lastReportId}`); }}>{t('schedules.lastReport')}</button>}
+        {s.lastReportId && <button className="btn-secondary btn-sm" onClick={(e) => { e.stopPropagation(); nav(`/reports/${s.lastReportId}`); }}><FileText className="icon-sm" />{t('schedules.lastReport')}</button>}
         {isAdmin && <>
-          <button className="btn-secondary btn-sm" disabled={run.isPending} onClick={(e) => { e.stopPropagation(); run.mutate(s.id); }}>{t('schedules.runNow')}</button>
-          <button className="btn-secondary btn-sm" onClick={(e) => { e.stopPropagation(); setEdit(s); }}>{t('common.edit')}</button>
-          <button className="btn-danger btn-sm" onClick={(e) => { e.stopPropagation(); if (confirm(t('schedules.confirmDelete'))) del.mutate(s.id); }}>{t('common.delete')}</button>
+          <button className="btn-secondary btn-sm" disabled={run.isPending} onClick={(e) => { e.stopPropagation(); run.mutate(s.id); }}><Play className="icon-sm" />{t('schedules.runNow')}</button>
+          <button className="btn-secondary btn-sm" onClick={(e) => { e.stopPropagation(); setEdit(s); }}><Pencil className="icon-sm" />{t('common.edit')}</button>
+          <button className="btn-danger btn-sm" onClick={(e) => { e.stopPropagation(); if (confirm(t('schedules.confirmDelete'))) del.mutate(s.id); }}><Trash2 className="icon-sm" />{t('common.delete')}</button>
         </>}
       </span>
     ),
@@ -119,7 +120,7 @@ export default function Schedules() {
   return (
     <>
       <PageHeader title={t('schedules.header')} sub={t('schedules.sub')}
-        actions={isAdmin ? <button className="btn" onClick={() => setEdit(null)}>{t('schedules.new')}</button> : undefined} />
+        actions={isAdmin ? <button className="btn" onClick={() => setEdit(null)}><Plus className="icon-sm" />{t('schedules.new')}</button> : undefined} />
       <ErrorBox error={q.error || del.error || run.error} />
       <DataTable columns={cols} rows={q.data ?? []} rowKey={(s) => s.id} loading={q.isLoading} empty={t('schedules.empty')} />
       {edit !== undefined && <ScheduleModal item={edit} onClose={() => setEdit(undefined)} />}

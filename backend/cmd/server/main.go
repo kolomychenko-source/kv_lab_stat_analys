@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/config"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/db"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/httpapi"
+	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/maintenance"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/report"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/scheduler"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/secret"
@@ -70,9 +72,13 @@ func main() {
 		applog.Info("scheduler", "планировщик регулярных отчётов запущен")
 	}
 
+	ms := maintenance.New(pool, st.All, loc)
+	ms.Start(ctx)
+	applog.Info(maintenance.Module, "планировщик регламентных заданий запущен", "jobs", strings.Join(maintenance.Jobs(), ","))
+
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           (&httpapi.Server{DB: pool, Auth: as, Settings: st, Reports: rs, Schedules: ss, Version: cfg.AppVersion, Log: lg, StartedAt: time.Now(), TZ: cfg.Timezone}).Router(),
+		Handler:           (&httpapi.Server{DB: pool, Auth: as, Settings: st, Reports: rs, Schedules: ss, Maint: ms, Version: cfg.AppVersion, Log: lg, StartedAt: time.Now(), TZ: cfg.Timezone}).Router(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {

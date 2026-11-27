@@ -12,6 +12,7 @@ import DataTable, { Column } from '../components/DataTable';
 import Flags from '../components/Flags';
 import { ActionField, ErrorBox, Field, Kpi, PageHeader, StatusTag } from '../components/ui';
 import { defaultYScale, YScale, YScaleControls, yDomain } from '../components/ChartControls';
+import { GitCompare, RefreshCw, RotateCcw, TrendingUp } from 'lucide-react';
 
 const MEDIAN = '#7847c7';
 const dayMs = (s: string) => new Date(s.slice(0, 10) + 'T00:00:00').getTime();
@@ -45,7 +46,7 @@ function DailyTooltip({ active, payload }: { active?: boolean; payload?: { paylo
   const d = payload?.[0]?.payload;
   if (!active || !d) return null;
   return (
-    <div className="card p-2 text-[12px] grid gap-0.5">
+    <div className="card p-2 text-[0.8571rem] grid gap-0.5">
       <b>{d.label}{d.excluded && <span className="tag-muted ml-2">{t('report.excluded')}</span>}</b>
       <span>N: {d.n}</span>
       <span>{t('report.dayMedian')}: {fmt(d.median)}</span>
@@ -63,7 +64,7 @@ function DailyTrend({ s }: { s: Summary }) {
   return (
     <div className="panel">
       <h2 className="h2 mb-1">{t('report.dailyTrend')}</h2>
-      <div className="text-[12px] text-muted mb-2">
+      <div className="text-[0.8571rem] text-muted mb-2">
         {t('report.dailyTrendHint')} · λ={DAILY_EWMA_LAMBDA} · {t('report.zoomHint')}
         {excluded > 0 && <> · {t('report.excludedDays', { n: excluded })}</>}
       </div>
@@ -128,7 +129,7 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
     { key: 'max', title: t('report.max'), render: (d) => fmt(d.max), align: 'right' },
     { key: 'normal', title: t('report.normal'), render: (d) => d.normal, align: 'right' },
     { key: 'high', title: t('report.high'), render: (d) => <span className="text-bad">{d.high}</span>, align: 'right' },
-    { key: 'low', title: t('report.low'), render: (d) => <span className="text-[#9a6700]">{d.low}</span>, align: 'right' },
+    { key: 'low', title: t('report.low'), render: (d) => <span className="text-warning">{d.low}</span>, align: 'right' },
   ];
 
   return (
@@ -168,7 +169,7 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
             <Field label={t('report.dateTo')}>
               <input type="date" className="input" min={dateFrom || minDate} max={maxDate} value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
             </Field>
-            {(dateFrom || dateTo) && <ActionField><button className="btn-secondary" onClick={() => { setDateFrom(''); setDateTo(''); }}>{t('report.resetRange')}</button></ActionField>}
+            {(dateFrom || dateTo) && <ActionField><button className="btn-secondary" onClick={() => { setDateFrom(''); setDateTo(''); }}><RotateCcw className="icon-sm" />{t('report.resetRange')}</button></ActionField>}
           </div>
           <div style={{ height: 340 }}>
             <ResponsiveContainer>
@@ -186,7 +187,7 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
                 <Scatter name={t('report.high')} data={byStatus('high')} fill="#d92d20" />
                 <Scatter name={t('report.low')} data={byStatus('low')} fill="#dc6803" />
                 <Scatter name={t('report.noNormShort')} data={byStatus('other')} fill="#98a2b3" />
-                {outliers.length > 0 && <Scatter name={t('report.filteredN')} data={outliers} fill="#ffffff" stroke="#344054" />}
+                {outliers.length > 0 && <Scatter name={t('report.filteredN')} data={outliers} fill="var(--color-surface)" stroke="var(--color-text)" />}
               </ScatterChart>
             </ResponsiveContainer>
           </div>
@@ -260,9 +261,9 @@ export default function ReportDetail() {
         title={r.title || `${r.testCode} — ${r.testName}`}
         sub={`${r.testCode} ${r.testName} · ${sexLabel(r.sex)} · ${fmtDate(r.dateFrom)} — ${fmtDate(r.dateTo)} · ${t(`source.${r.source || 'manual'}`)} · ${fmtDateTime(r.createdAt)}`}
         actions={<>
-          <Link className="btn-secondary" to={`/compare?a=${r.id}`}>{t('report.compareWith')}</Link>
-          <Link className="btn-secondary" to={`/trend?test_code=${encodeURIComponent(r.testCode)}&sex=${r.sex}`}>{t('report.toTrend')}</Link>
-          <button className="btn" disabled={busy || rerun.isPending} onClick={() => rerun.mutate()}>{t('report.rerun')}</button>
+          <Link className="btn-secondary" to={`/compare?a=${r.id}`}><GitCompare className="icon-sm" />{t('report.compareWith')}</Link>
+          <Link className="btn-secondary" to={`/trend?test_code=${encodeURIComponent(r.testCode)}&sex=${r.sex}`}><TrendingUp className="icon-sm" />{t('report.toTrend')}</Link>
+          <button className="btn" disabled={busy || rerun.isPending} onClick={() => rerun.mutate()}><RefreshCw className="icon-sm" />{t('report.rerun')}</button>
         </>}
       />
       <div className="flex items-center gap-3 mb-4"><StatusTag status={r.status} />{busy && <span className="sub">{t('report.inProgress')}</span>}</div>
@@ -285,7 +286,7 @@ export default function ReportDetail() {
           <div className="flex gap-2 flex-wrap mb-4">
             {r.items.map((i) => (
               <button key={i.id} onClick={() => setSel(i.id)}
-                className={`rounded-[9px] px-3 py-2 text-[13px] border ${sel === i.id ? 'border-brand bg-[#eef4ff] text-[#225bb0] font-semibold' : 'border-line bg-white'}`}>
+                className={`rounded-[9px] px-3 py-2 text-[0.9286rem] border ${sel === i.id ? 'border-brand bg-primary-soft text-primary-strong font-semibold' : 'border-line bg-surface'}`}>
                 {i.ageRangeName || t('report.allAges')} <span className="text-muted">({i.ageFrom}–{i.ageTo}) · N={i.n}</span>{' '}
                 <StatusTag status={i.status} />
               </button>

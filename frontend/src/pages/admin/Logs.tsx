@@ -7,6 +7,7 @@ import DataTable, { Column } from '../../components/DataTable';
 import Modal from '../../components/Modal';
 import { ActionField, ErrorBox, Field, Kpi, PageHeader, Pager } from '../../components/ui';
 import { fmtTs, tr } from './fmt';
+import { RefreshCw, RotateCcw } from 'lucide-react';
 
 const LIMIT = 100;
 
@@ -46,7 +47,7 @@ export default function Logs() {
     { key: 'module', title: t('logs.col.module'), width: '120px', render: (r) => tr(`module.${r.module}`, r.module) },
     { key: 'message', title: t('logs.col.message'), render: (r) => <span className="break-words">{r.message}</span> },
     { key: 'user', title: t('logs.col.user'), width: '130px', render: (r) => r.username || '—' },
-    { key: 'path', title: t('logs.col.path'), width: '200px', render: (r) => r.path ? <span className="font-mono text-[12px]">{r.path}{r.status ? ` · ${r.status}` : ''}</span> : '—' },
+    { key: 'path', title: t('logs.col.path'), width: '200px', render: (r) => r.path ? <span className="font-mono text-[0.8571rem]">{r.path}{r.status ? ` · ${r.status}` : ''}</span> : '—' },
   ];
 
   const m = meta.data;
@@ -79,8 +80,8 @@ export default function Logs() {
           <input className="input" value={f.q} placeholder={t('logs.f.qPlaceholder')} onChange={(e) => set('q', e.target.value)} />
         </Field>
         <ActionField>
-          <button type="button" className="btn-secondary" onClick={() => { setF(EMPTY); setOffset(0); }}>{t('common.reset')}</button>
-          <button type="button" className="btn-secondary" onClick={() => { list.refetch(); meta.refetch(); }}>{t('common.refresh')}</button>
+          <button type="button" className="btn-secondary" onClick={() => { setF(EMPTY); setOffset(0); }}><RotateCcw className="icon-sm" />{t('common.reset')}</button>
+          <button type="button" className="btn-secondary" onClick={() => { list.refetch(); meta.refetch(); }}><RefreshCw className="icon-sm" />{t('common.refresh')}</button>
         </ActionField>
       </div>
       <DataTable columns={cols} rows={list.data?.items ?? []} rowKey={(r) => r.id} loading={list.isLoading}
@@ -89,13 +90,13 @@ export default function Logs() {
 
       {open && (
         <Modal title={t('logs.details', { id: open.id })} onClose={() => setOpen(null)}>
-          <div className="grid gap-2 text-[13px]">
+          <div className="grid gap-2 text-[0.9286rem]">
             <div className="flex gap-2 items-center flex-wrap"><LevelTag level={open.level} /><span>{fmtTs(open.ts)}</span><span className="text-muted">{tr(`module.${open.module}`, open.module)}</span></div>
             <div className="font-medium break-words">{open.message}</div>
             {open.requestId && <div className="text-muted">{t('logs.requestId')}: <span className="font-mono">{open.requestId}</span></div>}
             {open.path && <div className="text-muted">{t('logs.col.path')}: <span className="font-mono">{open.path}{open.status ? ` · HTTP ${open.status}` : ''}</span></div>}
             {open.username && <div className="text-muted">{t('logs.col.user')}: {open.username}</div>}
-            <pre className="m-0 p-3 rounded-[9px] bg-[#0f172a] text-[#e2e8f0] text-[12px] leading-[18px] overflow-auto max-h-[360px] whitespace-pre-wrap">
+            <pre className="m-0 p-3 rounded-[9px] bg-[#0f172a] text-[#e2e8f0] text-[0.8571rem] leading-[18px] overflow-auto max-h-[360px] whitespace-pre-wrap">
               {open.details == null ? t('logs.noDetails') : JSON.stringify(open.details, null, 2)}
             </pre>
           </div>

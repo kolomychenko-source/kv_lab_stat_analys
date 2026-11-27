@@ -2,14 +2,15 @@ import { ReactNode, useState } from 'react';
 import { t } from '../i18n';
 import type { CheckResult } from '../lib/types';
 import { errText } from '../lib/api';
+import { CheckCircle, ChevronLeft, ChevronRight } from 'lucide-react';
 
 export function Kpi({ label, value, unit, tone }: { label: string; value: ReactNode; unit?: string; tone?: 'ok' | 'bad' | 'warn' | 'med' }) {
-  const color = tone === 'ok' ? 'text-ok' : tone === 'bad' ? 'text-bad' : tone === 'warn' ? 'text-[#9a6700]' : tone === 'med' ? 'text-med' : '';
+  const color = tone === 'ok' ? 'text-ok' : tone === 'bad' ? 'text-bad' : tone === 'warn' ? 'text-warning' : tone === 'med' ? 'text-med' : '';
   return (
     <div className="card p-4 min-w-0">
       <div className="label">{label}</div>
       <div className={`num ${color}`}>{value}</div>
-      {unit && <div className="text-[12px] text-muted">{unit}</div>}
+      {unit && <div className="text-[0.8571rem] text-muted">{unit}</div>}
     </div>
   );
 }
@@ -33,7 +34,7 @@ export function PageHeader({ title, sub, actions }: { title: string; sub?: strin
 
 export function ErrorBox({ error }: { error: unknown }) {
   if (!error) return null;
-  return <div className="text-[13px] text-[#b42318] bg-[#fff0f0] rounded-[9px] px-3 py-2 my-2">{errText(error)}</div>;
+  return <div className="text-[0.9286rem] text-danger bg-danger-soft rounded-[9px] px-3 py-2 my-2">{errText(error)}</div>;
 }
 
 /** Кнопка «Проверить соединение» с выводом результата. */
@@ -47,17 +48,17 @@ export function CheckButton({ run, label }: { run: () => Promise<CheckResult>; l
   };
   return (
     <div className="flex items-center gap-3 flex-wrap">
-      <button type="button" className="btn-secondary" disabled={busy} onClick={click}>{busy ? t('common.checking') : label}</button>
+      <button type="button" className="btn-secondary" disabled={busy} onClick={click}><CheckCircle className="icon-sm" />{busy ? t('common.checking') : label}</button>
       {res && res.ok && (
         <span className="tag-ok">{t('settings.checkOk', { ms: res.elapsedMs ?? 0 })}{res.count != null ? ` · ${t('settings.checkCount', { n: res.count })}` : ''}</span>
       )}
       {res && !res.ok && (
-        <span className="text-[13px] text-[#b42318]">
+        <span className="text-[0.9286rem] text-danger">
           {t('settings.checkFail')}: {res.error ? (t(`error.${res.error}`) !== `error.${res.error}` ? t(`error.${res.error}`) : res.error) : ''}
           {res.details ? ` — ${res.details}` : ''}
         </span>
       )}
-      {err != null && <span className="text-[13px] text-[#b42318]">{errText(err)}</span>}
+      {err != null && <span className="text-[0.9286rem] text-danger">{errText(err)}</span>}
     </div>
   );
 }
@@ -105,10 +106,10 @@ export function Pager({ total, limit, offset, onChange }: { total: number; limit
   if (total <= 0) return null;
   const from = offset + 1, to = Math.min(offset + limit, total);
   return (
-    <div className="flex items-center justify-end gap-2 mt-2 text-[13px] text-muted">
+    <div className="flex items-center justify-end gap-2 mt-2 text-[0.9286rem] text-muted">
       <span>{t('common.shown', { from, to, total })}</span>
-      <button type="button" className="btn-secondary btn-sm" disabled={offset === 0} onClick={() => onChange(Math.max(0, offset - limit))}>{t('common.prev')}</button>
-      <button type="button" className="btn-secondary btn-sm" disabled={to >= total} onClick={() => onChange(offset + limit)}>{t('common.next')}</button>
+      <button type="button" className="btn-secondary btn-sm" disabled={offset === 0} onClick={() => onChange(Math.max(0, offset - limit))}><ChevronLeft className="icon-sm" />{t('common.prev')}</button>
+      <button type="button" className="btn-secondary btn-sm" disabled={to >= total} onClick={() => onChange(offset + limit)}><ChevronRight className="icon-sm" />{t('common.next')}</button>
     </div>
   );
 }

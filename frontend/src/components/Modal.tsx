@@ -18,7 +18,7 @@ export default function Modal({ title, onClose, children, footer, tabs, width = 
     return () => window.removeEventListener('keydown', h);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-overlay)] p-4" onMouseDown={onClose}>
       <div
         className={`card w-full ${width} flex flex-col ${tabs ? 'h-[85vh]' : 'max-h-[85vh]'}`}
         onMouseDown={(e) => e.stopPropagation()}

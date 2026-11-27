@@ -6,6 +6,7 @@ import { t } from '../../i18n';
 import PasswordInput from '../../components/PasswordInput';
 import { CheckButton, CheckField, ErrorBox, Field, PageHeader } from '../../components/ui';
 import MonitoringSection from './MonitoringSection';
+import { Save } from 'lucide-react';
 
 /** Значение-заглушка секрета, которое отдаёт бэкенд (не перезаписывает сохранённый секрет). */
 const MASK = '*'.repeat(8);
@@ -51,7 +52,8 @@ const SECTIONS: { id: string; defs: Def[]; check?: 'lis' | 'ldap' }[] = [
     id: 'logging', defs: [
       { key: 'log_db_min_level', kind: 'select', options: ['debug', 'info', 'warning', 'error', 'critical'] },
       { key: 'log_retention_days', kind: 'number' },
-      { key: 'stats_retention_days', kind: 'number' },
+      { key: 'login_stats_retention_days', kind: 'number' },
+      { key: 'query_stats_retention_days', kind: 'number' },
     ],
   },
 ];
@@ -115,14 +117,14 @@ export default function Settings() {
   return (
     <>
       <PageHeader title={t('settings.header')} sub={t('settings.sub')}
-        actions={<button className="btn" disabled={save.isPending || q.isLoading} onClick={() => save.mutate()}>{t('common.save')}</button>} />
+        actions={<button className="btn" disabled={save.isPending || q.isLoading} onClick={() => save.mutate()}><Save className="icon-sm" />{t('common.save')}</button>} />
       <ErrorBox error={q.error || save.error} />
       {saved && <div className="tag-ok inline-block mb-3">{t('settings.saved')}</div>}
       {q.isLoading ? <div className="text-muted">{t('common.loading')}</div> : (
         <div className="grid gap-5">
           {SECTIONS.map((s) => (
             <section key={s.id} className="card p-5">
-              <h2 className="text-[16px] font-semibold m-0 mb-1">{t(`settings.section.${s.id}`)}</h2>
+              <h2 className="text-[1.1429rem] font-semibold m-0 mb-1">{t(`settings.section.${s.id}`)}</h2>
               <p className="sub m-0 mb-4">{t(`settings.sectionHint.${s.id}`)}</p>
               <div className="form-grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3">{s.defs.map(renderField)}</div>
               {s.check && (
