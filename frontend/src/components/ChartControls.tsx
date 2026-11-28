@@ -1,6 +1,7 @@
 import { t } from '../i18n';
 import type { ReactNode } from 'react';
-import { Info } from 'lucide-react';
+import { Info, Plus, Trash2 } from 'lucide-react';
+import { ReferenceLine } from 'recharts';
 import { Field } from './ui';
 
 export interface YScale { auto: boolean; min: string; max: string }
@@ -14,13 +15,23 @@ export function yDomain(s: YScale): [number | string, number | string] {
   return [Number.isFinite(lo) ? lo : 'auto', Number.isFinite(hi) ? hi : 'auto'];
 }
 
-/** YScaleControls — переключатель авто/ручного масштаба оси Y. */
-export function YScaleControls({ value, onChange }: { value: YScale; onChange: (v: YScale) => void }) {
+/** YScaleControls — переключатель авто/ручного масштаба оси Y.
+ *  dataRange — границы данных; если задан, в ручном режиме показываются ползунки Min/Max. */
+export function YScaleControls({ value, onChange, dataRange }: { value: YScale; onChange: (v: YScale) => void; dataRange?: [number, number] }) {
+  const range = dataRange && Number.isFinite(dataRange[0]) && Number.isFinite(dataRange[1]) && dataRange[1] > dataRange[0] ? dataRange : undefined;
+  const step = range ? niceStep(range[1] - range[0]) : 1;
+  const num = (v: string, d: number) => (v.trim() === '' || !Number.isFinite(Number(v)) ? d : Number(v));
+  const lo = range ? num(value.min, range[0]) : 0;
+  const hi = range ? num(value.max, range[1]) : 0;
+  const enable = (auto: boolean) => {
+    if (auto || !range || value.min || value.max) return onChange({ ...value, auto });
+    onChange({ auto, min: fmtNum(range[0], step), max: fmtNum(range[1], step) });
+  };
   return (
-    <div className="flex flex-wrap items-center gap-3 mb-2 text-[0.8571rem]">
+    <div className="print-hide flex flex-wrap items-center gap-3 mb-2 text-[0.8571rem]">
       <span className="text-muted">{t('report.yScale')}:</span>
       <label className="flex items-center gap-1 h-[30px] cursor-pointer">
-        <input type="checkbox" checked={value.auto} onChange={(e) => onChange({ ...value, auto: e.target.checked })} />
+        <input type="checkbox" checked={value.auto} onChange={(e) => enable(e.target.checked)} />
         {t('report.yAuto')}
       </label>
       {!value.auto && (
@@ -31,8 +42,96 @@ export function YScaleControls({ value, onChange }: { value: YScale; onChange: (
           <label className="flex items-center gap-1">{t('report.yMax')}
             <input type="number" step="any" className="input input-sm w-24" value={value.max} onChange={(e) => onChange({ ...value, max: e.target.value })} />
           </label>
+          {range && (
+            <span className="flex items-center gap-2" title={t('report.ySliderHint')}>
+              <span className="text-muted">{t('report.ySlider')}:</span>
+              <input type="range" aria-label={t('report.yMin')} className="w-28 accent-[var(--color-primary)]" min={range[0]} max={range[1]} step={step}
+                value={Math.min(lo, range[1])} onChange={(e) => onChange({ ...value, min: fmtNum(Math.min(Number(e.target.value), hi - step), step) })} />
+              <input type="range" aria-label={t('report.yMax')} className="w-28 accent-[var(--color-primary)]" min={range[0]} max={range[1]} step={step}
+                value={Math.max(hi, range[0])} onChange={(e) => onChange({ ...value, max: fmtNum(Math.max(Number(e.target.value), lo + step), step) })} />
+              <button type="button" className="btn-secondary btn-sm" onClick={() => onChange({ ...value, min: fmtNum(range[0], step), max: fmtNum(range[1], step) })}>
+                {t('report.yFit')}
+              </button>
+            </span>
+          )}
         </>
       )}
+    </div>
+  );
+}
+
+/** niceStep — шаг ползунка (~200 делений, округлён до 1/2/5·10^n). */
+function niceStep(span: number): number {
+  const raw = span / 200;
+  if (!(raw > 0)) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const m = raw / p;
+  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
+}
+
+function fmtNum(v: number, step: number): string {
+  const dec = Math.max(0, Math.min(6, -Math.floor(Math.log10(step))));
+  return String(Number(v.toFixed(dec)));
+}
+
+/** dataRangeOf — [min, max] конечных чисел или undefined. */
+export function dataRangeOf(values: (number | null | undefined)[]): [number, number] | undefined {
+  let lo = Infinity, hi = -Infinity;
+  for (const v of values) {
+    if (v == null || !Number.isFinite(v)) continue;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return lo < hi ? [lo, hi] : undefined;
+}
+
+// ---------- Пользовательские линии уровней ----------
+
+export interface RefLine { id: string; label: string; value: string; color: string }
+export const REF_LINE_COLORS = ['#d92d20', '#dc6803', '#1570ef', '#12b76a', '#7847c7'];
+
+let refLineSeq = 0;
+
+/** renderRefLines — элементы ReferenceLine для recharts (пустые/некорректные значения пропускаются). */
+export function renderRefLines(lines: RefLine[]) {
+  return lines
+    .filter((l) => l.value.trim() !== '' && Number.isFinite(Number(l.value)))
+    .map((l) => (
+      <ReferenceLine key={l.id} y={Number(l.value)} stroke={l.color} strokeWidth={1.5} strokeDasharray="8 4" ifOverflow="extendDomain"
+        label={{ value: l.label || l.value, fill: l.color, fontSize: 11, position: 'insideTopRight' }} />
+    ));
+}
+
+/** RefLinesEditor — контролируемый редактор горизонтальных линий уровней на графике. */
+export function RefLinesEditor({ lines, onChange }: { lines: RefLine[]; onChange: (v: RefLine[]) => void }) {
+  const upd = (id: string, patch: Partial<RefLine>) => onChange(lines.map((l) => (l.id === id ? { ...l, ...patch } : l)));
+  const add = () => onChange([...lines, { id: `rl${++refLineSeq}`, label: '', value: '', color: REF_LINE_COLORS[lines.length % REF_LINE_COLORS.length] }]);
+  return (
+    <div className="print-hide grid gap-2 mb-2 text-[0.8571rem]">
+      <div className="flex items-center gap-3 flex-wrap">
+        <span className="text-muted" title={t('refLines.hint')}>{t('refLines.title')}:</span>
+        <button type="button" className="btn-secondary btn-sm" onClick={add}><Plus className="icon-sm" />{t('refLines.add')}</button>
+        {lines.length === 0 && <span className="text-muted">{t('refLines.empty')}</span>}
+      </div>
+      {lines.map((l) => (
+        <div key={l.id} className="flex items-center gap-2 flex-wrap">
+          <input type="number" step="any" className="input input-sm w-28" placeholder={t('refLines.value')} aria-label={t('refLines.value')}
+            value={l.value} onChange={(e) => upd(l.id, { value: e.target.value })} />
+          <input className="input input-sm w-40" maxLength={30} placeholder={t('refLines.label')} aria-label={t('refLines.label')}
+            value={l.label} onChange={(e) => upd(l.id, { label: e.target.value })} />
+          <span className="flex items-center gap-1" role="group" aria-label={t('refLines.color')}>
+            {REF_LINE_COLORS.map((c) => (
+              <button key={c} type="button" title={c} aria-label={c} aria-pressed={l.color === c} onClick={() => upd(l.id, { color: c })}
+                className={`w-5 h-5 rounded-full border-2 ${l.color === c ? 'border-[var(--color-text)]' : 'border-transparent'}`} style={{ background: c }} />
+            ))}
+            <input type="color" className="w-7 h-6 p-0 border-0 bg-transparent cursor-pointer" title={t('refLines.customColor')} aria-label={t('refLines.customColor')}
+              value={l.color} onChange={(e) => upd(l.id, { color: e.target.value })} />
+          </span>
+          <button type="button" className="btn-icon" title={t('common.delete')} aria-label={t('common.delete')} onClick={() => onChange(lines.filter((x) => x.id !== l.id))}>
+            <Trash2 className="icon-sm" />
+          </button>
+        </div>
+      ))}
     </div>
   );
 }

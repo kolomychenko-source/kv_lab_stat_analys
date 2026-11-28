@@ -137,7 +137,7 @@ export default function Layout() {
   return (
     <div className="flex h-full">
       <aside
-        className={`hidden md:flex shrink-0 flex-col bg-sidebar border-r border-line transition-[width] duration-200 ease-in-out ${collapsed ? 'w-[56px]' : 'w-[230px]'}`}
+        className={`print-hide hidden md:flex shrink-0 flex-col bg-sidebar border-r border-line transition-[width] duration-200 ease-in-out ${collapsed ? 'w-[56px]' : 'w-[230px]'}`}
       >
         {renderSidebar(collapsed, false)}
       </aside>
@@ -150,7 +150,7 @@ export default function Layout() {
         </div>
       )}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="h-[48px] shrink-0 flex items-center gap-2 px-3 bg-header border-b border-line">
+        <header className="print-hide h-[48px] shrink-0 flex items-center gap-2 px-3 bg-header border-b border-line">
           <button type="button" className="btn-icon md:hidden" aria-label={t('layout.openMenu')} onClick={() => setMobileOpen(true)}>
             <Menu className="icon-sm" />
           </button>

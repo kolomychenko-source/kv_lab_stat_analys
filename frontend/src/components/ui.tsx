@@ -2,16 +2,35 @@ import { ReactNode, useState } from 'react';
 import { t } from '../i18n';
 import type { CheckResult } from '../lib/types';
 import { errText } from '../lib/api';
-import { CheckCircle, ChevronLeft, ChevronRight } from 'lucide-react';
+import { CheckCircle, ChevronLeft, ChevronRight, HelpCircle, Info } from 'lucide-react';
 
-export function Kpi({ label, value, unit, tone }: { label: string; value: ReactNode; unit?: string; tone?: 'ok' | 'bad' | 'warn' | 'med' }) {
+export function Kpi({ label, value, unit, tone, help }: { label: string; value: ReactNode; unit?: string; tone?: 'ok' | 'bad' | 'warn' | 'med'; /** Пояснение (всплывающая подсказка у иконки). */ help?: string }) {
   const color = tone === 'ok' ? 'text-ok' : tone === 'bad' ? 'text-bad' : tone === 'warn' ? 'text-warning' : tone === 'med' ? 'text-med' : '';
   return (
     <div className="card p-4 min-w-0">
-      <div className="label">{label}</div>
+      <div className="label flex items-center gap-1">
+        <span className="truncate">{label}</span>
+        {help && <span title={help} aria-label={help} className="print-hide inline-flex shrink-0 cursor-help text-muted hover:text-ink"><Info className="w-[14px] h-[14px]" /></span>}
+      </div>
       <div className={`num ${color}`}>{value}</div>
       {unit && <div className="text-[0.8571rem] text-muted">{unit}</div>}
     </div>
+  );
+}
+
+/** HelpBlock — раскрывающееся пояснение «Как читать…» (текст по i18n-ключу или списком пунктов). */
+export function HelpBlock({ helpKey, items, title }: { helpKey?: string; items?: { label: string; text: string }[]; title?: string }) {
+  return (
+    <details className="print-hide card px-4 py-2 text-[0.9286rem]">
+      <summary className="cursor-pointer select-none flex items-center gap-2 text-primary-strong font-medium">
+        <HelpCircle className="icon-sm" />{title ?? t('help.sectionTitle')}
+        <span className="text-muted font-normal text-[0.8571rem]">({t('help.sectionToggle')})</span>
+      </summary>
+      <div className="grid gap-1 pt-2 text-muted">
+        {helpKey && <p className="m-0">{t(helpKey)}</p>}
+        {items?.map((x) => <p key={x.label} className="m-0"><b className="text-ink">{x.label}</b> — {x.text}</p>)}
+      </div>
+    </details>
   );
 }
 
@@ -27,7 +46,7 @@ export function PageHeader({ title, sub, actions }: { title: string; sub?: strin
         <h1 className="h1">{title}</h1>
         {sub && <p className="sub m-0">{sub}</p>}
       </div>
-      {actions && <div className="flex gap-2 flex-wrap">{actions}</div>}
+      {actions && <div className="print-hide flex gap-2 flex-wrap">{actions}</div>}
     </div>
   );
 }

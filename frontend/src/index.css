@@ -107,3 +107,16 @@ body { margin: 0; background: var(--color-bg); color: var(--color-text); font: 1
   .h2 { @apply text-[1.2143rem] font-semibold m-0; }
   .sub { @apply text-muted text-[0.9286rem]; }
 }
+
+/* Печать / экспорт в PDF (window.print): только содержимое отчёта, светлый фон */
+@media print {
+  @page { margin: 1cm; }
+  html, html.dark { font-size: 11pt; color-scheme: light; }
+  html, body, #root { height: auto !important; overflow: visible !important; background: #fff !important; color: #000 !important; }
+  body { font-size: 11pt; transition: none; }
+  #root > div, main, main > div { display: block !important; height: auto !important; overflow: visible !important; padding: 0 !important; }
+  .print-hide, .recharts-brush, .btn, .btn-secondary, .btn-danger, .btn-icon { display: none !important; }
+  .panel, .card { background: #fff !important; box-shadow: none !important; break-inside: avoid; page-break-inside: avoid; }
+  table { break-inside: auto; }
+  tr { break-inside: avoid; }
+}

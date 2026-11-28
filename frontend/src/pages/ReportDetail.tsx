@@ -1,18 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bar, BarChart, Brush, CartesianGrid, ComposedChart, Legend, Line, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis,
 } from 'recharts';
 import { api } from '../lib/api';
 import type { AgeGroupStat, DaySummary, Report, ReportItem, Summary } from '../lib/types';
+import { useAgeRanges, useTests } from '../lib/hooks';
+import Modal from '../components/Modal';
+import { AgeRangePicker, SexSelect } from '../components/Pickers';
 import { t } from '../i18n';
 import { fmt, fmtDate, fmtDateTime, fmtP, sexLabel } from '../lib/format';
 import DataTable, { Column } from '../components/DataTable';
 import Flags from '../components/Flags';
-import { ActionField, ErrorBox, Field, Kpi, PageHeader, StatusTag } from '../components/ui';
-import { defaultYScale, YScale, YScaleControls, yDomain } from '../components/ChartControls';
-import { GitCompare, RefreshCw, RotateCcw, TrendingUp } from 'lucide-react';
+import { ActionField, ErrorBox, Field, HelpBlock, Kpi, PageHeader, StatusTag } from '../components/ui';
+import {
+  dataRangeOf, defaultYScale, OutlierFields, OutlierOpts, RefLine, RefLinesEditor, renderRefLines, YScale, YScaleControls, yDomain,
+} from '../components/ChartControls';
+import { FileDown, GitCompare, Play, RefreshCw, RotateCcw, Settings2, TrendingUp, X } from 'lucide-react';
 
 const MEDIAN = '#7847c7';
 const dayMs = (s: string) => new Date(s.slice(0, 10) + 'T00:00:00').getTime();
@@ -60,6 +65,8 @@ function DailyTooltip({ active, payload }: { active?: boolean; payload?: { paylo
 function DailyTrend({ s }: { s: Summary }) {
   const data = useMemo(() => buildDaily(s.byDate), [s.byDate]);
   const [y, setY] = useState<YScale>(defaultYScale);
+  const [lines, setLines] = useState<RefLine[]>([]);
+  const range = useMemo(() => dataRangeOf(data.flatMap((d) => [d.median, d.movingMedian, d.ewma])), [data]);
   const excluded = data.filter((d) => d.excluded).length;
   return (
     <div className="panel">
@@ -68,7 +75,10 @@ function DailyTrend({ s }: { s: Summary }) {
         {t('report.dailyTrendHint')} · λ={DAILY_EWMA_LAMBDA} · {t('report.zoomHint')}
         {excluded > 0 && <> · {t('report.excludedDays', { n: excluded })}</>}
       </div>
-      <YScaleControls value={y} onChange={setY} />
+      <HelpBlock helpKey="help.dailyTrend" title={t('help.chartTitle')} />
+      <div className="mt-2" />
+      <YScaleControls value={y} onChange={setY} dataRange={range} />
+      <RefLinesEditor lines={lines} onChange={setLines} />
       <div style={{ height: 360 }}>
         <ResponsiveContainer>
           <ComposedChart data={data} margin={{ top: 10, right: 20, bottom: 0, left: 0 }}>
@@ -81,6 +91,7 @@ function DailyTrend({ s }: { s: Summary }) {
             {s.refHigh != null && <ReferenceLine y={s.refHigh} stroke="#d92d20" strokeDasharray="5 4" label={t('report.refHighShort')} />}
             {s.refLow != null && <ReferenceLine y={s.refLow} stroke="#dc6803" strokeDasharray="5 4" label={t('report.refLowShort')} />}
             <ReferenceLine y={s.median} stroke={MEDIAN} strokeDasharray="2 3" label={{ value: t('report.medianPeriod'), fontSize: 11 }} />
+            {renderRefLines(lines)}
             <Line dataKey="medianIncl" name={t('report.dayMedian')} stroke="#1570ef" dot={false} connectNulls isAnimationActive={false} />
             <Scatter dataKey="medianIncl" name="N" fill="#1570ef" legendType="none" isAnimationActive={false} />
             {excluded > 0 && <Scatter dataKey="medianExcl" name={t('report.excluded')} fill="#98a2b3" isAnimationActive={false} />}
@@ -91,6 +102,63 @@ function DailyTrend({ s }: { s: Summary }) {
         </ResponsiveContainer>
       </div>
     </div>
+  );
+}
+
+/** Пары [подпись или i18n-ключ подписи, ключ пояснения] для блока «Как читать показатели». */
+const KPI_HELP: [string, string][] = [
+  ['N', 'help.n'], ['report.median', 'help.median'], ['report.mean', 'help.mean'], ['report.pctHigh', 'help.pctHigh'],
+  ['report.pctLow', 'help.pctLow'], ['report.biasIndex', 'help.biasIndex'], ['Q1 / Q3', 'help.q1q3'], ['report.trimmedMean', 'help.trimmedMean'],
+  ['report.minMax', 'help.minMax'], ['report.refRange', 'help.refRange'], ['report.normMedian', 'help.normMedian'], ['report.noNorm', 'help.noNorm'],
+  ['report.outlierMethod', 'help.outlierSection'],
+];
+
+/** RecalcModal — новый отчёт на основе текущего с изменёнными параметрами. */
+function RecalcModal({ r, onClose }: { r: Report; onClose: () => void }) {
+  const tests = useTests();
+  const ranges = useAgeRanges();
+  const nav = useNavigate();
+  const qc = useQueryClient();
+  const [sex, setSex] = useState(r.sex);
+  const [dateFrom, setDateFrom] = useState(r.dateFrom.slice(0, 10));
+  const [dateTo, setDateTo] = useState(r.dateTo.slice(0, 10));
+  const [ageRangeIds, setAgeRangeIds] = useState<number[]>(
+    Array.from(new Set((r.items ?? []).map((i) => i.ageRangeId).filter((x): x is number => x != null))),
+  );
+  const [title, setTitle] = useState('');
+  const [opts, setOpts] = useState<OutlierOpts>({
+    outlierMethod: r.analysisOpts?.outlierMethod || 'none', outlierK: r.analysisOpts?.outlierK ?? 0, minDailyN: r.analysisOpts?.minDailyN ?? 0,
+  });
+  const test = (tests.data ?? []).find((x) => x.id === r.testId);
+  const m = useMutation({
+    mutationFn: async () => (await api.post<{ id: number }>('/reports', { testId: r.testId, sex, dateFrom, dateTo, ageRangeIds, title, ...opts })).data,
+    onSuccess: (d) => { qc.invalidateQueries({ queryKey: ['reports'] }); onClose(); nav(`/reports/${d.id}`); },
+  });
+  return (
+    <Modal title={t('report.recalcTitle')} onClose={onClose} width="max-w-3xl"
+      footer={<>
+        <button className="btn-secondary" onClick={onClose}><X className="icon-sm" />{t('common.cancel')}</button>
+        <button className="btn" disabled={!r.testId || !dateFrom || !dateTo || m.isPending} onClick={() => m.mutate()}>
+          <Play className="icon-sm" />{m.isPending ? t('common.loading') : t('reports.run')}
+        </button>
+      </>}>
+      <div className="grid gap-4">
+        <p className="sub m-0">{t('report.recalcHint')}</p>
+        <Field label={t('reports.test')}>
+          <input className="input" readOnly value={`${r.testCode} — ${test?.name ?? r.testName}${test?.unit ? ` (${test.unit})` : ''}`} />
+        </Field>
+        {!r.testId && <ErrorBox error={{ message: t('report.recalcNoTest') }} />}
+        <div className="form-grid grid-cols-3">
+          <Field label={t('reports.sex')}><SexSelect value={sex} onChange={setSex} /></Field>
+          <Field label={t('reports.dateFrom')}><input type="date" className="input" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} /></Field>
+          <Field label={t('reports.dateTo')}><input type="date" className="input" value={dateTo} onChange={(e) => setDateTo(e.target.value)} /></Field>
+        </div>
+        <Field label={t('reports.ageRanges')}><AgeRangePicker ranges={ranges.data ?? []} value={ageRangeIds} onChange={setAgeRangeIds} /></Field>
+        <div className="form-grid grid-cols-3"><OutlierFields value={opts} onChange={setOpts} /></div>
+        <Field label={t('reports.title')} hint={t('reports.titleHint')}><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
+        <ErrorBox error={m.error} />
+      </div>
+    </Modal>
   );
 }
 
@@ -105,6 +173,9 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
   });
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [scY, setScY] = useState<YScale>(defaultYScale);
+  const [barY, setBarY] = useState<YScale>(defaultYScale);
+  const [scLines, setScLines] = useState<RefLine[]>([]);
   const allPoints = useMemo(() => (obs.data?.observations ?? []).map((o) => ({ x: dayMs(o.date), y: o.value, status: o.status, age: o.age })), [obs.data]);
   const points = useMemo(() => {
     const lo = dateFrom ? dayMs(dateFrom) : -Infinity;
@@ -117,6 +188,8 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
   const dates = byDate.map((d) => d.date.slice(0, 10));
   const minDate = dates[0] ?? '';
   const maxDate = dates[dates.length - 1] ?? '';
+  const scRange = dataRangeOf(allPoints.map((p) => p.y));
+  const barRange = dataRangeOf([0, ...byDate.map((d) => d.normal + d.high + d.low + d.noNorm)]);
 
   if (item.status === 'error') return <ErrorBox error={{ message: item.error || t('status.error') }} />;
   if (item.status === 'pending' || item.status === 'running') return <div className="sub">{t('report.itemInProgress')}</div>;
@@ -138,26 +211,27 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
   return (
     <div className="grid gap-4">
       {!s.sufficient && <div className="tag-low w-fit">{t('report.insufficient')}</div>}
+      <HelpBlock items={KPI_HELP.map(([label, key]) => ({ label: label.startsWith('report.') ? t(label) : label, text: t(key) }))} />
       <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3">
-        <Kpi label="N" value={s.n} />
-        <Kpi label={t('report.median')} value={fmt(s.median)} tone="med" unit={`${t('report.ci95')}: ${fmt(s.medianCi?.[0])} – ${fmt(s.medianCi?.[1])}`} />
-        <Kpi label={t('report.mean')} value={fmt(s.mean)} unit={`SD ${fmt(s.sd)} · CV ${fmt(s.cv, 1)}%`} />
-        <Kpi label={t('report.pctHigh')} value={`${fmt(s.pctHigh, 1)}%`} tone={s.pctHigh > s.pctLow ? 'bad' : undefined} unit={`${s.high} ${t('report.ofN', { n: s.n })}`} />
-        <Kpi label={t('report.pctLow')} value={`${fmt(s.pctLow, 1)}%`} tone={s.pctLow > s.pctHigh ? 'warn' : undefined} unit={`${s.low} ${t('report.ofN', { n: s.n })}`} />
-        <Kpi label={t('report.biasIndex')} value={fmt(s.biasIndex, 1)} tone={Math.abs(s.biasIndex) >= 20 ? 'bad' : 'ok'} unit={t('report.biasIndexHint')} />
+        <Kpi label="N" value={s.n} help={t('help.n')} />
+        <Kpi label={t('report.median')} help={t('help.median')} value={fmt(s.median)} tone="med" unit={`${t('report.ci95')}: ${fmt(s.medianCi?.[0])} – ${fmt(s.medianCi?.[1])}`} />
+        <Kpi label={t('report.mean')} help={t('help.mean')} value={fmt(s.mean)} unit={`SD ${fmt(s.sd)} · CV ${fmt(s.cv, 1)}%`} />
+        <Kpi label={t('report.pctHigh')} help={t('help.pctHigh')} value={`${fmt(s.pctHigh, 1)}%`} tone={s.pctHigh > s.pctLow ? 'bad' : undefined} unit={`${s.high} ${t('report.ofN', { n: s.n })}`} />
+        <Kpi label={t('report.pctLow')} help={t('help.pctLow')} value={`${fmt(s.pctLow, 1)}%`} tone={s.pctLow > s.pctHigh ? 'warn' : undefined} unit={`${s.low} ${t('report.ofN', { n: s.n })}`} />
+        <Kpi label={t('report.biasIndex')} help={t('help.biasIndex')} value={fmt(s.biasIndex, 1)} tone={Math.abs(s.biasIndex) >= 20 ? 'bad' : 'ok'} unit={t('report.biasIndexHint')} />
       </div>
       <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3">
-        <Kpi label="Q1 / Q3" value={`${fmt(s.q1)} / ${fmt(s.q3)}`} />
-        <Kpi label={t('report.trimmedMean')} value={fmt(s.trimmedMean)} />
-        <Kpi label={t('report.minMax')} value={`${fmt(s.min)} – ${fmt(s.max)}`} />
-        <Kpi label={t('report.refRange')} value={s.refLow != null || s.refHigh != null ? `${fmt(s.refLow)} – ${fmt(s.refHigh)}` : '—'} />
-        <Kpi label={t('report.normMedian')} value={fmt(s.normMedian, 3)} unit={t('report.normMedianHint')} />
-        <Kpi label={t('report.noNorm')} value={s.noNorm} />
+        <Kpi label="Q1 / Q3" help={t('help.q1q3')} value={`${fmt(s.q1)} / ${fmt(s.q3)}`} />
+        <Kpi label={t('report.trimmedMean')} help={t('help.trimmedMean')} value={fmt(s.trimmedMean)} />
+        <Kpi label={t('report.minMax')} help={t('help.minMax')} value={`${fmt(s.min)} – ${fmt(s.max)}`} />
+        <Kpi label={t('report.refRange')} help={t('help.refRange')} value={s.refLow != null || s.refHigh != null ? `${fmt(s.refLow)} – ${fmt(s.refHigh)}` : '—'} />
+        <Kpi label={t('report.normMedian')} help={t('help.normMedian')} value={fmt(s.normMedian, 3)} unit={t('report.normMedianHint')} />
+        <Kpi label={t('report.noNorm')} help={t('help.noNorm')} value={s.noNorm} />
       </div>
       {s.outlierMethod && s.outlierMethod !== 'none' && (
         <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3">
-          <Kpi label={t('report.outlierMethod')} value={t(`outlierMethod.${s.outlierMethod}`)} />
-          <Kpi label={t('report.filteredN')} value={s.filteredN ?? 0} tone={(s.filteredN ?? 0) > 0 ? 'warn' : undefined} unit={t('report.ofN', { n: s.n + (s.filteredN ?? 0) })} />
+          <Kpi label={t('report.outlierMethod')} help={t('help.outlierSection')} value={t(`outlierMethod.${s.outlierMethod}`)} />
+          <Kpi label={t('report.filteredN')} help={t('help.outlierSection')} value={s.filteredN ?? 0} tone={(s.filteredN ?? 0) > 0 ? 'warn' : undefined} unit={t('report.ofN', { n: s.n + (s.filteredN ?? 0) })} />
           <Kpi label={t('report.filterBounds')} value={s.filterLow != null ? `${fmt(s.filterLow)} – ${fmt(s.filterHigh)}` : '—'} />
         </div>
       )}
@@ -165,7 +239,7 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
       <div className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
         <div className="panel">
           <h2 className="h2 mb-2">{t('report.scatter')}</h2>
-          <div className="filter-row mb-2">
+          <div className="print-hide filter-row mb-2">
             <Field label={t('report.dateFrom')}>
               <input type="date" className="input" min={minDate} max={dateTo || maxDate} value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
             </Field>
@@ -174,18 +248,21 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
             </Field>
             {(dateFrom || dateTo) && <ActionField><button className="btn-secondary" onClick={() => { setDateFrom(''); setDateTo(''); }}><RotateCcw className="icon-sm" />{t('report.resetRange')}</button></ActionField>}
           </div>
+          <YScaleControls value={scY} onChange={setScY} dataRange={scRange} />
+          <RefLinesEditor lines={scLines} onChange={setScLines} />
           <div style={{ height: 340 }}>
             <ResponsiveContainer>
               <ScatterChart margin={{ top: 10, right: 20, bottom: 10, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" />
                 <XAxis dataKey="x" type="number" domain={['dataMin', 'dataMax']} tickFormatter={(v) => new Date(v).toLocaleDateString('ru-RU')} />
-                <YAxis dataKey="y" type="number" />
+                <YAxis dataKey="y" type="number" domain={yDomain(scY)} allowDataOverflow={!scY.auto} />
                 <Tooltip formatter={(v: number, n: string) => (n === 'x' ? new Date(v).toLocaleDateString('ru-RU') : fmt(v))} />
                 <Legend />
                 {s.refHigh != null && <ReferenceLine y={s.refHigh} stroke="#d92d20" strokeDasharray="5 4" label={t('report.refHighShort')} />}
                 {s.refLow != null && <ReferenceLine y={s.refLow} stroke="#dc6803" strokeDasharray="5 4" label={t('report.refLowShort')} />}
                 <ReferenceLine y={s.median} stroke={MEDIAN} strokeWidth={2} label={t('report.median')} />
                 <ReferenceLine y={s.mean} stroke="#1570ef" strokeDasharray="2 3" label={t('report.mean')} />
+                {renderRefLines(scLines)}
                 <Scatter name={t('report.normal')} data={byStatus('normal')} fill="#12b76a" />
                 <Scatter name={t('report.high')} data={byStatus('high')} fill="#d92d20" />
                 <Scatter name={t('report.low')} data={byStatus('low')} fill="#dc6803" />
@@ -198,12 +275,13 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
         </div>
         <div className="panel">
           <h2 className="h2 mb-2">{t('report.byDateChart')}</h2>
+          <YScaleControls value={barY} onChange={setBarY} dataRange={barRange} />
           <div style={{ height: 340 }}>
             <ResponsiveContainer>
               <BarChart data={byDate.map((d) => ({ ...d, label: fmtDate(d.date) }))}>
                 <CartesianGrid strokeDasharray="3 3" />
                 <XAxis dataKey="label" />
-                <YAxis allowDecimals={false} />
+                <YAxis allowDecimals={false} domain={yDomain(barY)} allowDataOverflow={!barY.auto} />
                 <Tooltip />
                 <Legend />
                 <Bar dataKey="normal" stackId="a" fill="#12b76a" name={t('report.normal')} />
@@ -234,7 +312,16 @@ export default function ReportDetail() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['report', id] }),
   });
   const [sel, setSel] = useState<number | null>(null);
+  const [recalc, setRecalc] = useState(false);
   const r = q.data;
+  const docTitle = r ? (r.title || `${r.testCode} — ${r.testName}`) : '';
+  useEffect(() => {
+    if (!docTitle) return;
+    const prev = document.title;
+    // Заголовок вкладки используется браузером как имя PDF-файла при печати.
+    document.title = `${docTitle} · ${fmtDate(r?.dateFrom)}—${fmtDate(r?.dateTo)}`;
+    return () => { document.title = prev; };
+  }, [docTitle, r?.dateFrom, r?.dateTo]);
   useEffect(() => {
     if (r?.items?.length && (sel == null || !r.items.some((i) => i.id === sel))) setSel(r.items[0].id);
   }, [r, sel]);
@@ -266,9 +353,12 @@ export default function ReportDetail() {
         actions={<>
           <Link className="btn-secondary" to={`/compare?a=${r.id}`}><GitCompare className="icon-sm" />{t('report.compareWith')}</Link>
           <Link className="btn-secondary" to={`/trend?test_code=${encodeURIComponent(r.testCode)}&sex=${r.sex}`}><TrendingUp className="icon-sm" />{t('report.toTrend')}</Link>
+          <button className="btn-secondary" disabled={busy} onClick={() => window.print()} title={t('report.pdfHint')}><FileDown className="icon-sm" />{t('report.pdf')}</button>
+          <button className="btn-secondary" disabled={!r.testId} onClick={() => setRecalc(true)} title={t('report.recalcHint')}><Settings2 className="icon-sm" />{t('report.recalc')}</button>
           <button className="btn" disabled={busy || rerun.isPending} onClick={() => rerun.mutate()}><RefreshCw className="icon-sm" />{t('report.rerun')}</button>
         </>}
       />
+      {recalc && <RecalcModal r={r} onClose={() => setRecalc(false)} />}
       <div className="flex items-center gap-3 mb-4"><StatusTag status={r.status} />{busy && <span className="sub">{t('report.inProgress')}</span>}</div>
       <ErrorBox error={rerun.error} />
       {r.error && <ErrorBox error={{ message: r.error }} />}
@@ -280,6 +370,7 @@ export default function ReportDetail() {
             {ag.kruskalWallis && <span className="sub">{t('report.kw', { h: fmt(ag.kruskalWallis.h, 2), df: ag.kruskalWallis.df, p: fmtP(ag.kruskalWallis.pValue) })}</span>}
           </div>
           <p className="sub m-0">{t('report.ageGroupsHint')}</p>
+          <HelpBlock helpKey="help.ageGroups" title={t('help.ageGroupsTitle')} />
           <DataTable columns={agCols} rows={ag.groups ?? []} rowKey={(g) => g.code} fill={false} maxHeight={320} />
           <Flags flags={ag.flags} emptyOk={false} />
         </div>
