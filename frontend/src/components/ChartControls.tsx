@@ -1,5 +1,6 @@
 import { t } from '../i18n';
-import type { ReactNode } from 'react';
+import { useEffect, useRef } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { Info, Plus, Trash2 } from 'lucide-react';
 import { ReferenceLine } from 'recharts';
 import { Field } from './ui';
@@ -75,6 +76,58 @@ function fmtNum(v: number, step: number): string {
 }
 
 /** dataRangeOf — [min, max] конечных чисел или undefined. */
+/**
+ * useWheelZoom — масштабирование оси Y колёсиком мыши.
+ * Прокрутка вверх — приближение (сужение диапазона), вниз — отдаление.
+ * Масштабирует относительно положения курсора по Y в контейнере.
+ */
+export function useWheelZoom(
+  ref: RefObject<HTMLDivElement | null>,
+  value: YScale,
+  onChange: (v: YScale) => void,
+  dataRange?: [number, number],
+) {
+  const valRef = useRef(value);
+  const cbRef = useRef(onChange);
+  const rangeRef = useRef(dataRange);
+  valRef.current = value;
+  cbRef.current = onChange;
+  rangeRef.current = dataRange;
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const handler = (e: WheelEvent) => {
+      e.preventDefault();
+      const v = valRef.current;
+      const dr = rangeRef.current;
+      let lo: number, hi: number;
+      if (v.auto) {
+        if (!dr) return;
+        [lo, hi] = dr;
+      } else {
+        lo = v.min !== '' && Number.isFinite(Number(v.min)) ? Number(v.min) : (dr?.[0] ?? 0);
+        hi = v.max !== '' && Number.isFinite(Number(v.max)) ? Number(v.max) : (dr?.[1] ?? 1);
+      }
+      if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) return;
+      // deltaY > 0 (вниз) — отдаление на 10%, вверх — приближение на 10%
+      const factor = e.deltaY > 0 ? 0.1 : -0.1;
+      const span = hi - lo;
+      const rect = el.getBoundingClientRect();
+      const relY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+      // Верх контейнера соответствует hi, низ — lo
+      const pivot = lo + (1 - relY) * span;
+      const newSpan = Math.max(span * (1 + factor), 1e-9);
+      const newLo = pivot - ((pivot - lo) / span) * newSpan;
+      const newHi = pivot + ((hi - pivot) / span) * newSpan;
+      const st = niceStep(Math.abs(newHi - newLo));
+      cbRef.current({ auto: false, min: fmtNum(newLo, st), max: fmtNum(newHi, st) });
+    };
+    el.addEventListener('wheel', handler, { passive: false });
+    return () => el.removeEventListener('wheel', handler);
+  }, [ref]);
+}
+
 export function dataRangeOf(values: (number | null | undefined)[]): [number, number] | undefined {
   let lo = Infinity, hi = -Infinity;
   for (const v of values) {

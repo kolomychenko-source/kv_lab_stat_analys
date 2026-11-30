@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Bar, BarChart, Brush, CartesianGrid, ComposedChart, Legend, Line, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis,
+  Bar, BarChart, Brush, CartesianGrid, Cell, ComposedChart, Legend, Line, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis,
 } from 'recharts';
 import { api } from '../lib/api';
 import type { AgeGroupStat, DaySummary, Report, ReportItem, Summary } from '../lib/types';
@@ -15,11 +15,13 @@ import DataTable, { Column } from '../components/DataTable';
 import Flags from '../components/Flags';
 import { ActionField, ErrorBox, Field, HelpBlock, Kpi, PageHeader, StatusTag } from '../components/ui';
 import {
-  dataRangeOf, defaultYScale, OutlierFields, OutlierOpts, RefLine, RefLinesEditor, renderRefLines, YScale, YScaleControls, yDomain,
+  dataRangeOf, defaultYScale, OutlierFields, OutlierOpts, RefLine, RefLinesEditor, renderRefLines, useWheelZoom, YScale, YScaleControls, yDomain,
 } from '../components/ChartControls';
 import { FileDown, GitCompare, Play, RefreshCw, RotateCcw, Settings2, TrendingUp, X } from 'lucide-react';
 
 const MEDIAN = '#7847c7';
+const dirColor = (d: string) =>
+  d === 'higher' || d === 'up' ? '#d92d20' : d === 'lower' || d === 'down' ? '#dc6803' : '#1570ef';
 const dayMs = (s: string) => new Date(s.slice(0, 10) + 'T00:00:00').getTime();
 const dirTag = (d: string) =>
   d === 'higher' || d === 'up' ? <span className="tag-high">{t(`direction.${d}`)}</span>
@@ -67,6 +69,8 @@ function DailyTrend({ s }: { s: Summary }) {
   const [y, setY] = useState<YScale>(defaultYScale);
   const [lines, setLines] = useState<RefLine[]>([]);
   const range = useMemo(() => dataRangeOf(data.flatMap((d) => [d.median, d.movingMedian, d.ewma])), [data]);
+  const chartRef = useRef<HTMLDivElement>(null);
+  useWheelZoom(chartRef, y, setY, range);
   const excluded = data.filter((d) => d.excluded).length;
   return (
     <div className="panel">
@@ -79,7 +83,7 @@ function DailyTrend({ s }: { s: Summary }) {
       <div className="mt-2" />
       <YScaleControls value={y} onChange={setY} dataRange={range} />
       <RefLinesEditor lines={lines} onChange={setLines} />
-      <div style={{ height: 360 }}>
+      <div ref={chartRef} style={{ height: 360 }}>
         <ResponsiveContainer>
           <ComposedChart data={data} margin={{ top: 10, right: 20, bottom: 0, left: 0 }}>
             <CartesianGrid strokeDasharray="3 3" />
@@ -162,6 +166,45 @@ function RecalcModal({ r, onClose }: { r: Report; onClose: () => void }) {
   );
 }
 
+/** AgeGroupsChart — столбчатый график медианы по возрастным группам. */
+function AgeGroupsChart({ groups }: { groups: AgeGroupStat[] }) {
+  const [y, setY] = useState<YScale>(defaultYScale);
+  const [lines, setLines] = useState<RefLine[]>([]);
+  const ref = useRef<HTMLDivElement>(null);
+  const range = useMemo(() => dataRangeOf(groups.map((g) => g.median)), [groups]);
+  useWheelZoom(ref, y, setY, range);
+  return (
+    <div className="panel mb-4">
+      <h2 className="h2 mb-1">{t('report.ageGroupsChart')}</h2>
+      <div className="text-[0.8571rem] text-muted mb-2">{t('report.ageGroupsChartHint')}</div>
+      <HelpBlock helpKey="help.ageGroupsChart" title={t('help.ageGroupsChartTitle')} />
+      <div className="mt-2" />
+      <YScaleControls value={y} onChange={setY} dataRange={range} />
+      <RefLinesEditor lines={lines} onChange={setLines} />
+      <div ref={ref} style={{ height: 320 }}>
+        <ResponsiveContainer>
+          <BarChart data={groups} margin={{ top: 10, right: 20, bottom: 0, left: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" />
+            <XAxis dataKey="name" fontSize={11} />
+            <YAxis fontSize={11} domain={yDomain(y)} allowDataOverflow={!y.auto} />
+            <Tooltip formatter={(v: number) => fmt(v)} />
+            <Legend />
+            {renderRefLines(lines)}
+            <Bar dataKey="median" name={t('report.median')} isAnimationActive={false}>
+              {groups.map((g, i) => <Cell key={i} fill={dirColor(g.direction)} />)}
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+      <div className="mt-2 text-[0.8571rem] text-muted flex flex-wrap gap-3">
+        <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm" style={{ background: '#d92d20' }} />{t('direction.higher')}</span>
+        <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm" style={{ background: '#dc6803' }} />{t('direction.lower')}</span>
+        <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm" style={{ background: '#1570ef' }} />{t('direction.none')}</span>
+      </div>
+    </div>
+  );
+}
+
 function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
   // stats может быть null (позиция в очереди/выполняется) или неполным объектом — защищаемся от отсутствующих массивов.
   const s = item.stats;
@@ -190,6 +233,10 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
   const maxDate = dates[dates.length - 1] ?? '';
   const scRange = dataRangeOf(allPoints.map((p) => p.y));
   const barRange = dataRangeOf([0, ...byDate.map((d) => d.normal + d.high + d.low + d.noNorm)]);
+  const scRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  useWheelZoom(scRef, scY, setScY, scRange);
+  useWheelZoom(barRef, barY, setBarY, barRange);
 
   if (item.status === 'error') return <ErrorBox error={{ message: item.error || t('status.error') }} />;
   if (item.status === 'pending' || item.status === 'running') return <div className="sub">{t('report.itemInProgress')}</div>;
@@ -250,7 +297,7 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
           </div>
           <YScaleControls value={scY} onChange={setScY} dataRange={scRange} />
           <RefLinesEditor lines={scLines} onChange={setScLines} />
-          <div style={{ height: 340 }}>
+          <div ref={scRef} style={{ height: 340 }}>
             <ResponsiveContainer>
               <ScatterChart margin={{ top: 10, right: 20, bottom: 10, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" />
@@ -276,7 +323,7 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
         <div className="panel">
           <h2 className="h2 mb-2">{t('report.byDateChart')}</h2>
           <YScaleControls value={barY} onChange={setBarY} dataRange={barRange} />
-          <div style={{ height: 340 }}>
+          <div ref={barRef} style={{ height: 340 }}>
             <ResponsiveContainer>
               <BarChart data={byDate.map((d) => ({ ...d, label: fmtDate(d.date) }))}>
                 <CartesianGrid strokeDasharray="3 3" />
@@ -364,6 +411,7 @@ export default function ReportDetail() {
       {r.error && <ErrorBox error={{ message: r.error }} />}
       <div className="panel mb-4"><h2 className="h2 mb-3">{t('report.overallFlags')}</h2><Flags flags={r.flags} /></div>
       {ag && (ag.groups?.length ?? 0) > 0 && (
+        <>
         <div className="panel mb-4 grid gap-3">
           <div className="flex justify-between flex-wrap gap-2">
             <h2 className="h2">{t('report.ageGroupsTitle')}</h2>
@@ -374,6 +422,8 @@ export default function ReportDetail() {
           <DataTable columns={agCols} rows={ag.groups ?? []} rowKey={(g) => g.code} fill={false} maxHeight={320} />
           <Flags flags={ag.flags} emptyOk={false} />
         </div>
+        {(ag.groups?.length ?? 0) >= 2 && <AgeGroupsChart groups={ag.groups!} />}
+        </>
       )}
       {r.items && r.items.length > 0 && (
         <>
