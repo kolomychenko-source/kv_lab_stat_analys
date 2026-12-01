@@ -16,7 +16,7 @@ import DataTable, { Column } from '../components/DataTable';
 import Flags from '../components/Flags';
 import { ActionField, ErrorBox, Field, HelpBlock, Kpi, PageHeader, StatusTag } from '../components/ui';
 import {
-  dataRangeOf, defaultYScale, OutlierFields, OutlierOpts, RefLine, RefLinesEditor, renderRefLines, useWheelZoom, YScale, YScaleControls, yDomain,
+  dataRangeOf, defaultYScale, OutlierFields, OutlierOpts, RefLine, RefLinesEditor, renderRefLines, usePan, useWheelZoom, XDomain, YScale, YScaleControls, yDomain,
 } from '../components/ChartControls';
 import { FileDown, GitCompare, Play, RefreshCw, RotateCcw, Settings2, TrendingUp, X } from 'lucide-react';
 
@@ -72,12 +72,13 @@ function DailyTrend({ s }: { s: Summary }) {
   const range = useMemo(() => dataRangeOf(data.flatMap((d) => [d.median, d.movingMedian, d.ewma])), [data]);
   const chartRef = useRef<HTMLDivElement>(null);
   useWheelZoom(chartRef, y, setY, range);
+  usePan(chartRef, y, setY, range);
   const excluded = data.filter((d) => d.excluded).length;
   return (
     <div className="panel">
       <h2 className="h2 mb-1">{t('report.dailyTrend')}</h2>
       <div className="text-[0.8571rem] text-muted mb-2">
-        {t('report.dailyTrendHint')} · λ={DAILY_EWMA_LAMBDA} · {t('report.zoomHint')}
+        {t('report.dailyTrendHint')} · λ={DAILY_EWMA_LAMBDA} · {t('report.zoomHint')} · {t('report.brushHint')}
         {excluded > 0 && <> · {t('report.excludedDays', { n: excluded })}</>}
       </div>
       <HelpBlock helpKey="help.dailyTrend" title={t('help.chartTitle')} />
@@ -178,10 +179,11 @@ function AgeGroupsChart({ groups, manual }: { groups: AgeGroupStat[]; /** Руч
   }), [groups, manual]);
   const range = useMemo(() => dataRangeOf(data.flatMap((g) => [g.median, g.manLow, g.manHigh])), [data]);
   useWheelZoom(ref, y, setY, range);
+  usePan(ref, y, setY, range);
   return (
     <div className="panel mb-4">
       <h2 className="h2 mb-1">{t('report.ageGroupsChart')}</h2>
-      <div className="text-[0.8571rem] text-muted mb-2">{t('report.ageGroupsChartHint')}</div>
+      <div className="text-[0.8571rem] text-muted mb-2">{t('report.ageGroupsChartHint')} · {t('report.zoomHint')}</div>
       <HelpBlock helpKey="help.ageGroupsChart" title={t('help.ageGroupsChartTitle')} />
       <div className="mt-2" />
       <YScaleControls value={y} onChange={setY} dataRange={range} />
@@ -226,6 +228,7 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
   const [scY, setScY] = useState<YScale>(defaultYScale);
   const [barY, setBarY] = useState<YScale>(defaultYScale);
   const [scLines, setScLines] = useState<RefLine[]>([]);
+  const [scX, setScX] = useState<XDomain>(null);
   const allPoints = useMemo(() => (obs.data?.observations ?? []).map((o) => ({ x: dayMs(o.date), y: o.value, status: o.status, age: o.age })), [obs.data]);
   const points = useMemo(() => {
     const lo = dateFrom ? dayMs(dateFrom) : -Infinity;
@@ -242,8 +245,12 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
   const barRange = dataRangeOf([0, ...byDate.map((d) => d.normal + d.high + d.low + d.noNorm)]);
   const scRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
-  useWheelZoom(scRef, scY, setScY, scRange);
+  const scXRange = dataRangeOf(points.map((p) => p.x));
+  const scXOpts = { value: scX, onChange: setScX, dataRange: scXRange };
+  useWheelZoom(scRef, scY, setScY, scRange, scXOpts);
+  usePan(scRef, scY, setScY, scRange, scXOpts);
   useWheelZoom(barRef, barY, setBarY, barRange);
+  usePan(barRef, barY, setBarY, barRange);
 
   if (item.status === 'error') return <ErrorBox error={{ message: item.error || t('status.error') }} />;
   if (item.status === 'pending' || item.status === 'running') return <div className="sub">{t('report.itemInProgress')}</div>;
@@ -300,15 +307,16 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
             <Field label={t('report.dateTo')}>
               <input type="date" className="input" min={dateFrom || minDate} max={maxDate} value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
             </Field>
-            {(dateFrom || dateTo) && <ActionField><button className="btn-secondary" onClick={() => { setDateFrom(''); setDateTo(''); }}><RotateCcw className="icon-sm" />{t('report.resetRange')}</button></ActionField>}
+            {(dateFrom || dateTo || scX) && <ActionField><button className="btn-secondary" onClick={() => { setDateFrom(''); setDateTo(''); setScX(null); }}><RotateCcw className="icon-sm" />{t('report.resetRange')}</button></ActionField>}
           </div>
+          <div className="text-[0.8571rem] text-muted mb-2">{t('report.zoomHint')}</div>
           <YScaleControls value={scY} onChange={setScY} dataRange={scRange} />
           <RefLinesEditor lines={scLines} onChange={setScLines} />
           <div ref={scRef} style={{ height: 340 }}>
             <ResponsiveContainer>
               <ScatterChart margin={{ top: 10, right: 20, bottom: 10, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="x" type="number" domain={['dataMin', 'dataMax']} tickFormatter={(v) => new Date(v).toLocaleDateString('ru-RU')} />
+                <XAxis dataKey="x" type="number" domain={scX ?? ['dataMin', 'dataMax']} allowDataOverflow={!!scX} tickFormatter={(v) => new Date(v).toLocaleDateString('ru-RU')} />
                 <YAxis dataKey="y" type="number" domain={yDomain(scY)} allowDataOverflow={!scY.auto} />
                 <Tooltip formatter={(v: number, n: string) => (n === 'x' ? new Date(v).toLocaleDateString('ru-RU') : fmt(v))} />
                 <Legend />
@@ -329,6 +337,7 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
         </div>
         <div className="panel">
           <h2 className="h2 mb-2">{t('report.byDateChart')}</h2>
+          <div className="text-[0.8571rem] text-muted mb-2">{t('report.zoomHint')}</div>
           <YScaleControls value={barY} onChange={setBarY} dataRange={barRange} />
           <div ref={barRef} style={{ height: 340 }}>
             <ResponsiveContainer>

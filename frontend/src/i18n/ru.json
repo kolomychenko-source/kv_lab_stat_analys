@@ -396,7 +396,7 @@
   "report.yMax": "Max",
   "report.yMin": "Min",
   "report.yScale": "Масштаб оси Y",
-  "report.zoomHint": "Перетащите границы ползунка под графиком для масштабирования",
+  "report.zoomHint": "Колесо мыши — масштаб, перетаскивание с зажатой левой кнопкой — сдвиг графика",
   "reports.ageRanges": "Возрастные диапазоны",
   "reports.allStatuses": "Все статусы",
   "reports.colAlerts": "Сигналы",
@@ -878,5 +878,6 @@
   "ri.manufConclusion.manuf_too_high": "граница производителя завышена",
   "ri.manufConclusion.agrees": "совпадает",
   "ri.manufConclusion.insufficient": "мало данных",
-  "ri.manufConclusion.no_norm": "не задана"
+  "ri.manufConclusion.no_norm": "не задана",
+  "report.brushHint": "ползунок под графиком — выбор периода"
 }

@@ -75,59 +75,172 @@ function fmtNum(v: number, step: number): string {
   return String(Number(v.toFixed(dec)));
 }
 
-/** dataRangeOf — [min, max] конечных чисел или undefined. */
+/** XDomain — ручной домен непрерывной оси X ([min, max]) или null (авто по данным). */
+export type XDomain = [number, number] | null;
+
+/** XAxisOpts — параметры оси X для масштабирования/сдвига (только непрерывная ось). */
+export interface XAxisOpts {
+  value: XDomain;
+  onChange: (v: XDomain) => void;
+  dataRange?: [number, number];
+}
+
+/** resolveY — текущий числовой диапазон Y (ручной или по данным). */
+function resolveY(v: YScale, dr?: [number, number]): [number, number] | undefined {
+  let lo: number, hi: number;
+  if (v.auto) {
+    if (!dr) return undefined;
+    [lo, hi] = dr;
+  } else {
+    lo = v.min !== '' && Number.isFinite(Number(v.min)) ? Number(v.min) : (dr?.[0] ?? 0);
+    hi = v.max !== '' && Number.isFinite(Number(v.max)) ? Number(v.max) : (dr?.[1] ?? 1);
+  }
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) return undefined;
+  return [lo, hi];
+}
+
+function resolveX(x?: XAxisOpts): [number, number] | undefined {
+  if (!x) return undefined;
+  const d = x.value ?? x.dataRange;
+  return d && Number.isFinite(d[0]) && Number.isFinite(d[1]) && d[1] > d[0] ? d : undefined;
+}
+
+function toYScale(lo: number, hi: number): YScale {
+  const st = niceStep(Math.abs(hi - lo));
+  return { auto: false, min: fmtNum(lo, st), max: fmtNum(hi, st) };
+}
+
+/** useLatest — ref с актуальным значением (для обработчиков, навешанных один раз). */
+function useLatest<T>(v: T) {
+  const r = useRef(v);
+  r.current = v;
+  return r;
+}
+
 /**
- * useWheelZoom — масштабирование оси Y колёсиком мыши.
+ * useWheelZoom — масштабирование колёсиком мыши.
  * Прокрутка вверх — приближение (сужение диапазона), вниз — отдаление.
- * Масштабирует относительно положения курсора по Y в контейнере.
+ * Масштабирует ось Y относительно положения курсора; если передан xOpts
+ * (непрерывная ось X) — одновременно масштабирует и X относительно курсора.
  */
 export function useWheelZoom(
   ref: RefObject<HTMLDivElement | null>,
   value: YScale,
   onChange: (v: YScale) => void,
   dataRange?: [number, number],
+  xOpts?: XAxisOpts,
 ) {
-  const valRef = useRef(value);
-  const cbRef = useRef(onChange);
-  const rangeRef = useRef(dataRange);
-  valRef.current = value;
-  cbRef.current = onChange;
-  rangeRef.current = dataRange;
+  const st = useLatest({ value, onChange, dataRange, xOpts });
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const handler = (e: WheelEvent) => {
       e.preventDefault();
-      const v = valRef.current;
-      const dr = rangeRef.current;
-      let lo: number, hi: number;
-      if (v.auto) {
-        if (!dr) return;
-        [lo, hi] = dr;
-      } else {
-        lo = v.min !== '' && Number.isFinite(Number(v.min)) ? Number(v.min) : (dr?.[0] ?? 0);
-        hi = v.max !== '' && Number.isFinite(Number(v.max)) ? Number(v.max) : (dr?.[1] ?? 1);
-      }
-      if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) return;
+      const { value: v, onChange: cb, dataRange: dr, xOpts: xo } = st.current;
       // deltaY > 0 (вниз) — отдаление на 10%, вверх — приближение на 10%
-      const factor = e.deltaY > 0 ? 0.1 : -0.1;
-      const span = hi - lo;
+      const k = 1 + (e.deltaY > 0 ? 0.1 : -0.1);
       const rect = el.getBoundingClientRect();
-      const relY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-      // Верх контейнера соответствует hi, низ — lo
-      const pivot = lo + (1 - relY) * span;
-      const newSpan = Math.max(span * (1 + factor), 1e-9);
-      const newLo = pivot - ((pivot - lo) / span) * newSpan;
-      const newHi = pivot + ((hi - pivot) / span) * newSpan;
-      const st = niceStep(Math.abs(newHi - newLo));
-      cbRef.current({ auto: false, min: fmtNum(newLo, st), max: fmtNum(newHi, st) });
+      const yr = resolveY(v, dr);
+      if (yr) {
+        const [lo, hi] = yr;
+        const relY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+        // Верх контейнера соответствует hi, низ — lo
+        const pivot = lo + (1 - relY) * (hi - lo);
+        cb(toYScale(pivot - (pivot - lo) * k, pivot + (hi - pivot) * k));
+      }
+      const xr = resolveX(xo);
+      if (xo && xr) {
+        const [lo, hi] = xr;
+        const relX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        const pivot = lo + relX * (hi - lo);
+        const nlo = pivot - (pivot - lo) * k, nhi = pivot + (hi - pivot) * k;
+        if (nhi - nlo > 1e-9) xo.onChange([nlo, nhi]);
+      }
     };
     el.addEventListener('wheel', handler, { passive: false });
     return () => el.removeEventListener('wheel', handler);
-  }, [ref]);
+  }, [ref, st]);
 }
 
+/**
+ * usePan — сдвиг графика перетаскиванием с зажатой левой кнопкой мыши.
+ * Сдвигает ось Y (переводит её в ручной режим min/max); если передан xOpts
+ * (непрерывная ось X) — сдвигает и X. Перетаскивание начинается после смещения
+ * курсора более чем на 3 px, поэтому обычные клики и тултипы не затрагиваются.
+ */
+export function usePan(
+  ref: RefObject<HTMLDivElement | null>,
+  value: YScale,
+  onChange: (v: YScale) => void,
+  dataRange?: [number, number],
+  xOpts?: XAxisOpts,
+) {
+  const st = useLatest({ value, onChange, dataRange, xOpts });
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.cursor = 'grab';
+    let cleanup: (() => void) | null = null;
+
+    const onDown = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      // Не перехватываем элементы управления внутри графика (например, Brush recharts).
+      const target = e.target as Element | null;
+      if (target?.closest('.recharts-brush, input, button, select, textarea')) return;
+      const { value: v, dataRange: dr, xOpts: xo } = st.current;
+      const y0 = resolveY(v, dr);
+      const x0 = resolveX(xo);
+      if (!y0 && !x0) return;
+      e.preventDefault(); // без выделения текста
+      const sx = e.clientX, sy = e.clientY;
+      const rect = el.getBoundingClientRect();
+      const prevSelect = document.body.style.userSelect;
+      let active = false;
+
+      const onMove = (m: MouseEvent) => {
+        const dx = m.clientX - sx, dy = m.clientY - sy;
+        if (!active) {
+          if (Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
+          active = true;
+          document.body.style.userSelect = 'none';
+          el.style.cursor = 'grabbing';
+        }
+        m.preventDefault();
+        const cur = st.current;
+        if (y0) {
+          // Тянем вниз — данные смещаются вниз, т.е. диапазон уходит вверх.
+          const sh = (dy / rect.height) * (y0[1] - y0[0]);
+          cur.onChange(toYScale(y0[0] + sh, y0[1] + sh));
+        }
+        if (x0 && cur.xOpts) {
+          const sh = (dx / rect.width) * (x0[1] - x0[0]);
+          cur.xOpts.onChange([x0[0] - sh, x0[1] - sh]);
+        }
+      };
+      const end = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', end);
+        document.body.style.userSelect = prevSelect;
+        el.style.cursor = 'grab';
+        cleanup = null;
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', end);
+      cleanup = end;
+    };
+
+    el.addEventListener('mousedown', onDown);
+    return () => {
+      el.removeEventListener('mousedown', onDown);
+      cleanup?.();
+      el.style.cursor = '';
+    };
+  }, [ref, st]);
+}
+
+/** dataRangeOf — [min, max] конечных чисел или undefined. */
 export function dataRangeOf(values: (number | null | undefined)[]): [number, number] | undefined {
   let lo = Infinity, hi = -Infinity;
   for (const v of values) {
