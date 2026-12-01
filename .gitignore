@@ -8,3 +8,6 @@ frontend/tsconfig.tsbuildinfo
 .DS_Store
 .idea/
 .vscode/
+
+# бинарник go build в mock-lis
+mock-lis/mock-lis
