@@ -57,21 +57,37 @@ type value struct {
 	NormLow     *float64 `json:"normLow"`
 	NormHigh    *float64 `json:"normHigh"`
 	NormStatus  string   `json:"normStatus"`
-	Analyzer    *string  `json:"analyzer"` // как в KVAPI: название анализатора или null
+	Equipment   string   `json:"equipment"` // как в KVAPI: название анализатора (прибора)
+}
+
+// equipmentStats — элемент byEquipment (агрегаты по анализатору), как в KVAPI.
+type equipmentStats struct {
+	EquipmentID int64    `json:"equipmentId"`
+	Equipment   string   `json:"equipment"`
+	Count       int      `json:"count"`
+	MinValue    *float64 `json:"minValue"`
+	MaxValue    *float64 `json:"maxValue"`
+	AvgValue    *float64 `json:"avgValue"`
+	MedianValue *float64 `json:"medianValue"`
+	NormalCount int      `json:"normalCount"`
+	LowCount    int      `json:"lowCount"`
+	HighCount   int      `json:"highCount"`
+	NoNormCount int      `json:"noNormCount"`
 }
 
 type statsResponse struct {
-	FilterParams map[string]any `json:"filterParams"` // как в KVAPI: объект
-	Count        int            `json:"count"`
-	MinValue     *float64       `json:"minValue"`
-	MaxValue     *float64       `json:"maxValue"`
-	AvgValue     *float64       `json:"avgValue"`
-	MedianValue  *float64       `json:"medianValue"`
-	NormalCount  int            `json:"normalCount"`
-	LowCount     int            `json:"lowCount"`
-	HighCount    int            `json:"highCount"`
-	NoNormCount  int            `json:"noNormCount"`
-	Values       []value        `json:"values"`
+	FilterParams map[string]any   `json:"filterParams"` // как в KVAPI: объект
+	Count        int              `json:"count"`
+	MinValue     *float64         `json:"minValue"`
+	MaxValue     *float64         `json:"maxValue"`
+	AvgValue     *float64         `json:"avgValue"`
+	MedianValue  *float64         `json:"medianValue"`
+	NormalCount  int              `json:"normalCount"`
+	LowCount     int              `json:"lowCount"`
+	HighCount    int              `json:"highCount"`
+	NoNormCount  int              `json:"noNormCount"`
+	ByEquipment  []equipmentStats `json:"byEquipment"`
+	Values       []value          `json:"values"`
 }
 
 type lisTest struct {
@@ -118,14 +134,33 @@ func round(v float64, d int) float64 {
 	return math.Round(v*p) / p
 }
 
-// mockAnalyzer — детерминированное название анализатора (каждый 4-й результат без анализатора, null).
-// Не расходует генератор случайных чисел, чтобы значения не менялись.
-func mockAnalyzer(i int) *string {
-	if i%4 == 3 {
-		return nil
+// equipmentDef — прибор mock-ЛИС: id, название, доля результатов (из 10) и систематический сдвиг.
+type equipmentDef struct {
+	ID    int64
+	Name  string
+	Share int     // сколько результатов из каждых 10
+	Bias  float64 // относительный сдвиг значений прибора
+}
+
+// equipment — приборы как в реальном KVAPI; «Mindray BS800.» — отдельный прибор с другим id
+// и небольшим положительным смещением (чтобы была видна разбивка по анализаторам).
+var equipment = []equipmentDef{
+	{67097919, "Mindray BS800", 7, 0},
+	{102557306, "Mindray Cl2000Bs800", 2, 0},
+	{103842204, "Mindray BS800.", 1, 0.06},
+}
+
+// mockEquipment — детерминированный выбор прибора по номеру результата за день
+// (не расходует генератор случайных чисел).
+func mockEquipment(i int) equipmentDef {
+	k := i % 10
+	for _, e := range equipment {
+		if k < e.Share {
+			return e
+		}
+		k -= e.Share
 	}
-	a := "Mock Analyzer"
-	return &a
+	return equipment[0]
 }
 
 // dayValues — все результаты теста за день (без фильтров), детерминированно.
@@ -148,6 +183,8 @@ func dayValues(t *testDef, day time.Time) []value {
 		if shiftedWeek(day) {
 			v *= 1 + t.Shift
 		}
+		eq := mockEquipment(i)
+		v *= 1 + eq.Bias
 		v = round(math.Max(v, math.Pow(10, -float64(t.Decimals))), t.Decimals)
 		lo, hi := nr.low, nr.high
 		status := "normal"
@@ -158,7 +195,7 @@ func dayValues(t *testDef, day time.Time) []value {
 		}
 		raw := " " + strings.Replace(strconv.FormatFloat(v, 'f', t.Decimals, 64), ".", ",", 1)
 		out = append(out, value{Age: age, Sex: sex, RequestDate: day.Format("2006-01-02"), Value: v, ValueRaw: raw,
-			Unit: t.Unit, NormLow: &lo, NormHigh: &hi, NormStatus: status, Analyzer: mockAnalyzer(i)})
+			Unit: t.Unit, NormLow: &lo, NormHigh: &hi, NormStatus: status, Equipment: eq.Name})
 	}
 	return out
 }
@@ -174,7 +211,7 @@ func buildStats(t *testDef, code string, sex, ageFrom, ageTo int, from, to time.
 	if t != nil {
 		fp["testName"] = t.Name
 	}
-	resp := statsResponse{FilterParams: fp, Values: []value{}}
+	resp := statsResponse{FilterParams: fp, Values: []value{}, ByEquipment: []equipmentStats{}}
 	if t == nil {
 		return resp
 	}
@@ -187,31 +224,56 @@ func buildStats(t *testDef, code string, sex, ageFrom, ageTo int, from, to time.
 		}
 	}
 	resp.Count = len(resp.Values)
-	if resp.Count == 0 {
-		return resp
+	agg := aggregate(resp.Values)
+	resp.MinValue, resp.MaxValue, resp.AvgValue, resp.MedianValue = agg.MinValue, agg.MaxValue, agg.AvgValue, agg.MedianValue
+	resp.NormalCount, resp.LowCount, resp.HighCount, resp.NoNormCount = agg.NormalCount, agg.LowCount, agg.HighCount, agg.NoNormCount
+	for _, e := range equipment {
+		var vs []value
+		for _, v := range resp.Values {
+			if v.Equipment == e.Name {
+				vs = append(vs, v)
+			}
+		}
+		if len(vs) == 0 {
+			continue
+		}
+		a := aggregate(vs)
+		a.EquipmentID, a.Equipment = e.ID, e.Name
+		resp.ByEquipment = append(resp.ByEquipment, a)
 	}
-	vals := make([]float64, 0, resp.Count)
+	return resp
+}
+
+// aggregate — агрегаты выборки (count, min/max/avg/median, счётчики норм).
+func aggregate(vs []value) equipmentStats {
+	out := equipmentStats{Count: len(vs)}
+	if len(vs) == 0 {
+		return out
+	}
+	vals := make([]float64, 0, len(vs))
 	sum := 0.0
-	for _, v := range resp.Values {
+	for _, v := range vs {
 		vals = append(vals, v.Value)
 		sum += v.Value
 		switch v.NormStatus {
 		case "low":
-			resp.LowCount++
+			out.LowCount++
 		case "high":
-			resp.HighCount++
+			out.HighCount++
+		case "normal":
+			out.NormalCount++
 		default:
-			resp.NormalCount++
+			out.NoNormCount++
 		}
 	}
 	sort.Float64s(vals)
-	mn, mx, avg := vals[0], vals[len(vals)-1], sum/float64(len(vals))
+	mn, mx, avg := vals[0], vals[len(vals)-1], round(sum/float64(len(vals)), 3)
 	med := vals[len(vals)/2]
 	if len(vals)%2 == 0 {
 		med = (vals[len(vals)/2-1] + vals[len(vals)/2]) / 2
 	}
-	resp.MinValue, resp.MaxValue, resp.AvgValue, resp.MedianValue = &mn, &mx, &avg, &med
-	return resp
+	out.MinValue, out.MaxValue, out.AvgValue, out.MedianValue = &mn, &mx, &avg, &med
+	return out
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

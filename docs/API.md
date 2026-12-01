@@ -126,6 +126,10 @@
 
 **Ответ 200:** объект `Report` (см. `frontend/src/lib/types.ts`)
 
+Анализаторы в ответах отчётов:
+- `items[].observations[]` — к полям наблюдения добавлены `equipment` (название анализатора) и `equipmentId` (id из `byEquipment`; отсутствует, если неизвестен). В старых отчётах полей нет.
+- `items[].stats.byEquipment[]` — разбивка по анализаторам (после фильтра выбросов, отсортирована по убыванию N): `{key, equipmentId, equipment, label, n, median, mean, high, low, pctHigh, pctLow, biasIndex, medianDiff, medianDiffPct}`. `key` — `id:<equipmentId>`, `name:<название>` (id неизвестен) или `""` (анализатор не указан); `label` — название для показа, при совпадении названий у разных приборов — с id: `Mindray BS800 (id 67097919)`; `medianDiff` — медиана прибора минус общая медиана пункта, `medianDiffPct` — то же в % от общей медианы (null при нулевой медиане). Поле отсутствует, если у наблюдений нет данных об анализаторе (старые отчёты). Разбивка рассчитывается при выполнении отчёта; для старых отчётов появится после перезапуска (`/rerun`).
+
 ### GET /api/reports/{id}/items/{itemId}
 Получить данные одного возрастного диапазона с наблюдениями.
 
@@ -199,7 +203,7 @@
 - `sex` — 1 или 2 (оба пола не допускаются); период — не более 24 мес. (731 день);
 - `ageGroups` — 1–10 непересекающихся групп, возраст 0–120, `min ≤ max`;
 - `manufLow` / `manufHigh` — необязательные границы РИ производителя для группы (число ≥ 0; можно задать одну или обе; при обеих `manufLow < manufHigh`, иначе `bad_manuf_ref`). Если граница задана, широкое отсечение по этой стороне (×/÷ `cutFactor`) считается от неё вместо нормы ЛИС, и в результат группы добавляется `manuf`;
-- `analyzer` — необязательный фильтр; без него расчёт ведётся отдельно по каждому анализатору (значения без `analyzer` — отдельная группа «не указан»).
+- `analyzer` — необязательный фильтр по названию анализатора (`values[].equipment` KVAPI; в старом формате — `analyzer`); без него расчёт ведётся отдельно по каждому анализатору (значения без анализатора — отдельная группа «не указан»).
 
 **Ответ 202:** `{ "id": 1, "status": "pending" }`. Ошибки: `bad_test_code`, `bad_sex`, `bad_date_from`, `bad_date_to`, `bad_period`, `bad_age_groups`, `age_groups_overlap`, `bad_manuf_ref` (400), `test_not_found` (404).
 
@@ -390,9 +394,23 @@
 **Ответ:** Текстовый префикс + JSON-объект с полями:
 - `filterParams` — переданные фильтры (объект `{testCode, testName, sex, ageFrom, ageTo, dateFrom, dateTo}`; строка тоже принимается). Ответ может быть обёрнут: `{"result_type":"raw_json","data":{...}}`
 - `count` — количество результатов
-- `min`/`max`/`avg`/`medianValue` — агрегаты
-- `normal`/`low`/`high`/`noNormCount` — количество по статусам нормы
-- `values[]` — массив результатов: `{age, sex, requestDate, value, valueRaw, unit, normLow, normHigh, normStatus, analyzer}` (`analyzer` — string|null, необязательное поле; добавляется в KVAPI)
+- `minValue`/`maxValue`/`avgValue`/`medianValue` — агрегаты
+- `normalCount`/`lowCount`/`highCount`/`noNormCount` — количество по статусам нормы
+- `byEquipment[]` — те же агрегаты по каждому анализатору: `{equipmentId (int64), equipment, count, minValue, maxValue, avgValue, medianValue, normalCount, lowCount, highCount, noNormCount}`. Прибор идентифицируется по `equipmentId`: например, «Mindray BS800» и «Mindray BS800.» — разные приборы с разными id
+- `values[]` — массив результатов: `{age, sex, requestDate, value, valueRaw, unit, normLow, normHigh, normStatus, equipment}`; `equipment` — название анализатора (id в значениях нет, сервис берёт его из `byEquipment` по названию; если одно название встречается у нескольких id, значение группируется по названию без id). `normLow`/`normHigh` могут отсутствовать
+
+Обратная совместимость: старый формат (поле `analyzer` вместо `equipment` в `values[]`, без `byEquipment`, `filterParams` строкой `TestCode=…&Sex=…`) по-прежнему разбирается — название анализатора берётся из `equipment`, а при его отсутствии из `analyzer`.
+
+При «оба пола» ответы Sex=1 и Sex=2 объединяются: верхнеуровневые счётчики и `byEquipment` (по `equipmentId`) суммируются, min/max пересчитываются, avg/median пересчитываются по `values` (для прибора — по его значениям).
+
+Пример элемента `byEquipment[]` и `values[]`:
+
+```json
+{ "equipmentId": 67097919, "equipment": "Mindray BS800", "count": 317, "minValue": 1.93, "maxValue": 8.2,
+  "avgValue": 4.997, "medianValue": 4.87, "normalCount": 190, "lowCount": 0, "highCount": 127, "noNormCount": 0 }
+{ "age": 15, "sex": 2, "requestDate": "2026-11-26", "value": 3.92, "valueRaw": " 3,92", "unit": "ммоль/л",
+  "normHigh": 5.2, "normStatus": "normal", "equipment": "Mindray BS800" }
+```
 
 ### get_lis_tests
 Поиск теста по неполному коду или названию.

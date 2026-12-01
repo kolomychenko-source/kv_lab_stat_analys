@@ -29,12 +29,8 @@ func TestStatsDeterministicAndShifted(t *testing.T) {
 	}
 	// 2026-11-16..22 — ISO-неделя 47 (без сдвига), 2026-11-23..29 — неделя 48 (со сдвигом).
 	fetch := func(from, to string) statsResponse {
-		var r statsResponse
 		u := "/api/v1/query?method=get_lis_test_stats_by_sex_age&TestCode=10-D&AgeFrom=18&AgeTo=99&DateFrom=" + from + "&DateTo=" + to
-		if err := json.Unmarshal(get(t, h, u, "k").Body.Bytes(), &r); err != nil {
-			t.Fatal(err)
-		}
-		return r
+		return unwrapStats(t, get(t, h, u, "k").Body.Bytes())
 	}
 	a, b := fetch("16.11.2026", "22.11.2026"), fetch("23.11.2026", "29.11.2026")
 	if a.Count == 0 || a.Count != len(a.Values) || a.NormalCount+a.LowCount+a.HighCount != a.Count {
@@ -46,9 +42,50 @@ func TestStatsDeterministicAndShifted(t *testing.T) {
 	if *b.MedianValue <= *a.MedianValue*1.04 {
 		t.Fatalf("сдвиг не виден: медиана %v → %v", *a.MedianValue, *b.MedianValue)
 	}
-	var unk statsResponse
-	_ = json.Unmarshal(get(t, h, "/api/v1/query?method=get_lis_test_stats_by_sex_age&TestCode=__ping__&AgeFrom=0&AgeTo=120&DateFrom=01.11.2026&DateTo=01.11.2026", "k").Body.Bytes(), &unk)
-	if unk.Count != 0 || unk.Values == nil {
+	unk := unwrapStats(t, get(t, h, "/api/v1/query?method=get_lis_test_stats_by_sex_age&TestCode=__ping__&AgeFrom=0&AgeTo=120&DateFrom=01.11.2026&DateTo=01.11.2026", "k").Body.Bytes())
+	if unk.Count != 0 || unk.Values == nil || unk.ByEquipment == nil {
 		t.Fatalf("неизвестный тест: %+v", unk)
+	}
+}
+
+// unwrapStats разбирает ответ в обёртке KVAPI {"result_type":"raw_json","data":{...}}.
+func unwrapStats(t *testing.T, body []byte) statsResponse {
+	t.Helper()
+	var env struct {
+		Data statsResponse `json:"data"`
+	}
+	if err := json.Unmarshal(body, &env); err != nil {
+		t.Fatal(err)
+	}
+	return env.Data
+}
+
+// Новый формат KVAPI: values[].equipment, byEquipment с equipmentId, filterParams — объект.
+func TestStatsByEquipment(t *testing.T) {
+	h := handler("")
+	body := get(t, h, "/api/v1/query?method=get_lis_test_stats_by_sex_age&TestCode=10-D&AgeFrom=18&AgeTo=99&Sex=2&DateFrom=16.11.2026&DateTo=22.11.2026", "k").Body.Bytes()
+	r := unwrapStats(t, body)
+	if len(r.ByEquipment) != 3 {
+		t.Fatalf("ожидалось 3 прибора, получено %d", len(r.ByEquipment))
+	}
+	sum := 0
+	names := map[string]int64{}
+	for _, e := range r.ByEquipment {
+		sum += e.Count
+		names[e.Equipment] = e.EquipmentID
+		if e.EquipmentID == 0 || e.NormalCount+e.LowCount+e.HighCount+e.NoNormCount != e.Count {
+			t.Fatalf("некорректный прибор: %+v", e)
+		}
+	}
+	if sum != r.Count || names["Mindray BS800."] == names["Mindray BS800"] {
+		t.Fatalf("сумма по приборам %d ≠ %d или совпали id: %v", sum, r.Count, names)
+	}
+	for _, v := range r.Values {
+		if _, ok := names[v.Equipment]; !ok {
+			t.Fatalf("значение без известного прибора: %+v", v)
+		}
+	}
+	if r.FilterParams["testCode"] != "10-D" || r.FilterParams["sex"] != float64(2) {
+		t.Fatalf("filterParams: %v", r.FilterParams)
 	}
 }

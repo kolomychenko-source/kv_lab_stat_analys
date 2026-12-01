@@ -20,7 +20,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -37,7 +36,9 @@ type Value struct {
 	NormLow     *float64 `json:"normLow"`
 	NormHigh    *float64 `json:"normHigh"`
 	NormStatus  string   `json:"normStatus"`
-	// Analyzer — название анализатора (KVAPI, необязательное поле; null/отсутствует — не указан).
+	// Equipment — название анализатора (прибора), на котором выполнен результат (текущий KVAPI).
+	Equipment *string `json:"equipment,omitempty"`
+	// Analyzer — название анализатора в старом формате KVAPI (оставлено для обратной совместимости).
 	Analyzer *string `json:"analyzer,omitempty"`
 }
 
@@ -55,7 +56,9 @@ type Response struct {
 	LowCount     int             `json:"lowCount"`
 	HighCount    int             `json:"highCount"`
 	NoNormCount  int             `json:"noNormCount"`
-	Values       []Value         `json:"values"`
+	// ByEquipment — агрегаты по анализаторам (текущий KVAPI; в старом формате отсутствует).
+	ByEquipment []EquipmentStats `json:"byEquipment,omitempty"`
+	Values      []Value          `json:"values"`
 }
 
 // Query — параметры запроса.
@@ -150,6 +153,7 @@ func (c *Client) Fetch(ctx context.Context, q Query) (*Response, []byte, error) 
 }
 
 // Merge объединяет ответы ЛИС (например, по мужчинам и женщинам) в один.
+// Агрегаты byEquipment объединяются по equipmentId (см. mergeEquipment).
 func Merge(parts ...*Response) *Response {
 	out := &Response{Values: []Value{}}
 	var nums []float64
@@ -172,18 +176,9 @@ func Merge(parts ...*Response) *Response {
 			}
 		}
 	}
+	out.ByEquipment = mergeEquipment(parts, out.Values)
 	if len(nums) > 0 {
-		sort.Float64s(nums)
-		mn, mx := nums[0], nums[len(nums)-1]
-		sum := 0.0
-		for _, x := range nums {
-			sum += x
-		}
-		avg := sum / float64(len(nums))
-		med := nums[len(nums)/2]
-		if len(nums)%2 == 0 {
-			med = (nums[len(nums)/2-1] + nums[len(nums)/2]) / 2
-		}
+		mn, mx, avg, med := describe(nums)
 		out.MinValue, out.MaxValue, out.AvgValue, out.MedianValue = &mn, &mx, &avg, &med
 	}
 	return out

@@ -220,3 +220,42 @@ func TestMovingMedianAndExcluded(t *testing.T) {
 		t.Fatalf("DropSparseDays: %d", len(got))
 	}
 }
+
+func TestByEquipment(t *testing.T) {
+	var obs []Observation
+	add := func(id int64, name string, st string, vs ...float64) {
+		for _, v := range vs {
+			obs = append(obs, Observation{Date: "2026-11-25", Value: v, Status: st, Equipment: name, EquipmentID: id})
+		}
+	}
+	add(1, "BS800", "normal", 4, 5, 6)
+	add(1, "BS800", "high", 7)
+	add(2, "BS800", "low", 1, 2) // то же название, другой прибор
+	add(0, "Old", "normal", 10)  // старый формат: только название
+	add(0, "", "", 3)            // анализатор не указан
+	s := Describe(obs, Params{})
+	if len(s.ByEquipment) != 4 {
+		t.Fatalf("groups=%d", len(s.ByEquipment))
+	}
+	e := s.ByEquipment[0]
+	if e.Key != "id:1" || e.N != 4 || e.Median != 5.5 || e.Mean != 5.5 || e.PctHigh != 25 || e.BiasIndex != 25 || e.Label != "BS800 (id 1)" {
+		t.Fatalf("bad id1: %+v", e)
+	}
+	if e.MedianDiff != 5.5-s.Median || e.MedianDiffPct == nil {
+		t.Fatalf("bad diff: %+v (overall %v)", e, s.Median)
+	}
+	if s.ByEquipment[1].Label != "BS800 (id 2)" || s.ByEquipment[1].PctLow != 100 {
+		t.Fatalf("bad id2: %+v", s.ByEquipment[1])
+	}
+	labels := map[string]string{}
+	for _, g := range s.ByEquipment {
+		labels[g.Key] = g.Label
+	}
+	if labels["name:Old"] != "Old" || labels[""] != "" {
+		t.Fatalf("labels=%v", labels)
+	}
+	// старые наблюдения без анализатора — разбивки нет
+	if Describe([]Observation{{Value: 1}, {Value: 2}}, Params{}).ByEquipment != nil {
+		t.Fatal("expected nil ByEquipment")
+	}
+}

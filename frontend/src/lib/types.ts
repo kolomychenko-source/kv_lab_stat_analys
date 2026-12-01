@@ -13,8 +13,18 @@ export interface Summary {
   normal: number; high: number; low: number; noNorm: number; pctNormal: number; pctHigh: number; pctLow: number; biasIndex: number;
   normMedian: number | null; normMean: number | null; refPosition: number | null; sufficient: boolean; byDate: DaySummary[]; flags: Flag[];
   outlierMethod?: string; filteredN?: number; filterLow?: number; filterHigh?: number;
+  /** Разбивка по анализаторам; нет в старых отчётах. */
+  byEquipment?: EquipmentSummary[];
 }
-export interface Observation { date: string; age: number; sex: number; value: number; normLow?: number; normHigh?: number; status: string }
+/** EquipmentSummary — статистика одного анализатора в пункте отчёта (key: "id:<id>" | "name:<название>" | ""). */
+export interface EquipmentSummary {
+  key: string; equipmentId: number; equipment: string; label: string; n: number; median: number; mean: number;
+  high: number; low: number; pctHigh: number; pctLow: number; biasIndex: number; medianDiff: number; medianDiffPct: number | null;
+}
+export interface Observation { date: string; age: number; sex: number; value: number; normLow?: number; normHigh?: number; status: string; equipment?: string; equipmentId?: number }
+/** equipmentKey — ключ анализатора наблюдения (как stats.EquipmentKey на backend). */
+export const equipmentKey = (o: { equipment?: string; equipmentId?: number }) =>
+  o.equipmentId ? `id:${o.equipmentId}` : o.equipment ? `name:${o.equipment}` : '';
 export interface ReportItem {
   id: number; ageRangeId: number | null; ageRangeCode: string; ageRangeName: string; ageFrom: number; ageTo: number;
   status: string; error: string; n: number; stats: Summary | null; observations?: Observation[];

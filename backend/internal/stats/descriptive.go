@@ -17,6 +17,10 @@ type Observation struct {
 	NormLow  *float64 `json:"normLow,omitempty"`
 	NormHigh *float64 `json:"normHigh,omitempty"`
 	Status   string   `json:"status"` // normal | high | low | "" (нет нормы)
+	// Equipment — название анализатора ("" — не указан; старые отчёты без поля).
+	Equipment string `json:"equipment,omitempty"`
+	// EquipmentID — id анализатора из byEquipment KVAPI (0 — неизвестен или название неоднозначно).
+	EquipmentID int64 `json:"equipmentId,omitempty"`
 }
 
 // Flag — признак отклонения (код машинный, текст переводится на фронтенде).
@@ -98,6 +102,9 @@ type Summary struct {
 	FilteredN     int      `json:"filteredN"`            // сколько значений отброшено фильтром
 	FilterLow     *float64 `json:"filterLow,omitempty"`  // нижняя граница фильтра
 	FilterHigh    *float64 `json:"filterHigh,omitempty"` // верхняя граница фильтра
+	// ByEquipment — разбивка по анализаторам (после фильтра выбросов); пусто, если
+	// у наблюдений нет данных об анализаторе (старые отчёты).
+	ByEquipment []EquipmentSummary `json:"byEquipment,omitempty"`
 }
 
 // Quantile — квантиль по отсортированной выборке (линейная интерполяция, тип 7).
@@ -320,6 +327,7 @@ func Describe(obs []Observation, p Params) Summary {
 		hi = n - 1
 	}
 	s.MedianCI = [2]float64{vals[lo], vals[hi]}
+	s.ByEquipment = ByEquipment(obs, s.Median)
 
 	withNorm := s.Normal + s.High + s.Low
 	if withNorm > 0 {

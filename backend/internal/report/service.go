@@ -214,8 +214,10 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (int64, error) 
 }
 
 // ToObservations преобразует ответ ЛИС в наблюдения (значения без числа пропускаются).
+// Анализатор берётся из values[].equipment (старый формат — analyzer), его id — из byEquipment.
 func ToObservations(resp *lis.Response) []stats.Observation {
 	out := make([]stats.Observation, 0, len(resp.Values))
+	ids := resp.EquipmentIDs()
 	for _, v := range resp.Values {
 		if v.Value == nil {
 			continue
@@ -225,7 +227,8 @@ func ToObservations(resp *lis.Response) []stats.Observation {
 			d = d[:10]
 		}
 		out = append(out, stats.Observation{Date: d, Age: v.Age, Sex: v.Sex, Value: *v.Value,
-			NormLow: v.NormLow, NormHigh: v.NormHigh, Status: strings.ToLower(strings.TrimSpace(v.NormStatus))})
+			NormLow: v.NormLow, NormHigh: v.NormHigh, Status: strings.ToLower(strings.TrimSpace(v.NormStatus)),
+			Equipment: v.EquipmentName(), EquipmentID: ids[v.EquipmentName()]})
 	}
 	return out
 }

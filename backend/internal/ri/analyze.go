@@ -528,9 +528,7 @@ func FromLIS(vs []lis.Value) []Obs {
 			continue
 		}
 		o := Obs{Age: v.Age, Value: *v.Value, NormLow: v.NormLow, NormHigh: v.NormHigh, Unit: v.Unit}
-		if v.Analyzer != nil {
-			o.Analyzer = strings.TrimSpace(*v.Analyzer)
-		}
+		o.Analyzer = v.EquipmentName() // equipment (текущий KVAPI) или analyzer (старый формат)
 		out = append(out, o)
 	}
 	return out

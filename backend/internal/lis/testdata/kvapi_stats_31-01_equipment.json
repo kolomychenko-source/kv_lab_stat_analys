@@ -1,0 +1,198 @@
+{
+  "result_type": "raw_json",
+  "data": {
+    "filterParams": {
+      "testCode": "31-01",
+      "testName": null,
+      "sex": 2,
+      "ageFrom": 10,
+      "ageTo": 50,
+      "dateFrom": "2026-11-25",
+      "dateTo": "2026-11-26"
+    },
+    "count": 364,
+    "minValue": 1.93,
+    "maxValue": 8.2,
+    "avgValue": 4.996,
+    "medianValue": 4.86,
+    "normalCount": 220,
+    "lowCount": 0,
+    "highCount": 144,
+    "noNormCount": 0,
+    "byEquipment": [
+      {
+        "equipmentId": 67097919,
+        "equipment": "Mindray BS800",
+        "count": 317,
+        "minValue": 1.93,
+        "maxValue": 8.2,
+        "avgValue": 4.997,
+        "medianValue": 4.87,
+        "normalCount": 190,
+        "lowCount": 0,
+        "highCount": 127,
+        "noNormCount": 0
+      },
+      {
+        "equipmentId": 102557306,
+        "equipment": "Mindray Cl2000Bs800",
+        "count": 34,
+        "minValue": 3.4,
+        "maxValue": 7.48,
+        "avgValue": 5.031,
+        "medianValue": 4.755,
+        "normalCount": 22,
+        "lowCount": 0,
+        "highCount": 12,
+        "noNormCount": 0
+      },
+      {
+        "equipmentId": 103842204,
+        "equipment": "Mindray BS800.",
+        "count": 13,
+        "minValue": 2.98,
+        "maxValue": 6.89,
+        "avgValue": 4.876,
+        "medianValue": 4.6,
+        "normalCount": 8,
+        "lowCount": 0,
+        "highCount": 5,
+        "noNormCount": 0
+      }
+    ],
+    "values": [
+      {
+        "age": 13,
+        "sex": 2,
+        "requestDate": "2026-11-25",
+        "value": 4.12,
+        "valueRaw": " 4,12",
+        "unit": "ммоль/л",
+        "normHigh": 5.2,
+        "normStatus": "normal",
+        "equipment": "Mindray Cl2000Bs800"
+      },
+      {
+        "age": 15,
+        "sex": 2,
+        "requestDate": "2026-11-26",
+        "value": 3.92,
+        "valueRaw": " 3,92",
+        "unit": "ммоль/л",
+        "normHigh": 5.2,
+        "normStatus": "normal",
+        "equipment": "Mindray BS800"
+      },
+      {
+        "age": 16,
+        "sex": 2,
+        "requestDate": "2026-11-25",
+        "value": 3.91,
+        "valueRaw": " 3,91",
+        "unit": "ммоль/л",
+        "normHigh": 5.2,
+        "normStatus": "normal",
+        "equipment": "Mindray BS800"
+      },
+      {
+        "age": 16,
+        "sex": 2,
+        "requestDate": "2026-11-25",
+        "value": 3.72,
+        "valueRaw": " 3,72",
+        "unit": "ммоль/л",
+        "normHigh": 5.2,
+        "normStatus": "normal",
+        "equipment": "Mindray BS800"
+      },
+      {
+        "age": 17,
+        "sex": 2,
+        "requestDate": "2026-11-25",
+        "value": 3.52,
+        "valueRaw": " 3,52",
+        "unit": "ммоль/л",
+        "normHigh": 5.2,
+        "normStatus": "normal",
+        "equipment": "Mindray BS800"
+      },
+      {
+        "age": 17,
+        "sex": 2,
+        "requestDate": "2026-11-25",
+        "value": 3.82,
+        "valueRaw": " 3,82",
+        "unit": "ммоль/л",
+        "normHigh": 5.2,
+        "normStatus": "normal",
+        "equipment": "Mindray Cl2000Bs800"
+      },
+      {
+        "age": 18,
+        "sex": 2,
+        "requestDate": "2026-11-25",
+        "value": 3.4,
+        "valueRaw": " 3,40",
+        "unit": "ммоль/л",
+        "normHigh": 5.2,
+        "normStatus": "normal",
+        "equipment": "Mindray Cl2000Bs800"
+      },
+      {
+        "age": 18,
+        "sex": 2,
+        "requestDate": "2026-11-25",
+        "value": 3.61,
+        "valueRaw": " 3,61",
+        "unit": "ммоль/л",
+        "normHigh": 5.2,
+        "normStatus": "normal",
+        "equipment": "Mindray Cl2000Bs800"
+      },
+      {
+        "age": 24,
+        "sex": 2,
+        "requestDate": "2026-11-26",
+        "value": 4.22,
+        "valueRaw": " 4,22",
+        "unit": "ммоль/л",
+        "normHigh": 5.2,
+        "normStatus": "normal",
+        "equipment": "Mindray BS800."
+      },
+      {
+        "age": 26,
+        "sex": 2,
+        "requestDate": "2026-11-25",
+        "value": 4.62,
+        "valueRaw": " 4,62",
+        "unit": "ммоль/л",
+        "normHigh": 5.2,
+        "normStatus": "normal",
+        "equipment": "Mindray BS800."
+      },
+      {
+        "age": 31,
+        "sex": 2,
+        "requestDate": "2026-11-26",
+        "value": 4.04,
+        "valueRaw": " 4,04",
+        "unit": "ммоль/л",
+        "normHigh": 5.2,
+        "normStatus": "normal",
+        "equipment": "Mindray BS800."
+      },
+      {
+        "age": 33,
+        "sex": 2,
+        "requestDate": "2026-11-26",
+        "value": 3.61,
+        "valueRaw": " 3,61",
+        "unit": "ммоль/л",
+        "normHigh": 5.2,
+        "normStatus": "normal",
+        "equipment": "Mindray BS800."
+      }
+    ]
+  }
+}

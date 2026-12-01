@@ -5,7 +5,8 @@ import {
   Bar, BarChart, Brush, CartesianGrid, Cell, ComposedChart, Legend, Line, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis,
 } from 'recharts';
 import { api } from '../lib/api';
-import type { AgeGroupStat, DaySummary, Report, ReportItem, Summary } from '../lib/types';
+import { equipmentKey } from '../lib/types';
+import type { AgeGroupStat, DaySummary, EquipmentSummary, Report, ReportItem, Summary } from '../lib/types';
 import { useAgeRanges, useTests } from '../lib/hooks';
 import Modal from '../components/Modal';
 import { GroupRow, ManualRefPanel, ManualRefs, useGroupRows } from './ReportManualRef';
@@ -229,12 +230,13 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
   const [barY, setBarY] = useState<YScale>(defaultYScale);
   const [scLines, setScLines] = useState<RefLine[]>([]);
   const [scX, setScX] = useState<XDomain>(null);
-  const allPoints = useMemo(() => (obs.data?.observations ?? []).map((o) => ({ x: dayMs(o.date), y: o.value, status: o.status, age: o.age })), [obs.data]);
+  const [eqFilter, setEqFilter] = useState('');
+  const allPoints = useMemo(() => (obs.data?.observations ?? []).map((o) => ({ x: dayMs(o.date), y: o.value, status: o.status, age: o.age, eq: equipmentKey(o) })), [obs.data]);
   const points = useMemo(() => {
     const lo = dateFrom ? dayMs(dateFrom) : -Infinity;
     const hi = dateTo ? dayMs(dateTo) : Infinity;
-    return allPoints.filter((p) => p.x >= lo && p.x <= hi);
-  }, [allPoints, dateFrom, dateTo]);
+    return allPoints.filter((p) => p.x >= lo && p.x <= hi && (!eqFilter || p.eq === eqFilter));
+  }, [allPoints, dateFrom, dateTo, eqFilter]);
   const isOutlier = (y: number) => !!s && ((s.filterLow != null && y < s.filterLow) || (s.filterHigh != null && y > s.filterHigh));
   const byStatus = (st: string) => points.filter((p) => !isOutlier(p.y) && (st === 'other' ? !['high', 'low', 'normal'].includes(p.status) : p.status === st));
   const outliers = points.filter((p) => isOutlier(p.y));
@@ -242,6 +244,8 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
   const minDate = dates[0] ?? '';
   const maxDate = dates[dates.length - 1] ?? '';
   const scRange = dataRangeOf(allPoints.map((p) => p.y));
+  const eqList: EquipmentSummary[] = s?.byEquipment ?? [];
+  const eqLabel = (e: EquipmentSummary) => e.label || t('report.equipmentNone');
   const barRange = dataRangeOf([0, ...byDate.map((d) => d.normal + d.high + d.low + d.noNorm)]);
   const scRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -255,6 +259,18 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
   if (item.status === 'error') return <ErrorBox error={{ message: item.error || t('status.error') }} />;
   if (item.status === 'pending' || item.status === 'running') return <div className="sub">{t('report.itemInProgress')}</div>;
   if (!s || s.n == null) return <div className="sub">{t('report.noStats')}</div>;
+
+  const eqCols: Column<EquipmentSummary>[] = [
+    { key: 'label', title: t('report.equipment'), render: (e) => eqLabel(e) },
+    { key: 'n', title: 'N', render: (e) => e.n, align: 'right' },
+    { key: 'median', title: t('report.median'), render: (e) => fmt(e.median), align: 'right' },
+    { key: 'mean', title: t('report.mean'), render: (e) => fmt(e.mean), align: 'right' },
+    { key: 'pctHigh', title: t('report.pctHigh'), render: (e) => <span className="text-bad">{fmt(e.pctHigh, 1)}%</span>, align: 'right' },
+    { key: 'pctLow', title: t('report.pctLow'), render: (e) => <span className="text-warning">{fmt(e.pctLow, 1)}%</span>, align: 'right' },
+    { key: 'bias', title: t('report.biasIndex'), render: (e) => fmt(e.biasIndex, 1), align: 'right' },
+    { key: 'diff', title: t('report.equipmentMedianDiff'), render: (e) => `${e.medianDiff > 0 ? '+' : ''}${fmt(e.medianDiff)}`, align: 'right' },
+    { key: 'diffPct', title: t('report.equipmentMedianDiffPct'), render: (e) => e.medianDiffPct == null ? '—' : `${e.medianDiffPct > 0 ? '+' : ''}${fmt(e.medianDiffPct, 1)}%`, align: 'right' },
+  ];
 
   const dayCols: Column<DaySummary>[] = [
     { key: 'date', title: t('report.colDate'), render: (d) => <>{fmtDate(d.date)}{d.excluded && <span className="tag-muted ml-2">{t('report.excluded')}</span>}</> },
@@ -307,6 +323,14 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
             <Field label={t('report.dateTo')}>
               <input type="date" className="input" min={dateFrom || minDate} max={maxDate} value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
             </Field>
+            {eqList.length > 1 && (
+              <Field label={t('report.equipmentFilter')}>
+                <select className="input" value={eqFilter} onChange={(e) => setEqFilter(e.target.value)}>
+                  <option value="">{t('report.equipmentAll')}</option>
+                  {eqList.map((e) => <option key={e.key} value={e.key}>{eqLabel(e)} (N = {e.n})</option>)}
+                </select>
+              </Field>
+            )}
             {(dateFrom || dateTo || scX) && <ActionField><button className="btn-secondary" onClick={() => { setDateFrom(''); setDateTo(''); setScX(null); }}><RotateCcw className="icon-sm" />{t('report.resetRange')}</button></ActionField>}
           </div>
           <div className="text-[0.8571rem] text-muted mb-2">{t('report.zoomHint')}</div>
@@ -356,6 +380,13 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
           </div>
         </div>
       </div>
+      {eqList.length > 0 && (
+        <div className="panel">
+          <h2 className="h2 mb-1">{t('report.byEquipment')}</h2>
+          <div className="text-[0.8571rem] text-muted mb-2">{t('report.byEquipmentHint')}</div>
+          <DataTable columns={eqCols} rows={eqList} rowKey={(e) => e.key} fill={false} maxHeight={320} />
+        </div>
+      )}
       {byDate.length >= 3 && <DailyTrend s={s} />}
       <DataTable columns={dayCols} rows={byDate} rowKey={(d) => d.date} fill={false} maxHeight={360} />
     </div>
