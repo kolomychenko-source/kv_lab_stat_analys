@@ -37,6 +37,8 @@ type Value struct {
 	NormLow     *float64 `json:"normLow"`
 	NormHigh    *float64 `json:"normHigh"`
 	NormStatus  string   `json:"normStatus"`
+	// Analyzer — название анализатора (KVAPI, необязательное поле; null/отсутствует — не указан).
+	Analyzer *string `json:"analyzer,omitempty"`
 }
 
 // Response — ответ метода get_lis_test_stats_by_sex_age.

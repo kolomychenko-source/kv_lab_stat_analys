@@ -57,6 +57,7 @@ type value struct {
 	NormLow     *float64 `json:"normLow"`
 	NormHigh    *float64 `json:"normHigh"`
 	NormStatus  string   `json:"normStatus"`
+	Analyzer    *string  `json:"analyzer"` // как в KVAPI: название анализатора или null
 }
 
 type statsResponse struct {
@@ -117,6 +118,16 @@ func round(v float64, d int) float64 {
 	return math.Round(v*p) / p
 }
 
+// mockAnalyzer — детерминированное название анализатора (каждый 4-й результат без анализатора, null).
+// Не расходует генератор случайных чисел, чтобы значения не менялись.
+func mockAnalyzer(i int) *string {
+	if i%4 == 3 {
+		return nil
+	}
+	a := "Mock Analyzer"
+	return &a
+}
+
 // dayValues — все результаты теста за день (без фильтров), детерминированно.
 func dayValues(t *testDef, day time.Time) []value {
 	r := rand.New(rand.NewSource(seed(t.Code, day.Format("2006-01-02"))))
@@ -147,7 +158,7 @@ func dayValues(t *testDef, day time.Time) []value {
 		}
 		raw := " " + strings.Replace(strconv.FormatFloat(v, 'f', t.Decimals, 64), ".", ",", 1)
 		out = append(out, value{Age: age, Sex: sex, RequestDate: day.Format("2006-01-02"), Value: v, ValueRaw: raw,
-			Unit: t.Unit, NormLow: &lo, NormHigh: &hi, NormStatus: status})
+			Unit: t.Unit, NormLow: &lo, NormHigh: &hi, NormStatus: status, Analyzer: mockAnalyzer(i)})
 	}
 	return out
 }
