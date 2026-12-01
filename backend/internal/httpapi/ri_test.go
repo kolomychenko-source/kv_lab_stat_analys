@@ -1,0 +1,42 @@
+package httpapi
+
+import (
+	"testing"
+	"time"
+
+	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/ri"
+)
+
+func TestRIMonths(t *testing.T) {
+	d := func(s string) time.Time { v, _ := time.Parse("2006-01-02", s); return v }
+	m := riMonths(d("2026-01-15"), d("2026-03-10"))
+	if len(m) != 3 || !m[0][1].Equal(d("2026-01-31")) || !m[1][0].Equal(d("2026-02-01")) ||
+		!m[1][1].Equal(d("2026-02-28")) || !m[2][1].Equal(d("2026-03-10")) {
+		t.Fatalf("неверное деление по месяцам: %v", m)
+	}
+}
+
+func TestValidateRI(t *testing.T) {
+	base := func() riCreateIn {
+		return riCreateIn{TestCode: "64-01", Sex: 2, PeriodFrom: "2025-01-01", PeriodTo: "2025-12-31",
+			AgeGroups: []ri.AgeGroup{{Min: 18, Max: 29}, {Min: 30, Max: 39}}}
+	}
+	in := base()
+	if _, _, c := validateRI(&in); c != "" {
+		t.Fatalf("ожидалась корректная заявка, код %s", c)
+	}
+	cases := map[string]func(*riCreateIn){
+		"bad_sex":            func(i *riCreateIn) { i.Sex = 0 },
+		"bad_period":         func(i *riCreateIn) { i.PeriodTo = "2027-06-01" },
+		"bad_age_groups":     func(i *riCreateIn) { i.AgeGroups = nil },
+		"age_groups_overlap": func(i *riCreateIn) { i.AgeGroups[1].Min = 29 },
+		"bad_test_code":      func(i *riCreateIn) { i.TestCode = " " },
+	}
+	for want, mod := range cases {
+		in := base()
+		mod(&in)
+		if _, _, c := validateRI(&in); c != want {
+			t.Errorf("ожидался код %s, получен %q", want, c)
+		}
+	}
+}

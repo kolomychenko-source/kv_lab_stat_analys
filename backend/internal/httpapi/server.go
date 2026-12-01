@@ -47,6 +47,9 @@ func (s *Server) Router() http.Handler {
 	if s.StartedAt.IsZero() {
 		s.StartedAt = time.Now()
 	}
+	if s.DB != nil {
+		go s.resetStaleRI()
+	}
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.RealIP, s.observe)
 	r.Use(middleware.Timeout(120 * time.Second))
@@ -77,6 +80,11 @@ func (s *Server) Router() http.Handler {
 		r.Post("/api/reports/{id}/rerun", s.rerunReport)
 
 		r.Get("/api/schedules", s.listSchedules)
+
+		r.Get("/api/ri/studies", s.listRIStudies)
+		r.Post("/api/ri/studies", s.createRIStudy)
+		r.Get("/api/ri/studies/{id}", s.getRIStudy)
+		r.Delete("/api/ri/studies/{id}", s.deleteRIStudy)
 
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireAdmin)
