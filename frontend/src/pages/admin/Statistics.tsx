@@ -11,7 +11,7 @@ import { fmtTs, tr } from './fmt';
 import { RotateCcw } from 'lucide-react';
 
 const LIMIT = 50;
-const KINDS = ['lis_stats', 'lis_tests', 'report_build', 'report_rerun', 'compare', 'trend', 'schedule'];
+const KINDS = ['lis_stats', 'lis_tests', 'lis_equipment', 'report_build', 'report_rerun', 'compare', 'trend', 'schedule', 'ri_study'];
 
 const clean = (o: Record<string, string | number>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== '' && v != null));
 

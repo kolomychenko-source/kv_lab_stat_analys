@@ -1,7 +1,8 @@
 // mock-lis — тестовый API ЛИС для kv_lab_stat_analys.
 //
 //	GET /api/v1/query?method=get_lis_tests&Search=<часть кода или названия>
-//	GET /api/v1/query?method=get_lis_test_stats_by_sex_age&TestCode=..&AgeFrom=..&AgeTo=..&DateFrom=dd.MM.yyyy&DateTo=dd.MM.yyyy[&Sex=1|2]
+//	GET /api/v1/query?method=get_lis_equipment&OnlyActive=1&Search=<часть названия или кода>
+//	GET /api/v1/query?method=get_lis_test_stats_by_sex_age&TestCode=..&AgeFrom=..&AgeTo=..&DateFrom=dd.MM.yyyy&DateTo=dd.MM.yyyy[&Sex=1|2][&EquipmentId=<id или code>]
 //
 // Данные детерминированные: для каждого теста и дня генерируется один и тот же набор пациентов,
 // поэтому разные возрастные диапазоны — срезы одной выборки. В неделях с номером, кратным 4,
@@ -137,6 +138,7 @@ func round(v float64, d int) float64 {
 // equipmentDef — прибор mock-ЛИС: id, название, доля результатов (из 10) и систематический сдвиг.
 type equipmentDef struct {
 	ID    int64
+	Code  string
 	Name  string
 	Share int     // сколько результатов из каждых 10
 	Bias  float64 // относительный сдвиг значений прибора
@@ -145,9 +147,45 @@ type equipmentDef struct {
 // equipment — приборы как в реальном KVAPI; «Mindray BS800.» — отдельный прибор с другим id
 // и небольшим положительным смещением (чтобы была видна разбивка по анализаторам).
 var equipment = []equipmentDef{
-	{67097919, "Mindray BS800", 7, 0},
-	{102557306, "Mindray Cl2000Bs800", 2, 0},
-	{103842204, "Mindray BS800.", 1, 0.06},
+	{67097919, "31", "Mindray BS800", 7, 0},
+	{102557306, "47", "Mindray Cl2000Bs800", 2, 0},
+	{103842204, "48", "Mindray BS800.", 1, 0.06},
+}
+
+// catalogEquipment — справочник приборов (метод get_lis_equipment): приборы с результатами
+// плюс приборы без результатов, один из них отключён.
+type lisEquipment struct {
+	ID       int64  `json:"id"`
+	Code     string `json:"code"`
+	Name     string `json:"name"`
+	Model    string `json:"model"`
+	Producer string `json:"producer"`
+	Removed  int    `json:"removed"`
+	Disabled int    `json:"disabled"`
+}
+
+func catalogEquipment() []lisEquipment {
+	out := []lisEquipment{}
+	for _, e := range equipment {
+		out = append(out, lisEquipment{ID: e.ID, Code: e.Code, Name: e.Name, Producer: "Mindray"})
+	}
+	return append(out,
+		lisEquipment{ID: 167781188, Code: "55", Name: "Alifax HBL"},
+		lisEquipment{ID: 167778411, Code: "54", Name: "Alifax Roller-20"},
+		lisEquipment{ID: 160000001, Code: "12", Name: "Sysmex XN-1000 (списан)", Disabled: 1})
+}
+
+// matchEquipment — подходит ли прибор под параметр EquipmentId (принимается и id, и code).
+func matchEquipment(name, param string) bool {
+	if param == "" {
+		return true
+	}
+	for _, e := range equipment {
+		if e.Name == name {
+			return strconv.FormatInt(e.ID, 10) == param || e.Code == param
+		}
+	}
+	return false
 }
 
 // mockEquipment — детерминированный выбор прибора по номеру результата за день
@@ -202,7 +240,7 @@ func dayValues(t *testDef, day time.Time) []value {
 
 const dateFmt = "02.01.2006"
 
-func buildStats(t *testDef, code string, sex, ageFrom, ageTo int, from, to time.Time) statsResponse {
+func buildStats(t *testDef, code string, sex, ageFrom, ageTo int, from, to time.Time, eqParam string) statsResponse {
 	fp := map[string]any{"testCode": code, "testName": nil, "sex": nil, "ageFrom": ageFrom, "ageTo": ageTo,
 		"dateFrom": from.Format("2006-01-02"), "dateTo": to.Format("2006-01-02")}
 	if sex == 1 || sex == 2 {
@@ -211,13 +249,16 @@ func buildStats(t *testDef, code string, sex, ageFrom, ageTo int, from, to time.
 	if t != nil {
 		fp["testName"] = t.Name
 	}
+	if eqParam != "" {
+		fp["equipmentId"] = eqParam
+	}
 	resp := statsResponse{FilterParams: fp, Values: []value{}, ByEquipment: []equipmentStats{}}
 	if t == nil {
 		return resp
 	}
 	for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
 		for _, v := range dayValues(t, d) {
-			if v.Age < ageFrom || v.Age > ageTo || (sex == 1 || sex == 2) && v.Sex != sex {
+			if v.Age < ageFrom || v.Age > ageTo || (sex == 1 || sex == 2) && v.Sex != sex || !matchEquipment(v.Equipment, eqParam) {
 				continue
 			}
 			resp.Values = append(resp.Values, v)
@@ -303,6 +344,19 @@ func handler(apiKey string) http.Handler {
 				}
 			}
 			writeJSON(w, 200, out)
+		case "get_lis_equipment":
+			s := strings.ToLower(strings.TrimSpace(q.Get("Search")))
+			onlyActive := q.Get("OnlyActive") == "1"
+			out := []lisEquipment{}
+			for _, e := range catalogEquipment() {
+				if onlyActive && (e.Disabled != 0 || e.Removed != 0) {
+					continue
+				}
+				if s == "" || strings.Contains(strings.ToLower(e.Name), s) || strings.Contains(strings.ToLower(e.Code), s) {
+					out = append(out, e)
+				}
+			}
+			writeJSON(w, 200, out)
 		case "get_lis_test_stats_by_sex_age":
 			from, err1 := time.Parse(dateFmt, q.Get("DateFrom"))
 			to, err2 := time.Parse(dateFmt, q.Get("DateTo"))
@@ -315,7 +369,7 @@ func handler(apiKey string) http.Handler {
 			sex, _ := strconv.Atoi(q.Get("Sex"))
 			code := q.Get("TestCode")
 			// Формат реального KVAPI: {"result_type":"raw_json","data":{...}}
-			writeJSON(w, 200, map[string]any{"result_type": "raw_json", "data": buildStats(findTest(code), code, sex, ageFrom, ageTo, from, to)})
+			writeJSON(w, 200, map[string]any{"result_type": "raw_json", "data": buildStats(findTest(code), code, sex, ageFrom, ageTo, from, to, strings.TrimSpace(q.Get("EquipmentId")))})
 		default:
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown method"})
 		}

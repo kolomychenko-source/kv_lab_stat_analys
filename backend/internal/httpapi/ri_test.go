@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/lis"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/ri"
 )
 
@@ -55,5 +56,27 @@ func TestValidateRIManufBounds(t *testing.T) {
 	in.AgeGroups[0].ManufHigh = f(-1)
 	if _, _, c := validateRI(&in); c != "bad_manuf_ref" {
 		t.Fatalf("отрицательная граница: ожидался bad_manuf_ref, получен %q", c)
+	}
+}
+
+func TestValidateRIEquipment(t *testing.T) {
+	base := func() riCreateIn {
+		return riCreateIn{TestCode: "31-01", Sex: 2, PeriodFrom: "2026-01-01", PeriodTo: "2026-06-30",
+			AgeGroups: []ri.AgeGroup{{Min: 18, Max: 50}}}
+	}
+	in := base()
+	in.Equipment = &lis.EquipmentRef{ID: 67097919, Code: " 31 ", Name: " Mindray BS800 "}
+	if _, _, c := validateRI(&in); c != "" || in.Analyzer == nil || *in.Analyzer != "Mindray BS800" || in.Equipment.Code != "31" {
+		t.Fatalf("код %q, analyzer %v, eq %+v", c, in.Analyzer, in.Equipment)
+	}
+	in = base()
+	in.Equipment = &lis.EquipmentRef{}
+	if _, _, c := validateRI(&in); c != "" || in.Equipment != nil || in.Analyzer != nil {
+		t.Fatalf("пустой прибор = все: %q %+v", c, in.Equipment)
+	}
+	in = base()
+	in.Equipment = &lis.EquipmentRef{ID: -1, Code: "x"}
+	if _, _, c := validateRI(&in); c != "bad_equipment" {
+		t.Fatalf("ожидался bad_equipment, получено %q", c)
 	}
 }

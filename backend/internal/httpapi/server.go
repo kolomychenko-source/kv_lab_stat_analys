@@ -70,6 +70,7 @@ func (s *Server) Router() http.Handler {
 		r.Get("/api/tests", s.listTests)
 		r.Get("/api/age-ranges", s.listAgeRanges)
 		r.Get("/api/lis/tests", s.searchLisTests)
+		r.Get("/api/lis/equipment", s.listLisEquipment)
 
 		r.Get("/api/reports", s.listReports)
 		r.Post("/api/reports", s.createReport)

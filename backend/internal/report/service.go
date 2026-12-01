@@ -67,6 +67,8 @@ type CreateRequest struct {
 	DateTo      string  `json:"dateTo"`
 	AgeRangeIDs []int64 `json:"ageRangeIds"` // пусто = все активные
 	Title       string  `json:"title"`
+	// Equipment — необязательный фильтр по прибору ЛИС (передаётся в KVAPI как EquipmentId).
+	Equipment *lis.EquipmentRef `json:"equipment,omitempty"`
 	AnalysisOptions
 	Source     string `json:"-"`
 	ScheduleID *int64 `json:"-"`
@@ -89,11 +91,13 @@ type Report struct {
 	Flags      json.RawMessage `json:"flags"`
 	AgeGroups  json.RawMessage `json:"ageGroups,omitempty"`
 	Options    AnalysisOptions `json:"analysisOpts"`
-	CreatedBy  *int64          `json:"createdBy"`
-	CreatedAt  time.Time       `json:"createdAt"`
-	FinishedAt *time.Time      `json:"finishedAt"`
-	Items      []Item          `json:"items,omitempty"`
-	AlertCount int             `json:"alertCount"`
+	// Equipment — прибор, выбранный при создании отчёта (null = все приборы).
+	Equipment  *lis.EquipmentRef `json:"equipment"`
+	CreatedBy  *int64            `json:"createdBy"`
+	CreatedAt  time.Time         `json:"createdAt"`
+	FinishedAt *time.Time        `json:"finishedAt"`
+	Items      []Item            `json:"items,omitempty"`
+	AlertCount int               `json:"alertCount"`
 }
 
 type Item struct {
@@ -111,14 +115,21 @@ type Item struct {
 }
 
 const reportCols = `id, title, test_id, test_code, test_name, sex, to_char(date_from,'YYYY-MM-DD'), to_char(date_to,'YYYY-MM-DD'),
-        status, error, source, schedule_id, flags, age_groups, created_by, created_at, finished_at, analysis_opts`
+        status, error, source, schedule_id, flags, age_groups, created_by, created_at, finished_at, analysis_opts,
+        equipment_id, equipment_code, equipment_name`
 
 func scanReport(r pgx.Row) (*Report, error) {
 	var x Report
+	var eqID *int64
+	var eqCode, eqName string
 	err := r.Scan(&x.ID, &x.Title, &x.TestID, &x.TestCode, &x.TestName, &x.Sex, &x.DateFrom, &x.DateTo,
-		&x.Status, &x.Error, &x.Source, &x.ScheduleID, &x.Flags, &x.AgeGroups, &x.CreatedBy, &x.CreatedAt, &x.FinishedAt, &x.Options)
+		&x.Status, &x.Error, &x.Source, &x.ScheduleID, &x.Flags, &x.AgeGroups, &x.CreatedBy, &x.CreatedAt, &x.FinishedAt, &x.Options,
+		&eqID, &eqCode, &eqName)
 	if err != nil {
 		return nil, err
+	}
+	if eqID != nil {
+		x.Equipment = &lis.EquipmentRef{ID: *eqID, Code: eqCode, Name: eqName}
 	}
 	if x.Options.OutlierMethod == "" {
 		x.Options.OutlierMethod = "none"
@@ -155,6 +166,15 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (int64, error) 
 	opts, err := req.AnalysisOptions.Normalize()
 	if err != nil {
 		return 0, err
+	}
+	eq, err := NormalizeEquipment(req.Equipment)
+	if err != nil {
+		return 0, err
+	}
+	var eqID any
+	var eqCode, eqName string
+	if eq != nil {
+		eqID, eqCode, eqName = eq.ID, eq.Code, eq.Name
 	}
 	var code, name string
 	if err := s.db.QueryRow(ctx, `SELECT code, name FROM tests_catalog WHERE id=$1`, req.TestID).Scan(&code, &name); err != nil {
@@ -198,9 +218,11 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (int64, error) 
 	}
 	defer tx.Rollback(ctx)
 	var id int64
-	err = tx.QueryRow(ctx, `INSERT INTO reports (title, test_id, test_code, test_name, sex, date_from, date_to, source, schedule_id, created_by, analysis_opts)
-                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
-		title, req.TestID, code, name, req.Sex, df, dt, req.Source, req.ScheduleID, req.CreatedBy, opts).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO reports (title, test_id, test_code, test_name, sex, date_from, date_to, source, schedule_id, created_by, analysis_opts,
+                equipment_id, equipment_code, equipment_name)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+		title, req.TestID, code, name, req.Sex, df, dt, req.Source, req.ScheduleID, req.CreatedBy, opts,
+		eqID, eqCode, eqName).Scan(&id)
 	if err != nil {
 		return 0, err
 	}
@@ -233,13 +255,26 @@ func ToObservations(resp *lis.Response) []stats.Observation {
 	return out
 }
 
+// NormalizeEquipment проверяет выбранный прибор: nil или id=0 — «все приборы».
+func NormalizeEquipment(e *lis.EquipmentRef) (*lis.EquipmentRef, error) {
+	if e == nil || (e.ID == 0 && strings.TrimSpace(e.Code) == "") {
+		return nil, nil
+	}
+	if e.ID <= 0 {
+		return nil, fmt.Errorf("bad_equipment")
+	}
+	return &lis.EquipmentRef{ID: e.ID, Code: strings.TrimSpace(e.Code), Name: strings.TrimSpace(e.Name)}, nil
+}
+
 // LISClient создаёт клиент ЛИС по текущим настройкам.
 func LISClient(cfg map[string]string) (*lis.Client, error) {
 	if strings.TrimSpace(cfg["lis_api_url"]) == "" {
 		return nil, errors.New("lis_url_not_set")
 	}
 	t := settings.Int(cfg, "lis_timeout_sec", 60)
-	return lis.New(cfg["lis_api_url"], cfg["lis_api_key"], cfg["lis_api_method"], time.Duration(t)*time.Second), nil
+	c := lis.New(cfg["lis_api_url"], cfg["lis_api_key"], cfg["lis_api_method"], time.Duration(t)*time.Second)
+	c.EquipmentByCode = strings.EqualFold(strings.TrimSpace(cfg["lis_equipment_param"]), "code")
+	return c, nil
 }
 
 // RunResult — итог выполнения отчёта.
@@ -284,9 +319,12 @@ func (s *Service) Run(ctx context.Context, id int64) (RunResult, error) {
 			ferr = cerr
 		} else {
 			start := time.Now()
-			resp, _, e := cli.Fetch(ctx, lis.Query{TestCode: rep.TestCode, Sex: rep.Sex, AgeFrom: it.AgeFrom, AgeTo: it.AgeTo, DateFrom: df, DateTo: dt})
+			resp, _, e := cli.Fetch(ctx, lis.Query{TestCode: rep.TestCode, Sex: rep.Sex, AgeFrom: it.AgeFrom, AgeTo: it.AgeTo, DateFrom: df, DateTo: dt, Equipment: rep.Equipment})
 			ev := applog.QueryEvent{UserID: uid, Kind: "lis_stats", TestCode: rep.TestCode, Duration: time.Since(start), Success: e == nil,
 				Params: map[string]any{"reportId": id, "sex": rep.Sex, "ageFrom": it.AgeFrom, "ageTo": it.AgeTo, "dateFrom": rep.DateFrom, "dateTo": rep.DateTo}}
+			if rep.Equipment != nil {
+				ev.Params["equipmentId"] = rep.Equipment.ID
+			}
 			if e != nil {
 				ferr = e
 				ev.Error = e.Error()

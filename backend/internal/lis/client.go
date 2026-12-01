@@ -69,6 +69,8 @@ type Query struct {
 	AgeTo    int
 	DateFrom time.Time
 	DateTo   time.Time
+	// Equipment — необязательный фильтр по прибору (параметр EquipmentId KVAPI).
+	Equipment *EquipmentRef
 }
 
 // Client — HTTP-клиент ЛИС.
@@ -77,6 +79,8 @@ type Client struct {
 	APIKey  string
 	Method  string
 	HTTP    *http.Client
+	// EquipmentByCode — передавать в EquipmentId code прибора вместо id (настройка lis_equipment_param=code).
+	EquipmentByCode bool
 }
 
 func New(baseURL, apiKey, method string, timeout time.Duration) *Client {
@@ -127,16 +131,25 @@ func (c *Client) BuildURL(q Query) (string, error) {
 		v.Set("Sex", strconv.Itoa(q.Sex))
 	}
 	v.Set("TestCode", q.TestCode)
+	if p := q.Equipment.Param(c.EquipmentByCode); p != "" {
+		v.Set("EquipmentId", p)
+	}
 	u.RawQuery = v.Encode()
 	return u.String(), nil
 }
 
 // Fetch выполняет запрос и возвращает разобранный ответ и сырое тело.
+// Если задан q.Equipment, в KVAPI передаётся EquipmentId, а ответ дополнительно
+// фильтруется по прибору (FilterEquipment).
 // API ЛИС требует параметр Sex, поэтому для «оба пола» (Sex=0) выполняются два запроса
 // (Sex=1 и Sex=2), результаты объединяются; сырое тело — от последнего запроса.
 func (c *Client) Fetch(ctx context.Context, q Query) (*Response, []byte, error) {
 	if q.Sex == 1 || q.Sex == 2 {
-		return c.fetchOne(ctx, q)
+		r, body, err := c.fetchOne(ctx, q)
+		if err != nil {
+			return r, body, err
+		}
+		return FilterEquipment(r, q.Equipment), body, nil
 	}
 	var parts []*Response
 	var raw []byte
@@ -147,7 +160,7 @@ func (c *Client) Fetch(ctx context.Context, q Query) (*Response, []byte, error) 
 		if err != nil {
 			return nil, body, err
 		}
-		parts, raw = append(parts, r), body
+		parts, raw = append(parts, FilterEquipment(r, q.Equipment)), body
 	}
 	return Merge(parts...), raw, nil
 }

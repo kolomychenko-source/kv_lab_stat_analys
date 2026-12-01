@@ -89,3 +89,31 @@ func TestStatsByEquipment(t *testing.T) {
 		t.Fatalf("filterParams: %v", r.FilterParams)
 	}
 }
+
+// Справочник приборов get_lis_equipment и фильтр EquipmentId (по id или code).
+func TestEquipmentCatalogAndFilter(t *testing.T) {
+	h := handler("")
+	var all, active, found []lisEquipment
+	_ = json.Unmarshal(get(t, h, "/api/v1/query?method=get_lis_equipment&OnlyActive=0&Search=", "k").Body.Bytes(), &all)
+	_ = json.Unmarshal(get(t, h, "/api/v1/query?method=get_lis_equipment&OnlyActive=1&Search=", "k").Body.Bytes(), &active)
+	_ = json.Unmarshal(get(t, h, "/api/v1/query?method=get_lis_equipment&OnlyActive=1&Search=ALIFAX", "k").Body.Bytes(), &found)
+	if len(all) != len(active)+1 || len(found) != 2 {
+		t.Fatalf("справочник: all=%d active=%d alifax=%d", len(all), len(active), len(found))
+	}
+	base := "/api/v1/query?method=get_lis_test_stats_by_sex_age&TestCode=10-D&AgeFrom=18&AgeTo=99&Sex=2&DateFrom=16.11.2026&DateTo=22.11.2026"
+	full := unwrapStats(t, get(t, h, base, "k").Body.Bytes())
+	for _, p := range []string{"103842204", "48"} {
+		r := unwrapStats(t, get(t, h, base+"&EquipmentId="+p, "k").Body.Bytes())
+		if len(r.ByEquipment) != 1 || r.ByEquipment[0].EquipmentID != 103842204 || r.Count != r.ByEquipment[0].Count || r.Count == 0 || r.Count >= full.Count {
+			t.Fatalf("фильтр %s: count=%d by=%+v", p, r.Count, r.ByEquipment)
+		}
+		for _, v := range r.Values {
+			if v.Equipment != "Mindray BS800." {
+				t.Fatalf("чужой прибор: %+v", v)
+			}
+		}
+	}
+	if r := unwrapStats(t, get(t, h, base+"&EquipmentId=54", "k").Body.Bytes()); r.Count != 0 {
+		t.Fatalf("прибор без результатов: %d", r.Count)
+	}
+}

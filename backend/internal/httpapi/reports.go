@@ -85,7 +85,7 @@ func (s *Server) createReport(w http.ResponseWriter, r *http.Request) {
 	id, err := s.Reports.Create(r.Context(), req)
 	if err != nil {
 		switch err.Error() {
-		case "bad_date_from", "bad_date_to", "bad_period", "bad_sex", "no_age_ranges", "bad_outlier_k", "bad_min_daily_n":
+		case "bad_date_from", "bad_date_to", "bad_period", "bad_sex", "no_age_ranges", "bad_outlier_k", "bad_min_daily_n", "bad_equipment":
 			writeErr(w, http.StatusBadRequest, err.Error())
 		case "test_not_found":
 			writeErr(w, http.StatusNotFound, "test_not_found")

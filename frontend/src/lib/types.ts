@@ -38,7 +38,16 @@ export interface Report {
   id: number; title: string; testId: number | null; testCode: string; testName: string; sex: number; dateFrom: string; dateTo: string;
   status: string; error: string; source: string; scheduleId: number | null; flags: Flag[] | null; ageGroups?: AgeGroupsResult | null;
   createdBy: number | null; createdAt: string; finishedAt: string | null; items?: ReportItem[]; alertCount: number; analysisOpts?: AnalysisOptions;
+  /** Прибор, выбранный при создании отчёта (null — все приборы). */
+  equipment?: EquipmentRef | null;
 }
+/** Прибор из справочника ЛИС (GET /api/lis/equipment). */
+export interface LisEquipment { id: number; code: string; name: string; model: string; producer: string; removed: boolean; disabled: boolean }
+/** Выбранный прибор: id из ЛИС, code и название — для отображения и параметра EquipmentId. */
+export interface EquipmentRef { id: number; code?: string; name?: string }
+/** Подпись прибора: «название (код N)». */
+export const equipmentLabel = (e: EquipmentRef | null | undefined): string =>
+  !e ? '' : `${e.name || e.code || e.id}${e.code && e.name ? ` (${e.code})` : ''}`;
 export interface Comparison {
   nA: number; nB: number; medianA: number; medianB: number; deltaMedian: number; deltaMedianPct: number; meanA: number; meanB: number; deltaMeanPct: number;
   pctHighA: number; pctHighB: number; pctLowA: number; pctLowB: number; biasIndexA: number; biasIndexB: number; deltaBiasIndex: number;
@@ -134,7 +143,7 @@ export interface RITML {
 export interface RISet { analyzer: string; nRaw: number; groups: RIGroupResult[]; partition: RIPartition | null; tml: RITML | null; warnings: RIWarning[] }
 export interface RIResult { params: { cutFactor: number; bootstrap: number; seed: number; minN: number }; totalN: number; analyzers: string[]; sets: RISet[]; warnings: RIWarning[] }
 export interface RIStudy {
-  id: number; testCode: string; testName: string; sex: number; ageGroups: RIAgeGroup[]; analyzer: string | null;
+  id: number; testCode: string; testName: string; sex: number; ageGroups: RIAgeGroup[]; analyzer: string | null; equipment?: EquipmentRef | null;
   periodFrom: string; periodTo: string; status: 'pending' | 'running' | 'done' | 'error' | string; error: string;
   createdBy: number | null; createdAt: string; finishedAt: string | null; result?: RIResult | null;
 }

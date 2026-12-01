@@ -5,7 +5,7 @@ import {
   Bar, BarChart, Brush, CartesianGrid, Cell, ComposedChart, Legend, Line, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis,
 } from 'recharts';
 import { api } from '../lib/api';
-import { equipmentKey } from '../lib/types';
+import { equipmentKey, equipmentLabel } from '../lib/types';
 import type { AgeGroupStat, DaySummary, EquipmentSummary, Report, ReportItem, Summary } from '../lib/types';
 import { useAgeRanges, useTests } from '../lib/hooks';
 import Modal from '../components/Modal';
@@ -447,7 +447,7 @@ export default function ReportDetail() {
     <>
       <PageHeader
         title={r.title || `${r.testCode} — ${r.testName}`}
-        sub={`${r.testCode} ${r.testName} · ${sexLabel(r.sex)} · ${fmtDate(r.dateFrom)} — ${fmtDate(r.dateTo)} · ${t(`source.${r.source || 'manual'}`)} · ${fmtDateTime(r.createdAt)}`}
+        sub={`${r.testCode} ${r.testName} · ${sexLabel(r.sex)} · ${fmtDate(r.dateFrom)} — ${fmtDate(r.dateTo)}${r.equipment ? ` · ${t('reports.equipment')}: ${equipmentLabel(r.equipment)}` : ''} · ${t(`source.${r.source || 'manual'}`)} · ${fmtDateTime(r.createdAt)}`}
         actions={<>
           <Link className="btn-secondary" to={`/compare?a=${r.id}`}><GitCompare className="icon-sm" />{t('report.compareWith')}</Link>
           <Link className="btn-secondary" to={`/trend?test_code=${encodeURIComponent(r.testCode)}&sex=${r.sex}`}><TrendingUp className="icon-sm" />{t('report.toTrend')}</Link>

@@ -80,6 +80,28 @@ func (c *Client) SearchTests(ctx context.Context, method, search string) ([]LisT
 // ParseTests разбирает ответ get_lis_tests. Поддерживает текстовый префикс,
 // обёртку [{"result":"<JSON-массив строкой>"}], а также простой массив тестов.
 func ParseTests(body []byte) ([]LisTest, error) {
+	items, err := parseList(body, "code")
+	if err != nil {
+		return nil, err
+	}
+	var out []LisTest
+	if err := remarshal(items, &out); err != nil {
+		return nil, fmt.Errorf("неожиданный формат списка тестов ЛИС: %w", err)
+	}
+	res := make([]LisTest, 0, len(out))
+	for _, t := range out {
+		t.Code = strings.TrimSpace(t.Code)
+		if t.Code == "" {
+			continue
+		}
+		res = append(res, t)
+	}
+	return res, nil
+}
+
+// parseList разбирает ответ-список справочника ЛИС: элементами считаются объекты с полем key.
+// Поддерживает текстовый префикс, обёртки data/result/rows/items и JSON, упакованный в строку.
+func parseList(body []byte, key string) ([]any, error) {
 	body = bytes.TrimSpace(body)
 	if i := bytes.IndexAny(body, "["); i > 0 {
 		// Если до '[' есть '{' — это объект-обёртка, начинаем с него.
@@ -96,29 +118,20 @@ func ParseTests(body []byte) ([]LisTest, error) {
 	if err := json.Unmarshal(body, &probe); err != nil {
 		return nil, fmt.Errorf("ответ API ЛИС не является JSON: %w", err)
 	}
-	items, err := flattenTests(probe, 0)
+	return flattenList(probe, key, 0)
+}
+
+func remarshal(in any, out any) error {
+	b, err := json.Marshal(in)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	b, _ := json.Marshal(items)
-	var out []LisTest
-	if err := json.Unmarshal(b, &out); err != nil {
-		return nil, fmt.Errorf("неожиданный формат списка тестов ЛИС: %w", err)
-	}
-	res := make([]LisTest, 0, len(out))
-	for _, t := range out {
-		t.Code = strings.TrimSpace(t.Code)
-		if t.Code == "" {
-			continue
-		}
-		res = append(res, t)
-	}
-	return res, nil
+	return json.Unmarshal(b, out)
 }
 
 func looksLikeText(b []byte) bool { return len(bytes.TrimSpace(b)) > 0 }
 
-func flattenTests(v any, depth int) ([]any, error) {
+func flattenList(v any, key string, depth int) ([]any, error) {
 	if depth > 5 {
 		return nil, errors.New("слишком глубокая вложенность ответа ЛИС")
 	}
@@ -126,9 +139,9 @@ func flattenTests(v any, depth int) ([]any, error) {
 	case string:
 		var inner any
 		if err := json.Unmarshal([]byte(t), &inner); err != nil {
-			return nil, errors.New("неожиданный формат списка тестов ЛИС")
+			return nil, errors.New("неожиданный формат списка ЛИС")
 		}
-		return flattenTests(inner, depth+1)
+		return flattenList(inner, key, depth+1)
 	case []any:
 		out := []any{}
 		for _, el := range t {
@@ -136,13 +149,13 @@ func flattenTests(v any, depth int) ([]any, error) {
 			if !ok {
 				continue
 			}
-			if _, has := m["code"]; has {
+			if _, has := m[key]; has {
 				out = append(out, m)
 				continue
 			}
 			for _, k := range []string{"result", "data", "rows", "items"} {
 				if inner, ok := m[k]; ok {
-					sub, err := flattenTests(inner, depth+1)
+					sub, err := flattenList(inner, key, depth+1)
 					if err != nil {
 						return nil, err
 					}
@@ -153,12 +166,12 @@ func flattenTests(v any, depth int) ([]any, error) {
 		}
 		return out, nil
 	case map[string]any:
-		if _, has := t["code"]; has {
+		if _, has := t[key]; has {
 			return []any{t}, nil
 		}
 		for _, k := range []string{"result", "data", "rows", "items"} {
 			if inner, ok := t[k]; ok {
-				return flattenTests(inner, depth+1)
+				return flattenList(inner, key, depth+1)
 			}
 		}
 		if msg, ok := t["error"]; ok {
@@ -166,5 +179,5 @@ func flattenTests(v any, depth int) ([]any, error) {
 		}
 		return []any{}, nil
 	}
-	return nil, errors.New("неожиданный формат списка тестов ЛИС")
+	return nil, errors.New("неожиданный формат списка ЛИС")
 }

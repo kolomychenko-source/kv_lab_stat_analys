@@ -32,34 +32,40 @@ type riCreateIn struct {
 	PeriodFrom string        `json:"periodFrom"`
 	PeriodTo   string        `json:"periodTo"`
 	Analyzer   *string       `json:"analyzer"`
+	// Equipment — прибор из справочника ЛИС; если задан, данные запрашиваются с EquipmentId
+	// и название прибора записывается в analyzer.
+	Equipment *lis.EquipmentRef `json:"equipment"`
 }
 
 // riStudy — карточка исследования (в списке result не отдаётся).
 type riStudy struct {
-	ID         int64           `json:"id"`
-	TestCode   string          `json:"testCode"`
-	TestName   string          `json:"testName"`
-	Sex        int             `json:"sex"`
-	AgeGroups  json.RawMessage `json:"ageGroups"`
-	Analyzer   *string         `json:"analyzer"`
-	PeriodFrom string          `json:"periodFrom"`
-	PeriodTo   string          `json:"periodTo"`
-	Params     json.RawMessage `json:"params"`
-	Status     string          `json:"status"`
-	Error      string          `json:"error"`
-	CreatedBy  *int64          `json:"createdBy"`
-	CreatedAt  time.Time       `json:"createdAt"`
-	FinishedAt *time.Time      `json:"finishedAt"`
-	Result     json.RawMessage `json:"result,omitempty"`
+	ID         int64             `json:"id"`
+	TestCode   string            `json:"testCode"`
+	TestName   string            `json:"testName"`
+	Sex        int               `json:"sex"`
+	AgeGroups  json.RawMessage   `json:"ageGroups"`
+	Analyzer   *string           `json:"analyzer"`
+	Equipment  *lis.EquipmentRef `json:"equipment"`
+	PeriodFrom string            `json:"periodFrom"`
+	PeriodTo   string            `json:"periodTo"`
+	Params     json.RawMessage   `json:"params"`
+	Status     string            `json:"status"`
+	Error      string            `json:"error"`
+	CreatedBy  *int64            `json:"createdBy"`
+	CreatedAt  time.Time         `json:"createdAt"`
+	FinishedAt *time.Time        `json:"finishedAt"`
+	Result     json.RawMessage   `json:"result,omitempty"`
 }
 
 const riCols = `id, test_code, test_name, sex, age_groups, analyzer, to_char(period_from,'YYYY-MM-DD'),
-	to_char(period_to,'YYYY-MM-DD'), params, status, error, created_by, created_at, finished_at`
+	to_char(period_to,'YYYY-MM-DD'), params, status, error, created_by, created_at, finished_at, equipment_id, equipment_code`
 
 func scanRIStudy(row pgx.Row, withResult bool) (*riStudy, error) {
 	var st riStudy
+	var eqID *int64
+	var eqCode string
 	dst := []any{&st.ID, &st.TestCode, &st.TestName, &st.Sex, &st.AgeGroups, &st.Analyzer, &st.PeriodFrom,
-		&st.PeriodTo, &st.Params, &st.Status, &st.Error, &st.CreatedBy, &st.CreatedAt, &st.FinishedAt}
+		&st.PeriodTo, &st.Params, &st.Status, &st.Error, &st.CreatedBy, &st.CreatedAt, &st.FinishedAt, &eqID, &eqCode}
 	var res []byte
 	if withResult {
 		dst = append(dst, &res)
@@ -69,6 +75,12 @@ func scanRIStudy(row pgx.Row, withResult bool) (*riStudy, error) {
 	}
 	if len(res) > 0 {
 		st.Result = res
+	}
+	if eqID != nil {
+		st.Equipment = &lis.EquipmentRef{ID: *eqID, Code: eqCode}
+		if st.Analyzer != nil {
+			st.Equipment.Name = *st.Analyzer
+		}
 	}
 	return &st, nil
 }
@@ -115,6 +127,18 @@ func validateRI(in *riCreateIn) (time.Time, time.Time, string) {
 			}
 		}
 	}
+	eq, err := report.NormalizeEquipment(in.Equipment)
+	if err != nil {
+		return time.Time{}, time.Time{}, "bad_equipment"
+	}
+	in.Equipment = eq
+	if eq != nil {
+		name := eq.Name
+		if name == "" {
+			name = eq.Code
+		}
+		in.Analyzer = &name
+	}
 	if in.Analyzer != nil {
 		a := strings.TrimSpace(*in.Analyzer)
 		if a == "" {
@@ -150,9 +174,15 @@ func (s *Server) createRIStudy(w http.ResponseWriter, r *http.Request) {
 	params, _ := json.Marshal(ri.Params{}.Normalize())
 	uid := claims(r).UID
 	var id int64
+	var eqID any
+	eqCode := ""
+	if in.Equipment != nil {
+		eqID, eqCode = in.Equipment.ID, in.Equipment.Code
+	}
 	err = s.DB.QueryRow(r.Context(), `INSERT INTO ri_studies (test_code, test_name, sex, age_groups, analyzer,
-		period_from, period_to, params, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-		in.TestCode, name, in.Sex, groups, in.Analyzer, df, dt, params, uid).Scan(&id)
+		period_from, period_to, params, created_by, equipment_id, equipment_code)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+		in.TestCode, name, in.Sex, groups, in.Analyzer, df, dt, params, uid, eqID, eqCode).Scan(&id)
 	if err != nil {
 		dbErr(w, err)
 		return
@@ -271,13 +301,22 @@ func (s *Server) runRI(ctx context.Context, id int64, uid *int64) (riRunOut, err
 		groupsRaw []byte
 		paramsRaw []byte
 		analyzer  *string
+		eqID      *int64
+		eqCode    string
 		df, dt    time.Time
 	)
 	err := s.DB.QueryRow(ctx, `UPDATE ri_studies SET status='running' WHERE id=$1
-		RETURNING test_code, sex, age_groups, params, analyzer, period_from, period_to`, id).
-		Scan(&out.testCode, &sex, &groupsRaw, &paramsRaw, &analyzer, &df, &dt)
+		RETURNING test_code, sex, age_groups, params, analyzer, period_from, period_to, equipment_id, equipment_code`, id).
+		Scan(&out.testCode, &sex, &groupsRaw, &paramsRaw, &analyzer, &df, &dt, &eqID, &eqCode)
 	if err != nil {
 		return out, err
+	}
+	var eq *lis.EquipmentRef
+	if eqID != nil {
+		eq = &lis.EquipmentRef{ID: *eqID, Code: eqCode}
+		if analyzer != nil {
+			eq.Name = *analyzer
+		}
 	}
 	var groups []ri.AgeGroup
 	if err := json.Unmarshal(groupsRaw, &groups); err != nil {
@@ -297,7 +336,7 @@ func (s *Server) runRI(ctx context.Context, id int64, uid *int64) (riRunOut, err
 	for _, g := range groups {
 		for _, m := range riMonths(df, dt) {
 			t0 := time.Now()
-			resp, _, e := cli.Fetch(ctx, lis.Query{TestCode: out.testCode, Sex: sex, AgeFrom: g.Min, AgeTo: g.Max, DateFrom: m[0], DateTo: m[1]})
+			resp, _, e := cli.Fetch(ctx, lis.Query{TestCode: out.testCode, Sex: sex, AgeFrom: g.Min, AgeTo: g.Max, DateFrom: m[0], DateTo: m[1], Equipment: eq})
 			ev := applog.QueryEvent{UserID: uid, Kind: "lis_stats", TestCode: out.testCode, Duration: time.Since(t0), Success: e == nil,
 				Params: map[string]any{"riStudyId": id, "sex": sex, "ageFrom": g.Min, "ageTo": g.Max,
 					"dateFrom": m[0].Format("2006-01-02"), "dateTo": m[1].Format("2006-01-02")}}
@@ -313,7 +352,9 @@ func (s *Server) runRI(ctx context.Context, id int64, uid *int64) (riRunOut, err
 	}
 	out.n = len(obs)
 	in := ri.Input{Groups: groups, Obs: obs, Params: params}
-	if analyzer != nil {
+	// При выбранном приборе данные уже отфильтрованы по нему (EquipmentId + FilterEquipment),
+	// фильтр по названию не нужен: название в справочнике может отличаться от values[].equipment.
+	if analyzer != nil && eq == nil {
 		in.Analyzer = *analyzer
 	}
 	res := ri.Analyze(in)

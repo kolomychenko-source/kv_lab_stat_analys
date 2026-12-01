@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
-import type { Report } from '../lib/types';
+import type { EquipmentRef, Report } from '../lib/types';
+import { equipmentLabel } from '../lib/types';
 import { t } from '../i18n';
 import { fmtDate, fmtDateTime, isoDate, sexLabel } from '../lib/format';
 import { useAgeRanges, useIsAdmin, useTests } from '../lib/hooks';
@@ -11,6 +12,7 @@ import Modal from '../components/Modal';
 import { ActionField, ErrorBox, Field, PageHeader, StatusTag } from '../components/ui';
 import { AgeRangePicker, SexSelect, TestPicker } from '../components/Pickers';
 import { OutlierFields, OutlierOpts } from '../components/ChartControls';
+import EquipmentPicker from '../components/EquipmentPicker';
 import { Play, Plus, Trash2, X } from 'lucide-react';
 
 function NewReportModal({ onClose }: { onClose: () => void }) {
@@ -26,9 +28,10 @@ function NewReportModal({ onClose }: { onClose: () => void }) {
   const [dateTo, setDateTo] = useState(isoDate(today));
   const [ageRangeIds, setAgeRangeIds] = useState<number[]>([]);
   const [title, setTitle] = useState('');
+  const [equipment, setEquipment] = useState<EquipmentRef | null>(null);
   const [opts, setOpts] = useState<OutlierOpts>({ outlierMethod: 'none', outlierK: 0, minDailyN: 0 });
   const m = useMutation({
-    mutationFn: async () => (await api.post<{ id: number }>('/reports', { testId, sex, dateFrom, dateTo, ageRangeIds, title, ...opts })).data,
+    mutationFn: async () => (await api.post<{ id: number }>('/reports', { testId, sex, dateFrom, dateTo, ageRangeIds, title, equipment, ...opts })).data,
     onSuccess: (d) => { qc.invalidateQueries({ queryKey: ['reports'] }); onClose(); nav(`/reports/${d.id}`); },
   });
   return (
@@ -44,6 +47,7 @@ function NewReportModal({ onClose }: { onClose: () => void }) {
           <Field label={t('reports.dateFrom')}><input type="date" className="input" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} /></Field>
           <Field label={t('reports.dateTo')}><input type="date" className="input" value={dateTo} onChange={(e) => setDateTo(e.target.value)} /></Field>
         </div>
+        <Field label={t('reports.equipment')} hint={t('reports.equipmentHint')}><EquipmentPicker value={equipment} onChange={setEquipment} /></Field>
         <Field label={t('reports.ageRanges')}><AgeRangePicker ranges={ranges.data ?? []} value={ageRangeIds} onChange={setAgeRangeIds} /></Field>
         <div className="form-grid grid-cols-3"><OutlierFields value={opts} onChange={setOpts} /></div>
         <Field label={t('reports.title')} hint={t('reports.titleHint')}><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
@@ -74,6 +78,7 @@ export default function Reports() {
     { key: 'title', title: t('reports.colTitle'), render: (r) => <span className="font-semibold">{r.title || `${r.testCode}`}</span> },
     { key: 'test', title: t('reports.colTest'), render: (r) => <span>{r.testCode} <span className="text-muted">{r.testName}</span></span> },
     { key: 'sex', title: t('reports.colSex'), render: (r) => sexLabel(r.sex) },
+    { key: 'equipment', title: t('reports.colEquipment'), render: (r) => r.equipment ? equipmentLabel(r.equipment) : <span className="text-muted">{t('equipment.all')}</span> },
     { key: 'period', title: t('reports.colPeriod'), render: (r) => `${fmtDate(r.dateFrom)} — ${fmtDate(r.dateTo)}` },
     { key: 'source', title: t('reports.colSource'), render: (r) => t(`source.${r.source || 'manual'}`) },
     { key: 'status', title: t('reports.colStatus'), render: (r) => <StatusTag status={r.status} /> },

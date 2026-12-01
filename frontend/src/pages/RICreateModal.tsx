@@ -3,13 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Play, Plus, Trash2, X } from 'lucide-react';
 import { api } from '../lib/api';
-import type { RIAgeGroup } from '../lib/types';
+import type { EquipmentRef, RIAgeGroup } from '../lib/types';
 import { t } from '../i18n';
 import { fmtDate, isoDate } from '../lib/format';
 import { useTests } from '../lib/hooks';
 import Modal from '../components/Modal';
 import { ErrorBox, Field } from '../components/ui';
 import { TestPicker } from '../components/Pickers';
+import EquipmentPicker from '../components/EquipmentPicker';
 
 // Возрастные группы по умолчанию (женщины — с границей ~50 лет для постменопаузы)
 const DEFAULT_GROUPS: Record<number, RIAgeGroup[]> = {
@@ -55,7 +56,7 @@ export default function RICreateModal({ onClose }: { onClose: () => void }) {
   const [months, setMonths] = useState(12);
   const [periodTo, setPeriodTo] = useState(isoDate(new Date()));
   const [groups, setGroups] = useState<FormGroup[]>(cloneGroups(2));
-  const [analyzer, setAnalyzer] = useState('');
+  const [equipment, setEquipment] = useState<EquipmentRef | null>(null);
 
   // Начало периода: конец минус N месяцев плюс один день (период включительно)
   const periodFrom = (() => {
@@ -73,7 +74,7 @@ export default function RICreateModal({ onClose }: { onClose: () => void }) {
 
   const m = useMutation({
     mutationFn: async () => (await api.post<{ id: number; status: string }>('/ri/studies', {
-      testCode: test?.code, sex, periodFrom, periodTo, analyzer: analyzer.trim() || null,
+      testCode: test?.code, sex, periodFrom, periodTo, equipment,
       ageGroups: groups.map((g): RIAgeGroup => ({
         min: g.min, max: g.max, label: g.label.trim() || (g.max >= 120 ? `${g.min}+` : `${g.min}–${g.max}`),
         manufLow: num(g.mLow) ?? null, manufHigh: num(g.mHigh) ?? null,
@@ -107,7 +108,7 @@ export default function RICreateModal({ onClose }: { onClose: () => void }) {
           <Field label={t('ri.form.periodTo')}><input type="date" className="input" value={periodTo} onChange={(e) => setPeriodTo(e.target.value)} /></Field>
         </div>
         <Field label={t('ri.form.analyzer')} hint={t('ri.form.analyzerHint')}>
-          <input className="input" value={analyzer} onChange={(e) => setAnalyzer(e.target.value)} placeholder={t('ri.form.analyzerPlaceholder')} />
+          <EquipmentPicker value={equipment} onChange={setEquipment} />
         </Field>
         <div className="grid gap-2">
           <div className="flex items-center justify-between gap-2">

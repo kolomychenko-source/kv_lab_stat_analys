@@ -41,7 +41,7 @@ export default function RIList() {
     { key: 'sex', title: t('ri.col.sex'), render: (r) => sexLabel(r.sex) },
     { key: 'groups', title: t('ri.col.groups'), render: (r) => (r.ageGroups ?? []).map((g) => g.label || `${g.min}–${g.max}`).join(', ') },
     { key: 'period', title: t('ri.col.period'), render: (r) => `${fmtDate(r.periodFrom)} — ${fmtDate(r.periodTo)}` },
-    { key: 'analyzer', title: t('ri.col.analyzer'), render: (r) => r.analyzer || <span className="text-muted">{t('ri.analyzerAll')}</span> },
+    { key: 'analyzer', title: t('ri.col.analyzer'), render: (r) => r.analyzer ? <span>{r.analyzer}{r.equipment?.code ? <span className="text-muted"> ({r.equipment.code})</span> : null}</span> : <span className="text-muted">{t('ri.analyzerAll')}</span> },
     { key: 'created', title: t('ri.col.created'), render: (r) => fmtDateTime(r.createdAt) },
     { key: 'status', title: t('ri.col.status'), render: (r) => <RIStatusIcon status={r.status} /> },
     {

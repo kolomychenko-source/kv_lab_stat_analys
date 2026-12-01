@@ -112,6 +112,7 @@
 | `outlierMethod` | string | `none` (нет), `iqr` (Тьюки), `mad` (Хэмпел) |
 | `outlierK` | float | Множитель: 0 = авто (1.5 для IQR, 3.0 для MAD) |
 | `minDailyN` | int | Минимум результатов в день; дни с меньшим N исключаются из дневной динамики |
+| `equipment` | object | Необязательно: прибор из справочника ЛИС (`GET /api/lis/equipment`) — `{id, code, name}`. Если задан, в каждый запрос к ЛИС добавляется `EquipmentId`, а ответ дополнительно фильтруется по прибору на стороне сервиса. Без поля — все приборы |
 
 Параметры `outlier_method`, `outlier_k`, `min_daily_n` можно передавать также в query.
 
@@ -119,7 +120,9 @@
 
 Каждый возрастной диапазон — отдельный запрос к ЛИС с одной парой `AgeFrom`/`AgeTo`; при `sex=0` на каждый диапазон выполняются два запроса (`Sex=1` и `Sex=2`). При ошибке ЛИС в журнал (модуль `lis`) пишутся параметры отчёта, HTTP-статус, URL (без ключа), время ответа, `Content-Type`, `X-Request-Id` и первые 4000 символов тела ответа.
 
-**Ошибки:** `bad_json`, `bad_date_from`, `bad_date_to`, `bad_period`, `bad_sex`, `no_age_ranges`, `bad_outlier_k`, `bad_min_daily_n`, `test_not_found`
+**Ошибки:** `bad_json`, `bad_date_from`, `bad_date_to`, `bad_period`, `bad_sex`, `no_age_ranges`, `bad_outlier_k`, `bad_min_daily_n`, `bad_equipment` (id ≤ 0), `test_not_found`
+
+В ответах `GET /api/reports` и `GET /api/reports/{id}` поле `equipment` — `{id, code, name}` выбранного прибора или `null` (все приборы).
 
 ### GET /api/reports/{id}
 Получить отчёт с полными данными (items, stats, observations).
@@ -187,6 +190,17 @@
 
 **Поля расписания:** `name`, `testId`, `sex`, `ageRangeIds`, `periodType` (`prev_week`/`prev_month`/`last_7_days`/`last_14_days`/`last_30_days`), `cronExpr` (5 полей), `isActive`
 
+## Справочник приборов ЛИС
+
+### GET /api/lis/equipment
+Список анализаторов из ЛИС (метод `get_lis_equipment`, настройка `lis_equipment_method`). Требует авторизации. Ответ кэшируется на сервере на 5 минут (ключ — URL ЛИС, метод, поиск, `only_active`).
+
+**Query:** `search` — поиск по коду/названию (передаётся в ЛИС как `Search`); `only_active` — `1` (по умолчанию) / `0` (передаётся как `OnlyActive`).
+
+**Ответ 200:** массив `[{ "id": 167778411, "code": "54", "name": "Alifax Roller-20", "model": "", "producer": "", "removed": false, "disabled": false }]`
+
+Ошибки: `lis_url_not_set` (400); ошибка ЛИС — 502 `{error: "lis_request_failed", details}`. Запрос пишется в журнал запросов (kind `lis_equipment`).
+
 ## Референсные интервалы (РИ-1, РИ-2)
 
 Расчёт собственных P2,5/P97,5 по данным ЛИС и сравнение с нормами производителя (`normLow`/`normHigh` из values[]). Методика — [REFERENCE_INTERVALS_DESIGN.md](REFERENCE_INTERVALS_DESIGN.md). Расчёт идёт в фоне: данные загружаются из ЛИС помесячно по каждой возрастной группе (`get_lis_test_stats_by_sex_age`, kind `lis_stats` с `riStudyId` в params), итог фиксируется событием kind `ri_study`.
@@ -197,20 +211,21 @@
 ```json
 { "testCode": "64-01", "sex": 2, "periodFrom": "2025-12-01", "periodTo": "2026-11-30",
   "ageGroups": [{ "min": 18, "max": 29, "label": "18–29", "manufLow": 0.35, "manufHigh": 2.6 }, { "min": 60, "max": 120, "label": "60+" }],
-  "analyzer": "Cobas e411" }
+  "equipment": { "id": 167778411, "code": "54", "name": "Alifax Roller-20" } }
 ```
 
 - `sex` — 1 или 2 (оба пола не допускаются); период — не более 24 мес. (731 день);
 - `ageGroups` — 1–10 непересекающихся групп, возраст 0–120, `min ≤ max`;
 - `manufLow` / `manufHigh` — необязательные границы РИ производителя для группы (число ≥ 0; можно задать одну или обе; при обеих `manufLow < manufHigh`, иначе `bad_manuf_ref`). Если граница задана, широкое отсечение по этой стороне (×/÷ `cutFactor`) считается от неё вместо нормы ЛИС, и в результат группы добавляется `manuf`;
-- `analyzer` — необязательный фильтр по названию анализатора (`values[].equipment` KVAPI; в старом формате — `analyzer`); без него расчёт ведётся отдельно по каждому анализатору (значения без анализатора — отдельная группа «не указан»).
+- `equipment` — необязательно: прибор из справочника ЛИС (`GET /api/lis/equipment`), `{id, code, name}`. Если задан, запросы к ЛИС идут с `EquipmentId`, `analyzer` исследования = название прибора. Без него расчёт ведётся отдельно по каждому анализатору (значения без анализатора — отдельная группа «не указан»);
+- `analyzer` — устаревший фильтр по названию анализатора (`values[].equipment`); по-прежнему принимается, если `equipment` не задан.
 
-**Ответ 202:** `{ "id": 1, "status": "pending" }`. Ошибки: `bad_test_code`, `bad_sex`, `bad_date_from`, `bad_date_to`, `bad_period`, `bad_age_groups`, `age_groups_overlap`, `bad_manuf_ref` (400), `test_not_found` (404).
+**Ответ 202:** `{ "id": 1, "status": "pending" }`. Ошибки: `bad_test_code`, `bad_sex`, `bad_date_from`, `bad_date_to`, `bad_period`, `bad_age_groups`, `age_groups_overlap`, `bad_manuf_ref`, `bad_equipment` (400), `test_not_found` (404).
 
 ### GET /api/ri/studies
 Список исследований (без результата), новые сверху, до 500.
 
-**Ответ 200:** `{ "items": [{ "id", "testCode", "testName", "sex", "ageGroups", "analyzer", "periodFrom", "periodTo", "params", "status", "error", "createdBy", "createdAt", "finishedAt" }], "total" }`. `status`: `pending` | `running` | `done` | `error` (`error: "interrupted"` — расчёт прерван перезапуском сервера).
+**Ответ 200:** `{ "items": [{ "id", "testCode", "testName", "sex", "ageGroups", "analyzer", "equipment", "periodFrom", "periodTo", "params", "status", "error", "createdBy", "createdAt", "finishedAt" }], "total" }`. `status`: `pending` | `running` | `done` | `error` (`error: "interrupted"` — расчёт прерван перезапуском сервера).
 
 ### GET /api/ri/studies/{id}
 Карточка исследования + `result` (после `done`):
@@ -384,12 +399,17 @@
 
 Запросы к ЛИС выполняются только с бэкенда, ключ передаётся в заголовке `Authorization: Bearer <lis_api_key>`.
 
+### get_lis_equipment
+Справочник приборов. **URL:** `GET /api/v1/query?method=get_lis_equipment&OnlyActive=1&Search=`
+
+**Ответ:** массив `[{id (int64), code, name, model, producer, removed (0/1), disabled (0/1)}]`; принимаются также обёртки `{"result_type":"raw_json","data":[...]}` и `[{"result":"<json-строка>"}]`, текстовый префикс перед JSON.
+
 ### get_lis_test_stats_by_sex_age
 Возвращает статистику результатов пациентов по тесту, полу и возрасту.
 
 **URL:** `GET /api/v1/query?method=get_lis_test_stats_by_sex_age&TestCode=10-22F&Sex=2&AgeFrom=18&AgeTo=49&DateFrom=01.01.2026&DateTo=07.01.2026`
 
-**Параметры:** `TestCode`, `Sex` (1/2, обязателен; при «оба пола» сервис делает два запроса — Sex=1 и Sex=2 — и объединяет ответы), `AgeFrom`, `AgeTo`, `DateFrom`/`DateTo` (dd.MM.yyyy)
+**Параметры:** `TestCode`, `Sex` (1/2, обязателен; при «оба пола» сервис делает два запроса — Sex=1 и Sex=2 — и объединяет ответы), `AgeFrom`, `AgeTo`, `DateFrom`/`DateTo` (dd.MM.yyyy), `EquipmentId` (необязательно — фильтр по прибору). Что передавать в `EquipmentId` — `id` или `code` прибора из `get_lis_equipment`, — задаёт настройка `lis_equipment_param` (`id` по умолчанию / `code`). **Открытый вопрос к KVAPI:** в примере запроса `EquipmentId=54` совпадает с `code` прибора «Alifax Roller-20» (id 167778411), а `byEquipment[].equipmentId` в ответе — числовой id; нужно подтвердить семантику и при необходимости переключить настройку.
 
 **Ответ:** Текстовый префикс + JSON-объект с полями:
 - `filterParams` — переданные фильтры (объект `{testCode, testName, sex, ageFrom, ageTo, dateFrom, dateTo}`; строка тоже принимается). Ответ может быть обёрнут: `{"result_type":"raw_json","data":{...}}`
