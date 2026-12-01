@@ -215,7 +215,6 @@ var settingDescriptions = map[string]string{
 	"lis_api_method":                "Метод статистики по полу/возрасту",
 	"lis_tests_method":              "Метод получения списка тестов",
 	"lis_equipment_method":          "Метод справочника приборов",
-	"lis_equipment_param":           "Что передавать в EquipmentId (id или code)",
 	"lis_timeout_sec":               "Таймаут запроса к ЛИС, с",
 	"lis_test_code":                 "Код теста для проверки соединения",
 	"ldap_enabled":                  "Вход через LDAP/AD включён",

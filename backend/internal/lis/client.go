@@ -79,8 +79,6 @@ type Client struct {
 	APIKey  string
 	Method  string
 	HTTP    *http.Client
-	// EquipmentByCode — передавать в EquipmentId code прибора вместо id (настройка lis_equipment_param=code).
-	EquipmentByCode bool
 }
 
 func New(baseURL, apiKey, method string, timeout time.Duration) *Client {
@@ -131,7 +129,7 @@ func (c *Client) BuildURL(q Query) (string, error) {
 		v.Set("Sex", strconv.Itoa(q.Sex))
 	}
 	v.Set("TestCode", q.TestCode)
-	if p := q.Equipment.Param(c.EquipmentByCode); p != "" {
+	if p := q.Equipment.Param(); p != "" {
 		v.Set("EquipmentId", p)
 	}
 	u.RawQuery = v.Encode()

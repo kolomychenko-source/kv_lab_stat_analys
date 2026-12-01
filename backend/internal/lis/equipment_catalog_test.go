@@ -43,19 +43,16 @@ func TestListEquipmentRequest(t *testing.T) {
 	}
 }
 
-func TestEquipmentParamIDOrCode(t *testing.T) {
+func TestEquipmentParamIsID(t *testing.T) {
 	ref := &EquipmentRef{ID: 167778411, Code: "54"}
-	if ref.Param(false) != "167778411" {
-		t.Fatalf("по умолчанию id: %s", ref.Param(false))
+	if ref.Param() != "167778411" {
+		t.Fatalf("EquipmentId должен быть id: %s", ref.Param())
 	}
-	if ref.Param(true) != "54" {
-		t.Fatalf("режим code: %s", ref.Param(true))
-	}
-	if (&EquipmentRef{ID: 7}).Param(true) != "7" {
-		t.Fatal("без code — id")
+	if (&EquipmentRef{Code: "54"}).Param() != "" {
+		t.Fatal("без id фильтр не передаётся")
 	}
 	var nilRef *EquipmentRef
-	if nilRef.Param(true) != "" {
+	if nilRef.Param() != "" {
 		t.Fatal("nil")
 	}
 }

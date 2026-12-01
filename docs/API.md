@@ -409,7 +409,7 @@
 
 **URL:** `GET /api/v1/query?method=get_lis_test_stats_by_sex_age&TestCode=10-22F&Sex=2&AgeFrom=18&AgeTo=49&DateFrom=01.01.2026&DateTo=07.01.2026`
 
-**Параметры:** `TestCode`, `Sex` (1/2, обязателен; при «оба пола» сервис делает два запроса — Sex=1 и Sex=2 — и объединяет ответы), `AgeFrom`, `AgeTo`, `DateFrom`/`DateTo` (dd.MM.yyyy), `EquipmentId` (необязательно — фильтр по прибору). Что передавать в `EquipmentId` — `id` или `code` прибора из `get_lis_equipment`, — задаёт настройка `lis_equipment_param` (`id` по умолчанию / `code`). **Открытый вопрос к KVAPI:** в примере запроса `EquipmentId=54` совпадает с `code` прибора «Alifax Roller-20» (id 167778411), а `byEquipment[].equipmentId` в ответе — числовой id; нужно подтвердить семантику и при необходимости переключить настройку.
+**Параметры:** `TestCode`, `Sex` (1/2, обязателен; при «оба пола» сервис делает два запроса — Sex=1 и Sex=2 — и объединяет ответы), `AgeFrom`, `AgeTo`, `DateFrom`/`DateTo` (dd.MM.yyyy), `EquipmentId` (необязательно — фильтр по прибору). В `EquipmentId` передаётся числовой `id` прибора из `get_lis_equipment` (например, `EquipmentId=167781188` для «Alifax HBL»), не `code`; это тот же идентификатор, что `byEquipment[].equipmentId` в ответе.
 
 **Ответ:** Текстовый префикс + JSON-объект с полями:
 - `filterParams` — переданные фильтры (объект `{testCode, testName, sex, ageFrom, ageTo, dateFrom, dateTo}`; строка тоже принимается). Ответ может быть обёрнут: `{"result_type":"raw_json","data":{...}}`

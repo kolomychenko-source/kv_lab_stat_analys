@@ -35,21 +35,13 @@ type EquipmentRef struct {
 	Name string `json:"name,omitempty"`
 }
 
-// Param — значение параметра EquipmentId для KVAPI: byCode=false — id прибора
-// (как equipmentId в byEquipment), byCode=true — code прибора (настройка lis_equipment_param).
-// ОТКРЫТЫЙ ВОПРОС к KVAPI: в примере запроса EquipmentId=54 совпадает с code
-// («Alifax Roller-20», id=167778411), поэтому режим вынесен в настройку.
-func (e *EquipmentRef) Param(byCode bool) string {
-	if e == nil {
+// Param — значение параметра EquipmentId для KVAPI: числовой id прибора из get_lis_equipment
+// (тот же, что equipmentId в byEquipment; подтверждено разработчиками KVAPI). Пусто — без фильтра.
+func (e *EquipmentRef) Param() string {
+	if e == nil || e.ID <= 0 {
 		return ""
 	}
-	if byCode && strings.TrimSpace(e.Code) != "" {
-		return strings.TrimSpace(e.Code)
-	}
-	if e.ID > 0 {
-		return strconv.FormatInt(e.ID, 10)
-	}
-	return strings.TrimSpace(e.Code)
+	return strconv.FormatInt(e.ID, 10)
 }
 
 // ListEquipment возвращает справочник приборов ЛИС (onlyActive — только действующие).

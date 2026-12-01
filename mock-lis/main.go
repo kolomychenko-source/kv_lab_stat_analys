@@ -2,7 +2,7 @@
 //
 //	GET /api/v1/query?method=get_lis_tests&Search=<часть кода или названия>
 //	GET /api/v1/query?method=get_lis_equipment&OnlyActive=1&Search=<часть названия или кода>
-//	GET /api/v1/query?method=get_lis_test_stats_by_sex_age&TestCode=..&AgeFrom=..&AgeTo=..&DateFrom=dd.MM.yyyy&DateTo=dd.MM.yyyy[&Sex=1|2][&EquipmentId=<id или code>]
+//	GET /api/v1/query?method=get_lis_test_stats_by_sex_age&TestCode=..&AgeFrom=..&AgeTo=..&DateFrom=dd.MM.yyyy&DateTo=dd.MM.yyyy[&Sex=1|2][&EquipmentId=<id прибора>]
 //
 // Данные детерминированные: для каждого теста и дня генерируется один и тот же набор пациентов,
 // поэтому разные возрастные диапазоны — срезы одной выборки. В неделях с номером, кратным 4,
@@ -175,14 +175,14 @@ func catalogEquipment() []lisEquipment {
 		lisEquipment{ID: 160000001, Code: "12", Name: "Sysmex XN-1000 (списан)", Disabled: 1})
 }
 
-// matchEquipment — подходит ли прибор под параметр EquipmentId (принимается и id, и code).
+// matchEquipment — подходит ли прибор под параметр EquipmentId (id прибора, как в KVAPI).
 func matchEquipment(name, param string) bool {
 	if param == "" {
 		return true
 	}
 	for _, e := range equipment {
 		if e.Name == name {
-			return strconv.FormatInt(e.ID, 10) == param || e.Code == param
+			return strconv.FormatInt(e.ID, 10) == param
 		}
 	}
 	return false

@@ -2,8 +2,7 @@
 -- Справочник приборов ЛИС (get_lis_equipment) и фильтр по прибору (параметр EquipmentId KVAPI)
 
 INSERT INTO system_settings (key, value, is_secret) VALUES
-    ('lis_equipment_method', 'get_lis_equipment', FALSE),
-    ('lis_equipment_param', 'id', FALSE)   -- что передавать в EquipmentId: id | code
+    ('lis_equipment_method', 'get_lis_equipment', FALSE)
 ON CONFLICT (key) DO NOTHING;
 
 -- Прибор, выбранный при создании отчёта (NULL = все приборы)
@@ -34,4 +33,4 @@ DROP INDEX IF EXISTS reports_equipment_idx;
 ALTER TABLE reports DROP COLUMN IF EXISTS equipment_name;
 ALTER TABLE reports DROP COLUMN IF EXISTS equipment_code;
 ALTER TABLE reports DROP COLUMN IF EXISTS equipment_id;
-DELETE FROM system_settings WHERE key IN ('lis_equipment_method', 'lis_equipment_param');
+DELETE FROM system_settings WHERE key = 'lis_equipment_method';

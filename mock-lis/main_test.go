@@ -90,7 +90,7 @@ func TestStatsByEquipment(t *testing.T) {
 	}
 }
 
-// Справочник приборов get_lis_equipment и фильтр EquipmentId (по id или code).
+// Справочник приборов get_lis_equipment и фильтр EquipmentId (по id прибора).
 func TestEquipmentCatalogAndFilter(t *testing.T) {
 	h := handler("")
 	var all, active, found []lisEquipment
@@ -102,7 +102,10 @@ func TestEquipmentCatalogAndFilter(t *testing.T) {
 	}
 	base := "/api/v1/query?method=get_lis_test_stats_by_sex_age&TestCode=10-D&AgeFrom=18&AgeTo=99&Sex=2&DateFrom=16.11.2026&DateTo=22.11.2026"
 	full := unwrapStats(t, get(t, h, base, "k").Body.Bytes())
-	for _, p := range []string{"103842204", "48"} {
+	if r := unwrapStats(t, get(t, h, base+"&EquipmentId=48", "k").Body.Bytes()); r.Count != 0 {
+		t.Fatalf("code вместо id не должен находить прибор: %d", r.Count)
+	}
+	for _, p := range []string{"103842204"} {
 		r := unwrapStats(t, get(t, h, base+"&EquipmentId="+p, "k").Body.Bytes())
 		if len(r.ByEquipment) != 1 || r.ByEquipment[0].EquipmentID != 103842204 || r.Count != r.ByEquipment[0].Count || r.Count == 0 || r.Count >= full.Count {
 			t.Fatalf("фильтр %s: count=%d by=%+v", p, r.Count, r.ByEquipment)
@@ -113,7 +116,7 @@ func TestEquipmentCatalogAndFilter(t *testing.T) {
 			}
 		}
 	}
-	if r := unwrapStats(t, get(t, h, base+"&EquipmentId=54", "k").Body.Bytes()); r.Count != 0 {
+	if r := unwrapStats(t, get(t, h, base+"&EquipmentId=167778411", "k").Body.Bytes()); r.Count != 0 {
 		t.Fatalf("прибор без результатов: %d", r.Count)
 	}
 }

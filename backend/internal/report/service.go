@@ -273,7 +273,6 @@ func LISClient(cfg map[string]string) (*lis.Client, error) {
 	}
 	t := settings.Int(cfg, "lis_timeout_sec", 60)
 	c := lis.New(cfg["lis_api_url"], cfg["lis_api_key"], cfg["lis_api_method"], time.Duration(t)*time.Second)
-	c.EquipmentByCode = strings.EqualFold(strings.TrimSpace(cfg["lis_equipment_param"]), "code")
 	return c, nil
 }
 
