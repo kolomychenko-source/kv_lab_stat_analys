@@ -257,3 +257,87 @@ func TestResultJSONDegenerate(t *testing.T) {
 		t.Fatalf("ошибка сериализации: %v", err)
 	}
 }
+
+// Отсечение ×k/÷k считается от границ производителя, если они заданы, иначе — от нормы ЛИС.
+func TestPrecutUsesManufBounds(t *testing.T) {
+	lo, hi := 1.0, 10.0
+	var obs []Obs
+	for i := 0; i < 50; i++ {
+		obs = append(obs, Obs{Age: 30, Value: 5, NormLow: &lo, NormHigh: &hi})
+	}
+	obs = append(obs, Obs{Age: 30, Value: 20, NormLow: &lo, NormHigh: &hi})  // < 3·10, но > 3·5
+	obs = append(obs, Obs{Age: 30, Value: 0.5, NormLow: &lo, NormHigh: &hi}) // > 1/3, но < 2/3
+	res := Analyze(Input{Groups: []AgeGroup{{Min: 18, Max: 60}}, Obs: obs})
+	g := res.Sets[0].Groups[0]
+	if g.NCut != 0 || g.CutHighBasis != "lis" || g.Manuf != nil {
+		t.Fatalf("без производителя: nCut=%d basis=%s manuf=%v", g.NCut, g.CutHighBasis, g.Manuf)
+	}
+	ml, mh := 2.0, 5.0
+	res = Analyze(Input{Groups: []AgeGroup{{Min: 18, Max: 60, ManufLow: &ml, ManufHigh: &mh}}, Obs: obs})
+	g = res.Sets[0].Groups[0]
+	if g.NCut != 2 || g.CutHighBasis != "manuf" || g.CutLowBasis != "manuf" {
+		t.Fatalf("с производителем: nCut=%d low=%s high=%s, ожидается 2 manuf manuf", g.NCut, g.CutLowBasis, g.CutHighBasis)
+	}
+	// задана только верхняя — нижнее отсечение от ЛИС
+	res = Analyze(Input{Groups: []AgeGroup{{Min: 18, Max: 60, ManufHigh: &mh}}, Obs: obs})
+	g = res.Sets[0].Groups[0]
+	if g.NCut != 1 || g.CutLowBasis != "lis" || g.CutHighBasis != "manuf" {
+		t.Fatalf("только верхняя: nCut=%d low=%s high=%s", g.NCut, g.CutLowBasis, g.CutHighBasis)
+	}
+	if g.Manuf == nil || g.Manuf.ConclusionLow != "no_norm" || !math.IsNaN(float64(g.Manuf.Low)) {
+		t.Fatalf("сравнение с производителем без нижней границы: %+v", g.Manuf)
+	}
+}
+
+// Сравнение с производителем: заниженная граница производителя → manuf_too_low; ЛИС при этом согласуется.
+func TestManufCompare(t *testing.T) {
+	xs := lognormal(1000, 41)
+	lo, hi := trueLow, trueHigh
+	var obs []Obs
+	for _, v := range xs {
+		obs = append(obs, Obs{Age: 30, Value: v, NormLow: &lo, NormHigh: &hi})
+	}
+	ml, mh := trueLow, trueHigh*0.7
+	res := Analyze(Input{Groups: []AgeGroup{{Min: 18, Max: 60, ManufLow: &ml, ManufHigh: &mh}}, Obs: obs})
+	g := res.Sets[0].Groups[0]
+	if g.Compare.Conclusion != "agrees" {
+		t.Errorf("ЛИС: вывод %s, ожидается agrees", g.Compare.Conclusion)
+	}
+	m := g.Manuf
+	if m == nil {
+		t.Fatal("нет сравнения с производителем")
+	}
+	if m.Conclusion != "manuf_too_low" || m.ConclusionLow != "agrees" {
+		t.Errorf("производитель: верх %s, низ %s; ожидается manuf_too_low / agrees", m.Conclusion, m.ConclusionLow)
+	}
+	if !(float64(m.BiasHigh) > 0) || !(float64(m.PctAboveHigh) > 5) || !(float64(m.PValue) < 0.001) {
+		t.Errorf("смещение %v, %% выше %v, p %v", m.BiasHigh, m.PctAboveHigh, m.PValue)
+	}
+	if m.NAboveHigh <= g.Compare.NAboveHigh {
+		t.Errorf("выше границы производителя (%d) должно быть больше, чем выше ЛИС (%d)", m.NAboveHigh, g.Compare.NAboveHigh)
+	}
+	if _, err := json.Marshal(res); err != nil {
+		t.Fatalf("сериализация: %v", err)
+	}
+}
+
+func TestValidateManuf(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	cases := []struct {
+		g    AgeGroup
+		want string
+	}{
+		{AgeGroup{}, ""},
+		{AgeGroup{ManufLow: f(0)}, ""},
+		{AgeGroup{ManufHigh: f(3)}, ""},
+		{AgeGroup{ManufLow: f(1), ManufHigh: f(3)}, ""},
+		{AgeGroup{ManufLow: f(3), ManufHigh: f(3)}, "bad_manuf_ref"},
+		{AgeGroup{ManufLow: f(-0.1)}, "bad_manuf_ref"},
+		{AgeGroup{ManufHigh: f(math.Inf(1))}, "bad_manuf_ref"},
+	}
+	for i, c := range cases {
+		if got := c.g.ValidateManuf(); got != c.want {
+			t.Errorf("случай %d: %q, ожидается %q", i, got, c.want)
+		}
+	}
+}

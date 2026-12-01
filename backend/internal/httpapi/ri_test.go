@@ -31,6 +31,10 @@ func TestValidateRI(t *testing.T) {
 		"bad_age_groups":     func(i *riCreateIn) { i.AgeGroups = nil },
 		"age_groups_overlap": func(i *riCreateIn) { i.AgeGroups[1].Min = 29 },
 		"bad_test_code":      func(i *riCreateIn) { i.TestCode = " " },
+		"bad_manuf_ref": func(i *riCreateIn) {
+			lo, hi := 5.0, 2.0 // нижняя ≥ верхней
+			i.AgeGroups[0].ManufLow, i.AgeGroups[0].ManufHigh = &lo, &hi
+		},
 	}
 	for want, mod := range cases {
 		in := base()
@@ -38,5 +42,18 @@ func TestValidateRI(t *testing.T) {
 		if _, _, c := validateRI(&in); c != want {
 			t.Errorf("ожидался код %s, получен %q", want, c)
 		}
+	}
+}
+
+func TestValidateRIManufBounds(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	in := riCreateIn{TestCode: "64-01", Sex: 2, PeriodFrom: "2025-01-01", PeriodTo: "2025-12-31",
+		AgeGroups: []ri.AgeGroup{{Min: 18, Max: 29, ManufHigh: f(2.6)}, {Min: 30, Max: 39, ManufLow: f(0.35), ManufHigh: f(2.6)}}}
+	if _, _, c := validateRI(&in); c != "" {
+		t.Fatalf("одна или обе границы производителя допустимы, код %s", c)
+	}
+	in.AgeGroups[0].ManufHigh = f(-1)
+	if _, _, c := validateRI(&in); c != "bad_manuf_ref" {
+		t.Fatalf("отрицательная граница: ожидался bad_manuf_ref, получен %q", c)
 	}
 }

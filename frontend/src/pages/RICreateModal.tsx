@@ -23,13 +23,22 @@ const DEFAULT_GROUPS: Record<number, RIAgeGroup[]> = {
   ],
 };
 
-const cloneGroups = (sex: number) => DEFAULT_GROUPS[sex].map((g) => ({ ...g }));
+/** Строка формы: границы производителя хранятся строками (ввод десятичных с запятой). */
+type FormGroup = RIAgeGroup & { mLow: string; mHigh: string };
+const cloneGroups = (sex: number): FormGroup[] => DEFAULT_GROUPS[sex].map((g) => ({ ...g, mLow: '', mHigh: '' }));
+const num = (s: string): number | null | undefined => {
+  if (s.trim() === '') return null;
+  const v = Number(s.replace(',', '.'));
+  return Number.isFinite(v) ? v : undefined; // undefined — некорректный ввод
+};
 
 /** Проверка групп на клиенте (сервер проверяет то же самое). */
-function groupsError(groups: RIAgeGroup[]): string | null {
+function groupsError(groups: FormGroup[]): string | null {
   if (groups.length === 0 || groups.length > 10) return t('ri.form.groupsCount');
   for (const g of groups) {
     if (!Number.isFinite(g.min) || !Number.isFinite(g.max) || g.min < 0 || g.max > 120 || g.min > g.max) return t('ri.form.groupsBad');
+    const lo = num(g.mLow), hi = num(g.mHigh);
+    if (lo === undefined || hi === undefined || (lo != null && lo < 0) || (hi != null && hi < 0) || (lo != null && hi != null && lo >= hi)) return t('ri.form.manufBad');
   }
   for (let i = 0; i < groups.length; i++)
     for (let j = i + 1; j < groups.length; j++)
@@ -45,7 +54,7 @@ export default function RICreateModal({ onClose }: { onClose: () => void }) {
   const [sex, setSex] = useState(2);
   const [months, setMonths] = useState(12);
   const [periodTo, setPeriodTo] = useState(isoDate(new Date()));
-  const [groups, setGroups] = useState<RIAgeGroup[]>(cloneGroups(2));
+  const [groups, setGroups] = useState<FormGroup[]>(cloneGroups(2));
   const [analyzer, setAnalyzer] = useState('');
 
   // Начало периода: конец минус N месяцев плюс один день (период включительно)
@@ -58,14 +67,17 @@ export default function RICreateModal({ onClose }: { onClose: () => void }) {
   })();
 
   const changeSex = (v: number) => { setSex(v); setGroups(cloneGroups(v)); };
-  const setGroup = (i: number, patch: Partial<RIAgeGroup>) => setGroups(groups.map((g, k) => (k === i ? { ...g, ...patch } : g)));
+  const setGroup = (i: number, patch: Partial<FormGroup>) => setGroups(groups.map((g, k) => (k === i ? { ...g, ...patch } : g)));
   const gErr = groupsError(groups);
   const test = tests.data?.find((x) => x.id === testId);
 
   const m = useMutation({
     mutationFn: async () => (await api.post<{ id: number; status: string }>('/ri/studies', {
       testCode: test?.code, sex, periodFrom, periodTo, analyzer: analyzer.trim() || null,
-      ageGroups: groups.map((g) => ({ ...g, label: g.label.trim() || (g.max >= 120 ? `${g.min}+` : `${g.min}–${g.max}`) })),
+      ageGroups: groups.map((g): RIAgeGroup => ({
+        min: g.min, max: g.max, label: g.label.trim() || (g.max >= 120 ? `${g.min}+` : `${g.min}–${g.max}`),
+        manufLow: num(g.mLow) ?? null, manufHigh: num(g.mHigh) ?? null,
+      })),
     })).data,
     onSuccess: (d) => { qc.invalidateQueries({ queryKey: ['ri-studies'] }); onClose(); nav(`/ri/${d.id}`); },
   });
@@ -103,13 +115,15 @@ export default function RICreateModal({ onClose }: { onClose: () => void }) {
             <div className="flex gap-2">
               <button type="button" className="btn-secondary btn-sm" onClick={() => setGroups(cloneGroups(sex))}>{t('ri.form.groupsDefault')}</button>
               <button type="button" className="btn-secondary btn-sm" disabled={groups.length >= 10}
-                onClick={() => setGroups([...groups, { min: 18, max: 120, label: '' }])}><Plus className="icon-sm" />{t('ri.form.groupAdd')}</button>
+                onClick={() => setGroups([...groups, { min: 18, max: 120, label: '', mLow: '', mHigh: '' }])}><Plus className="icon-sm" />{t('ri.form.groupAdd')}</button>
             </div>
           </div>
           <table className="w-full text-[0.9286rem]">
             <thead><tr className="text-muted text-left">
               <th className="font-medium py-1">{t('ri.form.ageMin')}</th><th className="font-medium py-1">{t('ri.form.ageMax')}</th>
-              <th className="font-medium py-1">{t('ri.form.groupLabel')}</th><th />
+              <th className="font-medium py-1">{t('ri.form.groupLabel')}</th>
+              <th className="font-medium py-1" title={t('ri.form.manufHint')}>{t('ri.form.manufLow')}</th>
+              <th className="font-medium py-1" title={t('ri.form.manufHint')}>{t('ri.form.manufHigh')}</th><th />
             </tr></thead>
             <tbody>
               {groups.map((g, i) => (
@@ -117,6 +131,8 @@ export default function RICreateModal({ onClose }: { onClose: () => void }) {
                   <td className="pr-2 py-1"><input type="number" min={0} max={120} className="input input-sm" value={g.min} onChange={(e) => setGroup(i, { min: Number(e.target.value) })} /></td>
                   <td className="pr-2 py-1"><input type="number" min={0} max={120} className="input input-sm" value={g.max} onChange={(e) => setGroup(i, { max: Number(e.target.value) })} /></td>
                   <td className="pr-2 py-1"><input className="input input-sm" value={g.label} onChange={(e) => setGroup(i, { label: e.target.value })} /></td>
+                  <td className="pr-2 py-1"><input className="input input-sm" inputMode="decimal" placeholder="—" value={g.mLow} onChange={(e) => setGroup(i, { mLow: e.target.value })} /></td>
+                  <td className="pr-2 py-1"><input className="input input-sm" inputMode="decimal" placeholder="—" value={g.mHigh} onChange={(e) => setGroup(i, { mHigh: e.target.value })} /></td>
                   <td className="py-1 text-right">
                     <button type="button" className="btn-icon" title={t('common.delete')} disabled={groups.length <= 1}
                       onClick={() => setGroups(groups.filter((_, k) => k !== i))}><Trash2 className="icon-sm" /></button>
@@ -127,6 +143,7 @@ export default function RICreateModal({ onClose }: { onClose: () => void }) {
           </table>
           {gErr && <div className="text-[0.9286rem] text-danger">{gErr}</div>}
           <span className="field-hint">{t('ri.form.groupsHint')}</span>
+          <span className="field-hint">{t('ri.form.manufHint')}</span>
         </div>
         <ErrorBox error={m.error} />
       </div>

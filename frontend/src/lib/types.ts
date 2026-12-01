@@ -88,7 +88,7 @@ export interface DbStatsResponse { available: boolean; items: SlowQuery[] }
 
 // ---- Референсные интервалы (РИ-1 прямой метод, РИ-2 косвенный TML) ----
 export type RINum = number | null;
-export interface RIAgeGroup { min: number; max: number; label: string }
+export interface RIAgeGroup { min: number; max: number; label: string; manufLow?: number | null; manufHigh?: number | null }
 export interface RIWarning { level: 'info' | 'warn' | 'alert' | string; code: string; group?: string; params?: Record<string, string | number | null> }
 export interface RINonparam { low: RINum; high: RINum; lowCi: [RINum, RINum]; highCi: [RINum, RINum]; ciRatio: RINum; reliable: boolean; bootstrap: number }
 export interface RIParametric { method: 'boxcox' | 'horn_pesce' | string; lambda: RINum; shift: RINum; mean: RINum; sd: RINum; low: RINum; high: RINum; ad: RINum; adP: RINum; normal: boolean; tukeyOut: number }
@@ -102,6 +102,12 @@ export interface RIGroupResult {
   median: RINum; mean: RINum; sd: RINum; insufficient: boolean;
   lis: { low: RINum; high: RINum; spread: boolean; noNormN: number };
   nonparametric: RINonparam | null; parametric: RIParametric | null; compare: RICompare;
+  /** Сравнение с границами производителя (null — не заданы). */
+  manuf?: RIManufCompare | null; cutLowBasis?: 'manuf' | 'lis' | 'none' | string; cutHighBasis?: 'manuf' | 'lis' | 'none' | string;
+}
+export interface RIManufCompare {
+  low: RINum; high: RINum; biasLow: RINum; biasHigh: RINum; nAboveHigh: number; nBelowLow: number;
+  pctAboveHigh: RINum; pctBelowLow: RINum; chi2: RINum; pValue: RINum; conclusion: string; conclusionLow: string;
 }
 export interface RIPairTest { a: string; b: string; adjacent: boolean; dunnZ: RINum; dunnP: RINum; cohenD: RINum; hbZ: RINum; hbZCrit: RINum; sdRatio: RINum; hbSplit: boolean; split: boolean; decision: string }
 export interface RIPartition {

@@ -8,6 +8,7 @@ import { api } from '../lib/api';
 import type { AgeGroupStat, DaySummary, Report, ReportItem, Summary } from '../lib/types';
 import { useAgeRanges, useTests } from '../lib/hooks';
 import Modal from '../components/Modal';
+import { GroupRow, ManualRefPanel, ManualRefs, useGroupRows } from './ReportManualRef';
 import { AgeRangePicker, SexSelect } from '../components/Pickers';
 import { t } from '../i18n';
 import { fmt, fmtDate, fmtDateTime, fmtP, sexLabel } from '../lib/format';
@@ -167,11 +168,15 @@ function RecalcModal({ r, onClose }: { r: Report; onClose: () => void }) {
 }
 
 /** AgeGroupsChart — столбчатый график медианы по возрастным группам. */
-function AgeGroupsChart({ groups }: { groups: AgeGroupStat[] }) {
+function AgeGroupsChart({ groups, manual }: { groups: AgeGroupStat[]; /** Ручные границы по группам (если показ включён). */ manual?: GroupRow[] }) {
   const [y, setY] = useState<YScale>(defaultYScale);
   const [lines, setLines] = useState<RefLine[]>([]);
   const ref = useRef<HTMLDivElement>(null);
-  const range = useMemo(() => dataRangeOf(groups.map((g) => g.median)), [groups]);
+  const data = useMemo(() => groups.map((g) => {
+    const m = manual?.find((r) => r.code === g.code)?.manual;
+    return { ...g, manLow: m?.low ?? null, manHigh: m?.high ?? null };
+  }), [groups, manual]);
+  const range = useMemo(() => dataRangeOf(data.flatMap((g) => [g.median, g.manLow, g.manHigh])), [data]);
   useWheelZoom(ref, y, setY, range);
   return (
     <div className="panel mb-4">
@@ -183,7 +188,7 @@ function AgeGroupsChart({ groups }: { groups: AgeGroupStat[] }) {
       <RefLinesEditor lines={lines} onChange={setLines} />
       <div ref={ref} style={{ height: 320 }}>
         <ResponsiveContainer>
-          <BarChart data={groups} margin={{ top: 10, right: 20, bottom: 0, left: 0 }}>
+          <ComposedChart data={data} margin={{ top: 10, right: 20, bottom: 0, left: 0 }}>
             <CartesianGrid strokeDasharray="3 3" />
             <XAxis dataKey="name" fontSize={11} />
             <YAxis fontSize={11} domain={yDomain(y)} allowDataOverflow={!y.auto} />
@@ -193,7 +198,9 @@ function AgeGroupsChart({ groups }: { groups: AgeGroupStat[] }) {
             <Bar dataKey="median" name={t('report.median')} isAnimationActive={false}>
               {groups.map((g, i) => <Cell key={i} fill={dirColor(g.direction)} />)}
             </Bar>
-          </BarChart>
+            {manual && <Line dataKey="manLow" name={t('manualRef.chartLow')} stroke="#12b76a" strokeDasharray="6 3" strokeWidth={2} dot={{ r: 4 }} connectNulls={false} isAnimationActive={false} />}
+            {manual && <Line dataKey="manHigh" name={t('manualRef.chartHigh')} stroke="#7847c7" strokeDasharray="6 3" strokeWidth={2} dot={{ r: 4 }} connectNulls={false} isAnimationActive={false} />}
+          </ComposedChart>
         </ResponsiveContainer>
       </div>
       <div className="mt-2 text-[0.8571rem] text-muted flex flex-wrap gap-3">
@@ -360,7 +367,11 @@ export default function ReportDetail() {
   });
   const [sel, setSel] = useState<number | null>(null);
   const [recalc, setRecalc] = useState(false);
+  const [manual, setManual] = useState<ManualRefs>({});
+  const [showManual, setShowManual] = useState(true);
+  const [manualOpen, setManualOpen] = useState(false);
   const r = q.data;
+  const groupRows = useGroupRows(Number(id), r?.items ?? [], manual, manualOpen && r?.status === 'done');
   const docTitle = r ? (r.title || `${r.testCode} — ${r.testName}`) : '';
   useEffect(() => {
     if (!docTitle) return;
@@ -422,7 +433,8 @@ export default function ReportDetail() {
           <DataTable columns={agCols} rows={ag.groups ?? []} rowKey={(g) => g.code} fill={false} maxHeight={320} />
           <Flags flags={ag.flags} emptyOk={false} />
         </div>
-        {(ag.groups?.length ?? 0) >= 2 && <AgeGroupsChart groups={ag.groups!} />}
+        {(ag.groups?.length ?? 0) >= 2 && <AgeGroupsChart groups={ag.groups!} manual={showManual && groupRows.rows.some((g) => g.manual) ? groupRows.rows : undefined} />}
+        {r.status === 'done' && <ManualRefPanel rows={groupRows.rows} loading={groupRows.loading} manual={manual} onChange={setManual} showOnChart={showManual} onShowOnChart={setShowManual} onOpen={() => setManualOpen(true)} />}
         </>
       )}
       {r.items && r.items.length > 0 && (

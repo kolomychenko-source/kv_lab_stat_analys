@@ -91,6 +91,52 @@ function CompareBlock({ set }: { set: RISet }) {
   );
 }
 
+function manufTag(c: string) {
+  const cls = c === 'manuf_too_low' ? 'tag-high' : c === 'manuf_too_high' ? 'tag-info' : c === 'agrees' ? 'tag-ok' : 'tag-muted';
+  return <span className={cls}>{t(`ri.manufConclusion.${c}`)}</span>;
+}
+const signed = (v: RINum | undefined) => (v == null ? '—' : `${v > 0 ? '+' : ''}${n(v)}`);
+const pctN = (v: RINum | undefined) => (v == null ? '—' : `${fmt(v, 1)}%`);
+
+/** Сравнение расчётного РИ с границами производителя (если они заданы хотя бы в одной группе). */
+function ManufBlock({ set }: { set: RISet }) {
+  if (!set.groups.some((g) => g.manuf)) return null;
+  return (
+    <Section title={t('ri.block.manuf')} help="ri.help.manuf">
+      <Table head={[t('ri.th.group'), 'N', t('ri.th.manufRef'), t('ri.th.lisNorm'), 'P2,5', 'P97,5', t('ri.th.biasLow'), t('ri.th.biasHigh'),
+        t('ri.th.pctBelowManuf'), t('ri.th.pctAboveManuf'), 'p', t('ri.th.cutBasis'), t('ri.th.conclusion')]}>
+        {set.groups.map((g) => {
+          const m = g.manuf;
+          const np = g.nonparametric;
+          if (!m) return <tr key={g.label}><td className="font-semibold">{g.label}</td><td>{g.n}</td><td colSpan={11} className="text-muted">{t('ri.manufNotSet')}</td></tr>;
+          return (
+            <tr key={g.label}>
+              <td className="font-semibold">{g.label}</td>
+              <td>{g.n}{g.nCut > 0 && <span className="text-muted" title={t('ri.cutTitle')}> (−{g.nCut})</span>}</td>
+              <td className="font-semibold">{n(m.low)}–{n(m.high)}</td>
+              <td className="text-muted">{g.lis.low == null && g.lis.high == null ? '—' : `${n(g.lis.low)}–${n(g.lis.high)}`}</td>
+              <td>{np ? n(np.low) : '—'}</td>
+              <td>{np ? n(np.high) : '—'}</td>
+              <td>{signed(m.biasLow)}</td>
+              <td>{signed(m.biasHigh)}</td>
+              <td>{pctN(m.pctBelowLow)}</td>
+              <td>{pctN(m.pctAboveHigh)}</td>
+              <td>{fmtP(m.pValue)}</td>
+              <td className="text-[0.8571rem]">{t('ri.lower')}: {t(`ri.cutBasis.${g.cutLowBasis || 'lis'}`)}<br />{t('ri.upper')}: {t(`ri.cutBasis.${g.cutHighBasis || 'lis'}`)}</td>
+              <td>
+                <div className="grid gap-1">
+                  <span>{t('ri.upper')}: {manufTag(m.conclusion)}</span>
+                  <span>{t('ri.lower')}: {manufTag(m.conclusionLow)}</span>
+                </div>
+              </td>
+            </tr>
+          );
+        })}
+      </Table>
+    </Section>
+  );
+}
+
 function PartitionBlock({ p }: { p: RIPartition | null }) {
   if (!p) return <Section title={t('ri.block.partition')}><p className="m-0 text-muted">{t('ri.partition.skipped')}</p></Section>;
   return (
@@ -293,6 +339,7 @@ export default function RIDetail() {
             )}
             <h2 className="h2">{t('ri.analyzer')}: {anLabel(set.analyzer)} · N = {set.nRaw}</h2>
             <CompareBlock set={set} />
+            <ManufBlock set={set} />
             <PartitionBlock p={set.partition} />
             <NonparamBlock set={set} />
             <ParamBlock set={set} />

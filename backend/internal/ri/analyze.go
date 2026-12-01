@@ -15,6 +15,28 @@ type AgeGroup struct {
 	Min   int    `json:"min"`
 	Max   int    `json:"max"`
 	Label string `json:"label"`
+	// Границы РИ производителя (необязательно; можно задать одну или обе).
+	// Если граница задана, широкое отсечение по этой стороне считается от неё, а не от нормы ЛИС,
+	// и в результат добавляется сравнение с производителем (GroupResult.Manuf).
+	ManufLow  *float64 `json:"manufLow,omitempty"`
+	ManufHigh *float64 `json:"manufHigh,omitempty"`
+}
+
+// HasManuf — задана хотя бы одна граница производителя.
+func (g AgeGroup) HasManuf() bool { return g.ManufLow != nil || g.ManufHigh != nil }
+
+// ValidateManuf проверяет границы производителя: конечные, ≥ 0; если заданы обе — low < high.
+// Возвращает машинный код ошибки или "".
+func (g AgeGroup) ValidateManuf() string {
+	for _, v := range []*float64{g.ManufLow, g.ManufHigh} {
+		if v != nil && (math.IsNaN(*v) || math.IsInf(*v, 0) || *v < 0) {
+			return "bad_manuf_ref"
+		}
+	}
+	if g.ManufLow != nil && g.ManufHigh != nil && *g.ManufLow >= *g.ManufHigh {
+		return "bad_manuf_ref"
+	}
+	return ""
 }
 
 // Name — подпись группы (label или «min–max»).
@@ -94,6 +116,23 @@ type LISCompare struct {
 	ConclusionLow    string `json:"conclusionLow"`    // нижняя граница: то же
 }
 
+// ManufCompare — сравнение расчётного РИ с границами производителя (дополнительно к LISCompare).
+// Доли считаются по всем значениям группы до широкого отсечения; χ² — для верхней границы (H0: 2,5%).
+type ManufCompare struct {
+	Low           Num    `json:"low"`      // граница производителя (NaN → null, если не задана)
+	High          Num    `json:"high"`     //
+	BiasLow       Num    `json:"biasLow"`  // P2,5 − manufLow
+	BiasHigh      Num    `json:"biasHigh"` // P97,5 − manufHigh
+	NAboveHigh    int    `json:"nAboveHigh"`
+	NBelowLow     int    `json:"nBelowLow"`
+	PctAboveHigh  Num    `json:"pctAboveHigh"`
+	PctBelowLow   Num    `json:"pctBelowLow"`
+	Chi2          Num    `json:"chi2"`
+	PValue        Num    `json:"pValue"`
+	Conclusion    string `json:"conclusion"`    // верхняя: manuf_too_low | manuf_too_high | agrees | insufficient | no_norm
+	ConclusionLow string `json:"conclusionLow"` // нижняя: то же
+}
+
 // GroupResult — результат по возрастной группе.
 type GroupResult struct {
 	Label        string         `json:"label"`
@@ -111,6 +150,9 @@ type GroupResult struct {
 	Nonparam     *Nonparametric `json:"nonparametric"`
 	Parametric   *Parametric    `json:"parametric"`
 	Compare      LISCompare     `json:"compare"`
+	Manuf        *ManufCompare  `json:"manuf"`        // nil — границы производителя не заданы
+	CutLowBasis  string         `json:"cutLowBasis"`  // от чего считалось нижнее отсечение: manuf | lis | none
+	CutHighBasis string         `json:"cutHighBasis"` // то же для верхнего
 }
 
 // SetResult — результат по одному анализатору (результаты разных анализаторов не смешиваются).
@@ -323,14 +365,31 @@ func analyzeGroup(g AgeGroup, obs []Obs, p Params, seed int64) (GroupResult, []f
 		cmp.PctBelowLow = Num(100 * float64(cmp.NBelowLow) / float64(nNormLow))
 	}
 
-	// Широкое предварительное отсечение явной патологии
+	// Сравнение с производителем (до отсечения)
+	if g.HasManuf() {
+		gr.Manuf = manufShares(g, obs)
+	}
+
+	// Широкое предварительное отсечение явной патологии: от границ производителя, если заданы, иначе от нормы ЛИС
+	cutLow, cutHigh := nl, nh
+	gr.CutLowBasis, gr.CutHighBasis = "lis", "lis"
+	if g.ManufLow != nil {
+		cutLow, gr.CutLowBasis = *g.ManufLow, "manuf"
+	} else if math.IsNaN(nl) {
+		gr.CutLowBasis = "none"
+	}
+	if g.ManufHigh != nil {
+		cutHigh, gr.CutHighBasis = *g.ManufHigh, "manuf"
+	} else if math.IsNaN(nh) {
+		gr.CutHighBasis = "none"
+	}
 	vals := make([]float64, 0, len(obs))
 	for _, o := range obs {
-		if !math.IsNaN(nh) && o.Value > p.CutFactor*nh {
+		if !math.IsNaN(cutHigh) && o.Value > p.CutFactor*cutHigh {
 			gr.NCut++
 			continue
 		}
-		if !math.IsNaN(nl) && nl > 0 && o.Value < nl/p.CutFactor {
+		if !math.IsNaN(cutLow) && cutLow > 0 && o.Value < cutLow/p.CutFactor {
 			gr.NCut++
 			continue
 		}
@@ -386,7 +445,64 @@ func analyzeGroup(g AgeGroup, obs []Obs, p Params, seed int64) (GroupResult, []f
 		cmp.BiasLow = Num(float64(np.Low) - nl)
 		cmp.ConclusionLow = conclusion(nl, np.LowCI)
 	}
+	if mc := gr.Manuf; mc != nil {
+		if g.ManufHigh != nil {
+			mc.BiasHigh = Num(float64(np.High) - *g.ManufHigh)
+			mc.Conclusion = manufConclusion(conclusion(*g.ManufHigh, np.HighCI))
+		}
+		if g.ManufLow != nil {
+			mc.BiasLow = Num(float64(np.Low) - *g.ManufLow)
+			mc.ConclusionLow = manufConclusion(conclusion(*g.ManufLow, np.LowCI))
+		}
+	}
 	return gr, vals, ws
+}
+
+// manufShares — доли значений за границами производителя (до отсечения) и χ² для верхней границы.
+// Смещения и выводы заполняются после расчёта РИ (по умолчанию insufficient / no_norm).
+func manufShares(g AgeGroup, obs []Obs) *ManufCompare {
+	nan := Num(math.NaN())
+	mc := &ManufCompare{Low: nan, High: nan, BiasLow: nan, BiasHigh: nan, PctAboveHigh: nan, PctBelowLow: nan, Chi2: nan, PValue: nan,
+		Conclusion: "no_norm", ConclusionLow: "no_norm"}
+	n := len(obs)
+	if g.ManufHigh != nil {
+		mc.High, mc.Conclusion = Num(*g.ManufHigh), "insufficient"
+		for _, o := range obs {
+			if o.Value > *g.ManufHigh {
+				mc.NAboveHigh++
+			}
+		}
+		if n > 0 {
+			mc.PctAboveHigh = Num(100 * float64(mc.NAboveHigh) / float64(n))
+			e := 0.025 * float64(n)
+			o := float64(mc.NAboveHigh)
+			chi := (o-e)*(o-e)/e + (o-e)*(o-e)/(float64(n)-e)
+			mc.Chi2, mc.PValue = Num(chi), Num(stats.ChiSquareSF(chi, 1))
+		}
+	}
+	if g.ManufLow != nil {
+		mc.Low, mc.ConclusionLow = Num(*g.ManufLow), "insufficient"
+		for _, o := range obs {
+			if o.Value < *g.ManufLow {
+				mc.NBelowLow++
+			}
+		}
+		if n > 0 {
+			mc.PctBelowLow = Num(100 * float64(mc.NBelowLow) / float64(n))
+		}
+	}
+	return mc
+}
+
+// manufConclusion переводит код вывода сравнения с ЛИС в код для производителя.
+func manufConclusion(c string) string {
+	switch c {
+	case "lis_too_low":
+		return "manuf_too_low"
+	case "lis_too_high":
+		return "manuf_too_high"
+	}
+	return c
 }
 
 // conclusion — вывод по границе: норма ЛИС ниже 90% ДИ расчётной — «занижена», выше — «завышена».

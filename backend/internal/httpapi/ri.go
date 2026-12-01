@@ -102,6 +102,9 @@ func validateRI(in *riCreateIn) (time.Time, time.Time, string) {
 		if g.Min < 0 || g.Max > 120 || g.Min > g.Max {
 			return time.Time{}, time.Time{}, "bad_age_groups"
 		}
+		if c := g.ValidateManuf(); c != "" {
+			return time.Time{}, time.Time{}, c
+		}
 	}
 	// Группы не должны пересекаться: каждая загружается из ЛИС отдельным запросом
 	for i := range in.AgeGroups {

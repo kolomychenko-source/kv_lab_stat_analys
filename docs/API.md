@@ -129,6 +129,8 @@
 ### GET /api/reports/{id}/items/{itemId}
 Получить данные одного возрастного диапазона с наблюдениями.
 
+Используется также блоком «Ручной референс по возрастным группам» на странице отчёта: наблюдения всех готовых позиций загружаются при раскрытии блока, доли в норме/выше/ниже по ЛИС и по ручным границам считаются на клиенте (выбросы исключаются по `stats.filterLow`/`filterHigh`). Ручные границы не сохраняются на сервере, новых эндпоинтов нет.
+
 ### POST /api/reports/{id}/rerun
 Перезапустить отчёт с теми же параметрами (включая сохранённые опции анализа).
 
@@ -190,15 +192,16 @@
 
 ```json
 { "testCode": "64-01", "sex": 2, "periodFrom": "2025-12-01", "periodTo": "2026-11-30",
-  "ageGroups": [{ "min": 18, "max": 29, "label": "18–29" }, { "min": 60, "max": 120, "label": "60+" }],
+  "ageGroups": [{ "min": 18, "max": 29, "label": "18–29", "manufLow": 0.35, "manufHigh": 2.6 }, { "min": 60, "max": 120, "label": "60+" }],
   "analyzer": "Cobas e411" }
 ```
 
 - `sex` — 1 или 2 (оба пола не допускаются); период — не более 24 мес. (731 день);
 - `ageGroups` — 1–10 непересекающихся групп, возраст 0–120, `min ≤ max`;
+- `manufLow` / `manufHigh` — необязательные границы РИ производителя для группы (число ≥ 0; можно задать одну или обе; при обеих `manufLow < manufHigh`, иначе `bad_manuf_ref`). Если граница задана, широкое отсечение по этой стороне (×/÷ `cutFactor`) считается от неё вместо нормы ЛИС, и в результат группы добавляется `manuf`;
 - `analyzer` — необязательный фильтр; без него расчёт ведётся отдельно по каждому анализатору (значения без `analyzer` — отдельная группа «не указан»).
 
-**Ответ 202:** `{ "id": 1, "status": "pending" }`. Ошибки: `bad_test_code`, `bad_sex`, `bad_date_from`, `bad_date_to`, `bad_period`, `bad_age_groups`, `age_groups_overlap` (400), `test_not_found` (404).
+**Ответ 202:** `{ "id": 1, "status": "pending" }`. Ошибки: `bad_test_code`, `bad_sex`, `bad_date_from`, `bad_date_to`, `bad_period`, `bad_age_groups`, `age_groups_overlap`, `bad_manuf_ref` (400), `test_not_found` (404).
 
 ### GET /api/ri/studies
 Список исследований (без результата), новые сверху, до 500.
@@ -210,7 +213,9 @@
 
 - `params` — `{cutFactor: 3, bootstrap: 2000, seed: 42, minN: 40}`; `totalN`; `analyzers[]`; `warnings[]` — общие предупреждения;
 - `sets[]` — по одному на анализатор: `{analyzer, nRaw, groups[], partition, tml, warnings[]}`;
-- `groups[]` — `{label, min, max, unit, nRaw, nCut, n, median, mean, sd, insufficient, lis:{low, high, spread, noNormN}, nonparametric:{low, high, lowCi, highCi, ciRatio, reliable, bootstrap}, parametric:{method (boxcox|horn_pesce), lambda, shift, mean, sd, low, high, ad, adP, normal, tukeyOut}, compare:{biasLow, biasHigh, nAboveHigh, nBelowLow, pctAboveHigh, pctBelowLow, chi2, pValue, pctAboveCalcHigh, conclusion, conclusionLow}}`;
+- `groups[]` — `{label, min, max, unit, nRaw, nCut, n, median, mean, sd, insufficient, lis:{low, high, spread, noNormN}, nonparametric:{low, high, lowCi, highCi, ciRatio, reliable, bootstrap}, parametric:{method (boxcox|horn_pesce), lambda, shift, mean, sd, low, high, ad, adP, normal, tukeyOut}, compare:{biasLow, biasHigh, nAboveHigh, nBelowLow, pctAboveHigh, pctBelowLow, chi2, pValue, pctAboveCalcHigh, conclusion, conclusionLow}, manuf, cutLowBasis, cutHighBasis}`;
+- `manuf` — сравнение с границами производителя (`null`, если в группе не заданы): `{low, high, biasLow (P2,5 − manufLow), biasHigh (P97,5 − manufHigh), nAboveHigh, nBelowLow, pctAboveHigh, pctBelowLow, chi2, pValue, conclusion, conclusionLow}`; доли — по всем значениям группы до отсечения, χ² — для доли выше `manufHigh` (H0: 2,5%); выводы: `manuf_too_low` (граница производителя занижена), `manuf_too_high` (завышена), `agrees`, `insufficient`, `no_norm` (граница не задана);
+- `cutLowBasis` / `cutHighBasis` — от чего считалось широкое отсечение: `manuf` | `lis` | `none`;
 - `conclusion`/`conclusionLow`: `lis_too_low` (норма ЛИС занижена), `lis_too_high` (завышена), `agrees` (норма внутри 90% ДИ), `insufficient`, `no_norm`;
 - `partition` — `{kruskalWallis:{h, df, pValue}, sdr, pairs:[{a, b, adjacent, dunnZ, dunnP, cohenD, hbZ, hbZCrit, sdRatio, hbSplit, split, decision}], lahti:[{group, n, pctBelow, pctAbove, split, smallN}], decision (split|merge), reasons[]}`;
 - `tml` — косвенный метод на всей выборке набора: `{n, lambda, shift, mu, sigma, healthyMean, healthyShare, windowLow, windowHigh, windowN, low, high, chi2, df, candidates, components, histogram:[{lo, hi, mid, count, model}], suitable}`;
