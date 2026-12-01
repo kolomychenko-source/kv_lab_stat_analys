@@ -244,3 +244,16 @@ func TestFixtureTestosteroneHighShare(t *testing.T) {
 		t.Error("ожидается предупреждение о малом N для косвенного метода")
 	}
 }
+
+// Результат должен сериализоваться в JSON при вырожденных данных (NaN → null).
+func TestResultJSONDegenerate(t *testing.T) {
+	var obs []Obs
+	for i := 0; i < 60; i++ {
+		lo, hi := 0.5, 2.0
+		obs = append(obs, Obs{Age: 20 + i%40, Value: 1, NormLow: &lo, NormHigh: &hi})
+	}
+	res := Analyze(Input{Groups: []AgeGroup{{Min: 18, Max: 39}, {Min: 40, Max: 60}}, Obs: obs})
+	if _, err := json.Marshal(res); err != nil {
+		t.Fatalf("ошибка сериализации: %v", err)
+	}
+}

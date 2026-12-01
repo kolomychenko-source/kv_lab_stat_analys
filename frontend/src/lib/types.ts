@@ -85,3 +85,40 @@ export interface MaintenanceStatus {
 }
 export interface SlowQuery { query: string; calls: number; mean_exec_time: number; total_exec_time: number; stddev_exec_time: number; rows: number }
 export interface DbStatsResponse { available: boolean; items: SlowQuery[] }
+
+// ---- Референсные интервалы (РИ-1 прямой метод, РИ-2 косвенный TML) ----
+export type RINum = number | null;
+export interface RIAgeGroup { min: number; max: number; label: string }
+export interface RIWarning { level: 'info' | 'warn' | 'alert' | string; code: string; group?: string; params?: Record<string, string | number | null> }
+export interface RINonparam { low: RINum; high: RINum; lowCi: [RINum, RINum]; highCi: [RINum, RINum]; ciRatio: RINum; reliable: boolean; bootstrap: number }
+export interface RIParametric { method: 'boxcox' | 'horn_pesce' | string; lambda: RINum; shift: RINum; mean: RINum; sd: RINum; low: RINum; high: RINum; ad: RINum; adP: RINum; normal: boolean; tukeyOut: number }
+export type RIConclusion = 'lis_too_low' | 'lis_too_high' | 'agrees' | 'insufficient' | 'no_norm';
+export interface RICompare {
+  biasLow: RINum; biasHigh: RINum; nAboveHigh: number; nBelowLow: number; pctAboveHigh: RINum; pctBelowLow: RINum;
+  chi2: RINum; pValue: RINum; pctAboveCalcHigh: RINum; conclusion: RIConclusion | string; conclusionLow: RIConclusion | string;
+}
+export interface RIGroupResult {
+  label: string; min: number; max: number; unit: string; nRaw: number; nCut: number; n: number;
+  median: RINum; mean: RINum; sd: RINum; insufficient: boolean;
+  lis: { low: RINum; high: RINum; spread: boolean; noNormN: number };
+  nonparametric: RINonparam | null; parametric: RIParametric | null; compare: RICompare;
+}
+export interface RIPairTest { a: string; b: string; adjacent: boolean; dunnZ: RINum; dunnP: RINum; cohenD: RINum; hbZ: RINum; hbZCrit: RINum; sdRatio: RINum; hbSplit: boolean; split: boolean; decision: string }
+export interface RIPartition {
+  kruskalWallis: { h: number; df: number; pValue: number } | null; sdr: RINum; pairs: RIPairTest[];
+  lahti: { group: string; n: number; pctBelow: RINum; pctAbove: RINum; split: boolean; smallN: boolean }[];
+  decision: 'split' | 'merge' | string; reasons: string[];
+}
+export interface RIHistBin { lo: RINum; hi: RINum; mid: RINum; count: number; model: RINum }
+export interface RITML {
+  n: number; lambda: RINum; shift: RINum; mu: RINum; sigma: RINum; healthyMean: RINum; healthyShare: RINum;
+  windowLow: RINum; windowHigh: RINum; windowN: number; low: RINum; high: RINum; chi2: RINum; df: number;
+  candidates: number; components: number; histogram: RIHistBin[]; suitable: boolean;
+}
+export interface RISet { analyzer: string; nRaw: number; groups: RIGroupResult[]; partition: RIPartition | null; tml: RITML | null; warnings: RIWarning[] }
+export interface RIResult { params: { cutFactor: number; bootstrap: number; seed: number; minN: number }; totalN: number; analyzers: string[]; sets: RISet[]; warnings: RIWarning[] }
+export interface RIStudy {
+  id: number; testCode: string; testName: string; sex: number; ageGroups: RIAgeGroup[]; analyzer: string | null;
+  periodFrom: string; periodTo: string; status: 'pending' | 'running' | 'done' | 'error' | string; error: string;
+  createdBy: number | null; createdAt: string; finishedAt: string | null; result?: RIResult | null;
+}

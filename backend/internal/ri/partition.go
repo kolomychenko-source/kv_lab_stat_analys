@@ -77,7 +77,7 @@ func partitionTest(groups []namedSample) *Partition {
 		raw[i] = g.vals
 		pooled = append(pooled, g.vals...)
 	}
-	if kw, ok := stats.KruskalWallis(raw); ok {
+	if kw, ok := stats.KruskalWallis(raw); ok && !math.IsNaN(kw.H) && !math.IsNaN(kw.PValue) {
 		p.KW = &kw
 	}
 	bc := FitBoxCox(pooled)

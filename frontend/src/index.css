@@ -106,6 +106,10 @@ body { margin: 0; background: var(--color-bg); color: var(--color-text); font: 1
   .h1 { @apply text-[1.9286rem] font-bold m-0 mb-[6px]; }
   .h2 { @apply text-[1.2143rem] font-semibold m-0; }
   .sub { @apply text-muted text-[0.9286rem]; }
+  /* Таблицы страницы референсных интервалов */
+  .ri-table { @apply w-full border-collapse text-[0.9286rem]; }
+  .ri-table th { @apply text-left font-medium text-muted px-2 py-1.5 border-b border-line whitespace-nowrap align-bottom; }
+  .ri-table td { @apply px-2 py-1.5 border-b border-line align-top whitespace-nowrap; }
 }
 
 /* Печать / экспорт в PDF (window.print): только содержимое отчёта, светлый фон */
@@ -118,5 +122,6 @@ body { margin: 0; background: var(--color-bg); color: var(--color-text); font: 1
   .print-hide, .recharts-brush, .btn, .btn-secondary, .btn-danger, .btn-icon { display: none !important; }
   .panel, .card { background: #fff !important; box-shadow: none !important; break-inside: avoid; page-break-inside: avoid; }
   table { break-inside: auto; }
+  .ri-table tr { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   tr { break-inside: avoid; }
 }

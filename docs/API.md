@@ -181,6 +181,46 @@
 
 **Поля расписания:** `name`, `testId`, `sex`, `ageRangeIds`, `periodType` (`prev_week`/`prev_month`/`last_7_days`/`last_14_days`/`last_30_days`), `cronExpr` (5 полей), `isActive`
 
+## Референсные интервалы (РИ-1, РИ-2)
+
+Расчёт собственных P2,5/P97,5 по данным ЛИС и сравнение с нормами производителя (`normLow`/`normHigh` из values[]). Методика — [REFERENCE_INTERVALS_DESIGN.md](REFERENCE_INTERVALS_DESIGN.md). Расчёт идёт в фоне: данные загружаются из ЛИС помесячно по каждой возрастной группе (`get_lis_test_stats_by_sex_age`, kind `lis_stats` с `riStudyId` в params), итог фиксируется событием kind `ri_study`.
+
+### POST /api/ri/studies
+Создать исследование и запустить расчёт.
+
+```json
+{ "testCode": "64-01", "sex": 2, "periodFrom": "2025-12-01", "periodTo": "2026-11-30",
+  "ageGroups": [{ "min": 18, "max": 29, "label": "18–29" }, { "min": 60, "max": 120, "label": "60+" }],
+  "analyzer": "Cobas e411" }
+```
+
+- `sex` — 1 или 2 (оба пола не допускаются); период — не более 24 мес. (731 день);
+- `ageGroups` — 1–10 непересекающихся групп, возраст 0–120, `min ≤ max`;
+- `analyzer` — необязательный фильтр; без него расчёт ведётся отдельно по каждому анализатору (значения без `analyzer` — отдельная группа «не указан»).
+
+**Ответ 202:** `{ "id": 1, "status": "pending" }`. Ошибки: `bad_test_code`, `bad_sex`, `bad_date_from`, `bad_date_to`, `bad_period`, `bad_age_groups`, `age_groups_overlap` (400), `test_not_found` (404).
+
+### GET /api/ri/studies
+Список исследований (без результата), новые сверху, до 500.
+
+**Ответ 200:** `{ "items": [{ "id", "testCode", "testName", "sex", "ageGroups", "analyzer", "periodFrom", "periodTo", "params", "status", "error", "createdBy", "createdAt", "finishedAt" }], "total" }`. `status`: `pending` | `running` | `done` | `error` (`error: "interrupted"` — расчёт прерван перезапуском сервера).
+
+### GET /api/ri/studies/{id}
+Карточка исследования + `result` (после `done`):
+
+- `params` — `{cutFactor: 3, bootstrap: 2000, seed: 42, minN: 40}`; `totalN`; `analyzers[]`; `warnings[]` — общие предупреждения;
+- `sets[]` — по одному на анализатор: `{analyzer, nRaw, groups[], partition, tml, warnings[]}`;
+- `groups[]` — `{label, min, max, unit, nRaw, nCut, n, median, mean, sd, insufficient, lis:{low, high, spread, noNormN}, nonparametric:{low, high, lowCi, highCi, ciRatio, reliable, bootstrap}, parametric:{method (boxcox|horn_pesce), lambda, shift, mean, sd, low, high, ad, adP, normal, tukeyOut}, compare:{biasLow, biasHigh, nAboveHigh, nBelowLow, pctAboveHigh, pctBelowLow, chi2, pValue, pctAboveCalcHigh, conclusion, conclusionLow}}`;
+- `conclusion`/`conclusionLow`: `lis_too_low` (норма ЛИС занижена), `lis_too_high` (завышена), `agrees` (норма внутри 90% ДИ), `insufficient`, `no_norm`;
+- `partition` — `{kruskalWallis:{h, df, pValue}, sdr, pairs:[{a, b, adjacent, dunnZ, dunnP, cohenD, hbZ, hbZCrit, sdRatio, hbSplit, split, decision}], lahti:[{group, n, pctBelow, pctAbove, split, smallN}], decision (split|merge), reasons[]}`;
+- `tml` — косвенный метод на всей выборке набора: `{n, lambda, shift, mu, sigma, healthyMean, healthyShare, windowLow, windowHigh, windowN, low, high, chi2, df, candidates, components, histogram:[{lo, hi, mid, count, model}], suitable}`;
+- `warnings[]` — `{level: info|warn|alert, code, group?, params?}`; коды: `pregnancy_not_excluded`, `repeats_not_excluded`, `analyzer_missing`, `multiple_analyzers`, `analyzer_not_found`, `no_data`, `partition_skipped`, `tml_small_n`, `tml_skipped`, `tml_failed`, `tml_unsuitable_share`, `tml_low_healthy`, `lis_norm_spread`, `lis_high_share` (доля выше нормы > 50% — данные могут быть смещены), `precut`, `insufficient`, `small_n`, `ci_unreliable`, `nonnormal`.
+
+Нечисловые значения (NaN) отдаются как `null`.
+
+### DELETE /api/ri/studies/{id}
+Удалить исследование (автор или admin). **Ответ 204**; чужое исследование — `forbidden` (403).
+
 ## Настройки (только admin)
 
 ### GET /api/admin/settings
@@ -260,7 +300,7 @@
 | GET /api/admin/stats/queries/summary | from, to | `{total, failed, avgDurationMs, p95DurationMs, totalRows, byKind, byDay, topTests, byUser}` (элементы `{key, label?, count, failed, avgMs, rows}`) |
 
 Причины неудачного входа (`reason`): invalid_credentials, user_inactive, ldap_unavailable, internal_error, credentials_required.
-Типы запросов (`kind`): lis_stats, lis_tests, report_build, report_rerun, compare, trend, schedule.
+Типы запросов (`kind`): lis_stats, lis_tests, report_build, report_rerun, compare, trend, schedule, ri_study.
 
 ## Обслуживание БД (только admin)
 
@@ -327,6 +367,8 @@
 | `bad_json` | 400 | Некорректный JSON в теле запроса |
 | `bad_outlier_k` | 400 | Некорректный множитель фильтра выбросов |
 | `bad_min_daily_n` | 400 | Некорректный minDailyN |
+| `bad_age_groups` / `age_groups_overlap` | 400 | Некорректные или пересекающиеся возрастные группы исследования РИ |
+| `bad_test_code` | 400 | Не указан код теста |
 | `internal_error` | 500 | Внутренняя ошибка сервера |
 
 ## Методы API ЛИС
@@ -345,7 +387,7 @@
 - `count` — количество результатов
 - `min`/`max`/`avg`/`medianValue` — агрегаты
 - `normal`/`low`/`high`/`noNormCount` — количество по статусам нормы
-- `values[]` — массив результатов: `{age, sex, requestDate, value, valueRaw, unit, normLow, normHigh, normStatus}`
+- `values[]` — массив результатов: `{age, sex, requestDate, value, valueRaw, unit, normLow, normHigh, normStatus, analyzer}` (`analyzer` — string|null, необязательное поле; добавляется в KVAPI)
 
 ### get_lis_tests
 Поиск теста по неполному коду или названию.

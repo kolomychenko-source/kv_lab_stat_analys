@@ -20,5 +20,14 @@ CREATE TABLE ri_studies (
 );
 CREATE INDEX ri_studies_created_idx ON ri_studies (created_at DESC);
 
+-- Новый вид события в статистике запросов: расчёт исследования РИ
+ALTER TABLE query_events DROP CONSTRAINT IF EXISTS query_events_kind_check;
+ALTER TABLE query_events ADD CONSTRAINT query_events_kind_check
+    CHECK (kind IN ('lis_stats', 'lis_tests', 'report_build', 'report_rerun', 'compare', 'trend', 'schedule', 'ri_study'));
+
 -- +goose Down
+DELETE FROM query_events WHERE kind = 'ri_study';
+ALTER TABLE query_events DROP CONSTRAINT IF EXISTS query_events_kind_check;
+ALTER TABLE query_events ADD CONSTRAINT query_events_kind_check
+    CHECK (kind IN ('lis_stats', 'lis_tests', 'report_build', 'report_rerun', 'compare', 'trend', 'schedule'));
 DROP TABLE IF EXISTS ri_studies;

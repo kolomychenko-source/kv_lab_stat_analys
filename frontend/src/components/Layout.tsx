@@ -2,7 +2,7 @@ import { useEffect, useState, type ComponentType } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity, BarChart3, CalendarClock, FileText, FlaskConical, GitCompare, LogOut, Menu, Moon, PanelLeftClose,
-  PanelLeftOpen, ScrollText, Settings, Sun, TrendingUp, Users, UsersRound, Wrench, X,
+  PanelLeftOpen, Ruler, ScrollText, Settings, Sun, TrendingUp, Users, UsersRound, Wrench, X,
 } from 'lucide-react';
 import { t } from '../i18n';
 import ErrorBoundary from './ErrorBoundary';
@@ -70,6 +70,7 @@ export default function Layout() {
     { to: '/compare', label: t('nav.compare'), icon: GitCompare },
     { to: '/trend', label: t('nav.trend'), icon: TrendingUp },
     { to: '/schedules', label: t('nav.schedules'), icon: CalendarClock },
+    { to: '/ri', label: t('nav.ri'), icon: Ruler },
   ];
   const catalogs: Item[] = [
     { to: '/tests', label: t('nav.tests'), icon: FlaskConical },

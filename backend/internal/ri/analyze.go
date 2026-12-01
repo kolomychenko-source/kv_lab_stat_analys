@@ -364,12 +364,12 @@ func analyzeGroup(g AgeGroup, obs []Obs, p Params, seed int64) (GroupResult, []f
 	np := NonparametricRI(vals, p.Bootstrap, seed)
 	gr.Nonparam = &np
 	if !np.Reliable {
-		warn("warn", "ci_unreliable", map[string]any{"ratio": math.Round(float64(np.CIRatio)*100) / 100})
+		warn("warn", "ci_unreliable", map[string]any{"ratio": Num(math.Round(float64(np.CIRatio)*100) / 100)})
 	}
 	par := ParametricRI(vals)
 	gr.Parametric = &par
 	if !par.Normal {
-		warn("warn", "nonnormal", map[string]any{"p": float64(par.ADP)})
+		warn("warn", "nonnormal", map[string]any{"p": par.ADP})
 	}
 	var above int
 	for _, v := range vals {
