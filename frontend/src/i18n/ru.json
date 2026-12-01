@@ -896,5 +896,10 @@
   "violation.W_10X": "10x",
   "violation.W_1_3S": "1-3s",
   "violation.W_2_2S": "2-2s",
-  "violation.W_4_1S": "4-1s"
+  "violation.W_4_1S": "4-1s",
+  "common.selected": "Выбрано: {n}",
+  "common.deleteSelected": "Удалить выбранные",
+  "common.clearSelection": "Снять выбор",
+  "reports.confirmDeleteMany": "Удалить {n} отчёт(ов)? Действие необратимо.",
+  "ri.confirmDeleteMany": "Удалить {n} исследований? Действие необратимо."
 }

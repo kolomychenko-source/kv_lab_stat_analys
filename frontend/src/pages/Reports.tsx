@@ -61,18 +61,38 @@ export default function Reports() {
   const [open, setOpen] = useState(false);
   const [testCode, setTestCode] = useState('');
   const [status, setStatus] = useState('');
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const nav = useNavigate();
   const isAdmin = useIsAdmin();
   const qc = useQueryClient();
+
   const q = useQuery({
     queryKey: ['reports', testCode, status],
     queryFn: async () => (await api.get<{ items: Report[]; total: number }>('/reports', { params: { test_code: testCode || undefined, status: status || undefined, limit: 200 } })).data,
     refetchInterval: (query) => (query.state.data?.items ?? []).some((r) => r.status === 'pending' || r.status === 'running') ? 3000 : false,
   });
+
   const del = useMutation({
     mutationFn: async (id: number) => api.delete(`/reports/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['reports'] }),
   });
+
+  const delMany = useMutation({
+    mutationFn: async (ids: number[]) => { for (const id of ids) await api.delete(`/reports/${id}`); },
+    onSuccess: () => { setSelectedIds(new Set()); qc.invalidateQueries({ queryKey: ['reports'] }); },
+  });
+
+  const items = q.data?.items ?? [];
+  // Выбирать можно только отчёты, которые разрешено удалять (только администратору)
+  const selectableIds = isAdmin ? items.map((r) => r.id) : [];
+  const allSelected = selectableIds.length > 0 && selectableIds.every((id) => selectedIds.has(id));
+  const someSelected = selectedIds.size > 0 && !allSelected;
+
+  const toggleSelect = (id: number) => setSelectedIds((prev) => {
+    const next = new Set(prev); next.has(id) ? next.delete(id) : next.add(id); return next;
+  });
+  const toggleAll = () => setSelectedIds(allSelected ? new Set() : new Set(selectableIds));
+
   const cols: Column<Report>[] = [
     { key: 'id', title: '№', render: (r) => r.id, align: 'right', width: '60px' },
     { key: 'title', title: t('reports.colTitle'), render: (r) => <span className="font-semibold">{r.title || `${r.testCode}`}</span> },
@@ -85,11 +105,44 @@ export default function Reports() {
     { key: 'alerts', title: t('reports.colAlerts'), render: (r) => r.alertCount > 0 ? <span className="tag-high">{r.alertCount}</span> : <span className="tag-ok">0</span>, align: 'center' },
     { key: 'created', title: t('reports.colCreated'), render: (r) => fmtDateTime(r.createdAt) },
   ];
-  if (isAdmin) cols.push({
-    key: 'actions', title: '', align: 'right', render: (r) => (
-      <button className="btn-danger btn-sm" onClick={(e) => { e.stopPropagation(); if (confirm(t('reports.confirmDelete'))) del.mutate(r.id); }}><Trash2 className="icon-sm" />{t('common.delete')}</button>
-    ),
-  });
+
+  if (isAdmin) {
+    // Колонка с чекбоксами: в заголовке «выбрать все», в ячейках — чекбокс строки
+    cols.unshift({
+      key: '__check',
+      title: (
+        <input
+          type="checkbox"
+          checked={allSelected}
+          ref={(el) => { if (el) el.indeterminate = someSelected; }}
+          onChange={toggleAll}
+          onClick={(e) => e.stopPropagation()}
+          aria-label={t('common.selected', { n: selectableIds.length })}
+          className="cursor-pointer"
+        />
+      ),
+      width: '36px',
+      align: 'center',
+      render: (r) => (
+        <input
+          type="checkbox"
+          checked={selectedIds.has(r.id)}
+          onChange={() => toggleSelect(r.id)}
+          onClick={(e) => e.stopPropagation()}
+          className="cursor-pointer"
+        />
+      ),
+    });
+    // Кнопка удаления строки
+    cols.push({
+      key: 'actions', title: '', align: 'right', render: (r) => (
+        <button className="btn-danger btn-sm" onClick={(e) => { e.stopPropagation(); if (confirm(t('reports.confirmDelete'))) del.mutate(r.id); }}>
+          <Trash2 className="icon-sm" />{t('common.delete')}
+        </button>
+      ),
+    });
+  }
+
   return (
     <>
       <PageHeader title={t('reports.header')} sub={t('reports.sub')} actions={<button className="btn" onClick={() => setOpen(true)}><Plus className="icon-sm" />{t('reports.new')}</button>} />
@@ -105,8 +158,25 @@ export default function Reports() {
         </Field>
         <ActionField><span className="control-text">{t('common.total', { n: q.data?.total ?? 0 })}</span></ActionField>
       </div>
-      <ErrorBox error={q.error || del.error} />
-      <DataTable columns={cols} rows={q.data?.items ?? []} rowKey={(r) => r.id} loading={q.isLoading} empty={t('reports.empty')} onRowClick={(r) => nav(`/reports/${r.id}`)} />
+      {/* Панель массового удаления */}
+      {selectedIds.size > 0 && (
+        <div className="flex flex-wrap items-center gap-3 mb-3 px-3 py-2 rounded-card bg-danger-soft border border-danger/30">
+          <span className="text-sm font-semibold text-danger">{t('common.selected', { n: selectedIds.size })}</span>
+          <button
+            className="btn-danger btn-sm"
+            disabled={delMany.isPending}
+            onClick={() => { if (confirm(t('reports.confirmDeleteMany', { n: selectedIds.size }))) delMany.mutate([...selectedIds]); }}
+          >
+            <Trash2 className="icon-sm" />{t('common.deleteSelected')}
+          </button>
+          <button className="btn-secondary btn-sm" onClick={() => setSelectedIds(new Set())}>
+            <X className="icon-sm" />{t('common.clearSelection')}
+          </button>
+          {delMany.isPending && <span className="text-muted text-sm">{t('common.loading')}</span>}
+        </div>
+      )}
+      <ErrorBox error={q.error || del.error || delMany.error} />
+      <DataTable columns={cols} rows={items} rowKey={(r) => r.id} loading={q.isLoading} empty={t('reports.empty')} onRowClick={(r) => nav(`/reports/${r.id}`)} />
       {open && <NewReportModal onClose={() => setOpen(false)} />}
     </>
   );

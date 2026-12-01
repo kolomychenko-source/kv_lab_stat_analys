@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Clock, Eye, Loader2, Plus, Trash2, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock, Eye, Loader2, Plus, Trash2, X, XCircle } from 'lucide-react';
 import { api } from '../lib/api';
 import type { RIStudy } from '../lib/types';
 import { t } from '../i18n';
@@ -22,20 +22,67 @@ export function RIStatusIcon({ status }: { status: string }) {
 
 export default function RIList() {
   const [open, setOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const nav = useNavigate();
   const qc = useQueryClient();
   const user = useAuth((s) => s.user);
+
   const q = useQuery({
     queryKey: ['ri-studies'],
     queryFn: async () => (await api.get<{ items: RIStudy[]; total: number }>('/ri/studies')).data,
     refetchInterval: (query) => (query.state.data?.items ?? []).some((r) => r.status === 'pending' || r.status === 'running') ? 3000 : false,
   });
+
   const del = useMutation({
     mutationFn: async (id: number) => api.delete(`/ri/studies/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['ri-studies'] }),
   });
+
+  const delMany = useMutation({
+    mutationFn: async (ids: number[]) => { for (const id of ids) await api.delete(`/ri/studies/${id}`); },
+    onSuccess: () => { setSelectedIds(new Set()); qc.invalidateQueries({ queryKey: ['ri-studies'] }); },
+  });
+
   const canDelete = (r: RIStudy) => user?.role === 'admin' || (user != null && r.createdBy === user.id);
+
+  const items = q.data?.items ?? [];
+  // Выбирать можно только те исследования, которые текущий пользователь вправе удалить
+  const selectableIds = items.filter(canDelete).map((r) => r.id);
+  const allSelected = selectableIds.length > 0 && selectableIds.every((id) => selectedIds.has(id));
+  const someSelected = selectedIds.size > 0 && !allSelected;
+
+  const toggleSelect = (id: number) => setSelectedIds((prev) => {
+    const next = new Set(prev); next.has(id) ? next.delete(id) : next.add(id); return next;
+  });
+  const toggleAll = () => setSelectedIds(allSelected ? new Set() : new Set(selectableIds));
+
   const cols: Column<RIStudy>[] = [
+    // Колонка с чекбоксами: в заголовке «выбрать все», в ячейках — чекбокс для строк, доступных удалению
+    {
+      key: '__check',
+      title: (
+        <input
+          type="checkbox"
+          checked={allSelected}
+          ref={(el) => { if (el) el.indeterminate = someSelected; }}
+          onChange={toggleAll}
+          onClick={(e) => e.stopPropagation()}
+          className="cursor-pointer"
+          disabled={selectableIds.length === 0}
+        />
+      ),
+      width: '36px',
+      align: 'center',
+      render: (r) => canDelete(r) ? (
+        <input
+          type="checkbox"
+          checked={selectedIds.has(r.id)}
+          onChange={() => toggleSelect(r.id)}
+          onClick={(e) => e.stopPropagation()}
+          className="cursor-pointer"
+        />
+      ) : null,
+    },
     { key: 'id', title: '№', render: (r) => r.id, align: 'right', width: '60px' },
     { key: 'test', title: t('ri.col.test'), render: (r) => <span><span className="font-semibold">{r.testCode}</span> <span className="text-muted">{r.testName}</span></span> },
     { key: 'sex', title: t('ri.col.sex'), render: (r) => sexLabel(r.sex) },
@@ -57,13 +104,31 @@ export default function RIList() {
       ),
     },
   ];
+
   return (
     <>
       <PageHeader title={t('ri.header')} sub={t('ri.sub')} actions={<button className="btn" onClick={() => setOpen(true)}><Plus className="icon-sm" />{t('ri.new')}</button>} />
       <HelpBlock helpKey="ri.help.list" />
       <div className="mt-3" />
-      <ErrorBox error={q.error || del.error} />
-      <DataTable columns={cols} rows={q.data?.items ?? []} rowKey={(r) => r.id} loading={q.isLoading} empty={t('ri.empty')} onRowClick={(r) => nav(`/ri/${r.id}`)} />
+      {/* Панель массового удаления */}
+      {selectedIds.size > 0 && (
+        <div className="flex flex-wrap items-center gap-3 mb-3 px-3 py-2 rounded-card bg-danger-soft border border-danger/30">
+          <span className="text-sm font-semibold text-danger">{t('common.selected', { n: selectedIds.size })}</span>
+          <button
+            className="btn-danger btn-sm"
+            disabled={delMany.isPending}
+            onClick={() => { if (confirm(t('ri.confirmDeleteMany', { n: selectedIds.size }))) delMany.mutate([...selectedIds]); }}
+          >
+            <Trash2 className="icon-sm" />{t('common.deleteSelected')}
+          </button>
+          <button className="btn-secondary btn-sm" onClick={() => setSelectedIds(new Set())}>
+            <X className="icon-sm" />{t('common.clearSelection')}
+          </button>
+          {delMany.isPending && <span className="text-muted text-sm">{t('common.loading')}</span>}
+        </div>
+      )}
+      <ErrorBox error={q.error || del.error || delMany.error} />
+      <DataTable columns={cols} rows={items} rowKey={(r) => r.id} loading={q.isLoading} empty={t('ri.empty')} onRowClick={(r) => nav(`/ri/${r.id}`)} />
       {open && <RICreateModal onClose={() => setOpen(false)} />}
     </>
   );
