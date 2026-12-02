@@ -3,22 +3,23 @@ import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, LineChart, ReferenceArea, ReferenceLine,
-  ResponsiveContainer, Tooltip, XAxis, YAxis,
+  ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis,
 } from 'recharts';
 import {
-  AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, Check, CheckCheck, ChevronDown, ChevronRight, Info, Pencil, Plus, Settings2, Trash2,
+  AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, Check, CheckCheck, ChevronDown, ChevronRight, FolderTree, Info, Pencil, Plus, Settings2, Trash2,
 } from 'lucide-react';
 import { api } from '../lib/api';
-import type { MonitoringAlert, MonitoringConfig, MonitoringDailyStat, MonitoringEvent } from '../lib/types';
+import type { MonitoringAlert, MonitoringConfig, MonitoringDailyStat, MonitoringEvent, MonitoringRawValue } from '../lib/types';
 import { t } from '../i18n';
 import { fmt, fmtDate, isoDate } from '../lib/format';
-import { useAgeRanges, useIsAdmin, useTests } from '../lib/hooks';
+import { useAgeRanges, useIsAdmin } from '../lib/hooks';
 import { useAuth } from '../lib/store';
 import DataTable, { Column } from '../components/DataTable';
 import { ActionField, ErrorBox, Field, HelpBlock, Kpi, PageHeader, Pager } from '../components/ui';
 import { dataRangeOf, defaultYScale, usePan, useWheelZoom, YScale, YScaleControls, yDomain } from '../components/ChartControls';
 import { useLisEquipment } from '../components/EquipmentPicker';
-import MonitoringConfigModal from './MonitoringConfig';
+import MonitoringConfigModal, { useMonitoringGroups } from './MonitoringConfig';
+import MonitoringGroupsModal from './MonitoringGroupsModal';
 
 // Цвета графиков
 const C = {
@@ -76,46 +77,328 @@ function PointTooltip({ active, payload }: { active?: boolean; payload?: { paylo
   );
 }
 
-/** Панель графика с заголовком и необязательной подсказкой. */
-function ChartPanel({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+/** Подзаголовок графика внутри секции (например, «Мужчины») и необязательная подсказка. */
+function ChartPanel({ title, hint, children }: { title?: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="panel grid gap-2">
-      <div className="flex items-center gap-2">
-        <h2 className="h2">{title}</h2>
-        {hint && <span title={hint} className="text-muted cursor-help"><Info className="icon-sm" /></span>}
-      </div>
+    <div className="grid gap-2 min-w-0">
+      {(title || hint) && (
+        <div className="flex items-center gap-2">
+          {title && <h3 className="font-semibold m-0">{title}</h3>}
+          {hint && <span title={hint} className="text-muted cursor-help"><Info className="icon-sm" /></span>}
+        </div>
+      )}
       {children}
     </div>
   );
 }
 
-/** Раскрывающаяся секция. */
-function Section({ title, count, open, onToggle, actions, children }: {
-  title: string; count?: number; open: boolean; onToggle: () => void; actions?: React.ReactNode; children: React.ReactNode;
+/** Сворачиваемая секция страницы: заголовок, счётчик, действия и кнопка «Свернуть/Развернуть». */
+function Section({ title, count, open, onToggle, actions, hint, children }: {
+  title: string; count?: number; open: boolean; onToggle: () => void; actions?: React.ReactNode; hint?: string; children: React.ReactNode;
 }) {
   return (
     <div className="panel grid gap-3">
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <button type="button" className="flex items-center gap-2 h2" onClick={onToggle}>
-          {open ? <ChevronDown className="icon-sm" /> : <ChevronRight className="icon-sm" />}
-          {title}{count != null && <span className="tag-muted">{count}</span>}
-        </button>
-        {open && actions}
+        <div className="flex items-center gap-2">
+          <button type="button" className="flex items-center gap-2 h2" onClick={onToggle}>
+            {open ? <ChevronDown className="icon-sm" /> : <ChevronRight className="icon-sm" />}
+            {title}{count != null && <span className="tag-muted">{count}</span>}
+          </button>
+          {hint && <span title={hint} className="text-muted cursor-help"><Info className="icon-sm" /></span>}
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          {open && actions}
+          <button type="button" className="btn-secondary btn-sm" onClick={onToggle}>
+            {open ? t('monitoring.collapseSection') : t('monitoring.expandSection')}
+          </button>
+        </div>
       </div>
       {open && children}
     </div>
   );
 }
 
+/** Серия данных одного пола (для конфигурации «оба пола» — две серии: M и F). */
+interface Series { sex: string; title?: string; points: Point[] }
+
+const sexTitle = (s: string) => t(s === 'M' ? 'monitoring.males' : s === 'F' ? 'monitoring.females' : 'monitoring.sexBoth');
+
+function MedianChart({ points, cfg, events }: { points: Point[]; cfg: MonitoringConfig; events: MonitoringEvent[] }) {
+  const mu = cfg.baselineTarget, sigma = cfg.baselineSigma;
+  const hasBaseline = mu != null && sigma != null && sigma > 0;
+  const [y, setY] = useState<YScale>(defaultYScale);
+  const ref = useRef<HTMLDivElement>(null);
+  const range = useMemo(() => dataRangeOf([
+    ...points.flatMap((p) => [p.median, p.ewma]),
+    ...(hasBaseline ? [mu! - 3 * sigma!, mu! + 3 * sigma!] : []),
+  ]), [points, hasBaseline, mu, sigma]);
+  useWheelZoom(ref, y, setY, range);
+  usePan(ref, y, setY, range);
+  const medianDot = (props: { cx?: number; cy?: number; payload?: Point; index?: number }): ReactElement => {
+    const { cx, cy, payload, index } = props;
+    if (cx == null || cy == null || payload?.median == null) return <g key={`d-${index}`} />;
+    const hasAlert = payload.alerts.some((a) => a.alertType !== 'low_n');
+    return <circle key={`d-${index}`} cx={cx} cy={cy} r={hasAlert ? 4.5 : 3}
+      fill={payload.low ? C.low : hasAlert ? C.alert : C.median} stroke="#fff" strokeWidth={1} />;
+  };
+  return (
+    <>
+      <YScaleControls value={y} onChange={setY} dataRange={range} />
+      <div ref={ref} style={{ height: 340 }}>
+        <ResponsiveContainer>
+          <ComposedChart data={points} margin={{ top: 18, right: 20, bottom: 0, left: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" />
+            <XAxis {...xAxisProps} />
+            <YAxis fontSize={11} domain={yDomain(y)} allowDataOverflow={!y.auto} />
+            <Tooltip content={<PointTooltip />} />
+            <Legend />
+            {hasBaseline && <ReferenceArea y1={mu! - 3 * sigma!} y2={mu! + 3 * sigma!} fill={C.alert} fillOpacity={0.08} ifOverflow="hidden" />}
+            {hasBaseline && <ReferenceArea y1={mu! - 2 * sigma!} y2={mu! + 2 * sigma!} fill={C.warn} fillOpacity={0.15} ifOverflow="hidden" />}
+            {hasBaseline && <ReferenceLine y={mu!} stroke={C.target} strokeDasharray="6 4" label={{ value: t('monitoring.legendTarget'), position: 'right', fontSize: 11 }} />}
+            {eventLines(events)}
+            <Line dataKey="median" name={t('monitoring.legendMedian')} stroke={C.median} strokeWidth={1.5} dot={medianDot} connectNulls isAnimationActive={false} />
+            <Line dataKey="ewma" name={t('monitoring.legendEWMA')} stroke={C.ewma} strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+    </>
+  );
+}
+
+function RangeChart({ points, events }: { points: Point[]; events: MonitoringEvent[] }) {
+  const [y, setY] = useState<YScale>(defaultYScale);
+  const ref = useRef<HTMLDivElement>(null);
+  const range = useMemo(() => dataRangeOf(points.flatMap((p) => [p.p10, p.p90, p.median])), [points]);
+  useWheelZoom(ref, y, setY, range);
+  usePan(ref, y, setY, range);
+  return (
+    <>
+      <YScaleControls value={y} onChange={setY} dataRange={range} />
+      <div ref={ref} style={{ height: 300 }}>
+        <ResponsiveContainer>
+          <ComposedChart data={points} margin={{ top: 10, right: 20, bottom: 0, left: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" />
+            <XAxis {...xAxisProps} />
+            <YAxis fontSize={11} domain={yDomain(y)} allowDataOverflow={!y.auto} />
+            <Tooltip content={<PointTooltip />} />
+            <Legend />
+            <Area dataKey={(p: Point) => (p.p10 != null && p.p90 != null ? [p.p10, p.p90] : null)} name={t('monitoring.legendRange')}
+              stroke="none" fill={C.rangeOuter} fillOpacity={0.5} connectNulls isAnimationActive={false} />
+            <Area dataKey={(p: Point) => (p.p25 != null && p.p75 != null ? [p.p25, p.p75] : null)} name={t('monitoring.legendIQR')}
+              stroke="none" fill={C.rangeInner} fillOpacity={0.5} connectNulls isAnimationActive={false} />
+            <Line dataKey="median" name={t('monitoring.legendMedian')} stroke={C.target} strokeWidth={1} dot={false} connectNulls isAnimationActive={false} />
+            {eventLines(events)}
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+    </>
+  );
+}
+
+function CusumChart({ points, cfg, events }: { points: Point[]; cfg: MonitoringConfig; events: MonitoringEvent[] }) {
+  // CUSUM на сервере считается по z-оценкам (в единицах σ) — порог ±h без пересчёта
+  const data = useMemo(() => points.map((p) => ({ ...p, cusumNegPlot: -p.cusumNeg })), [points]);
+  return (
+    <div style={{ height: 280 }}>
+      <ResponsiveContainer>
+        <LineChart data={data} margin={{ top: 18, right: 20, bottom: 0, left: 0 }}>
+          <CartesianGrid strokeDasharray="3 3" />
+          <XAxis {...xAxisProps} />
+          <YAxis fontSize={11} domain={[(min: number) => Math.min(min, -cfg.cusumH * 1.2), (max: number) => Math.max(max, cfg.cusumH * 1.2)]}
+            tickFormatter={(v: number) => fmt(v, 1)} />
+          <Tooltip content={<PointTooltip />} />
+          <Legend />
+          <ReferenceLine y={cfg.cusumH} stroke={C.alert} strokeDasharray="6 4" label={{ value: `${t('monitoring.legendCusumThreshold')} +${fmt(cfg.cusumH, 1)}`, position: 'insideTopRight', fontSize: 10, fill: C.alert }} />
+          <ReferenceLine y={-cfg.cusumH} stroke={C.alert} strokeDasharray="6 4" label={{ value: `−${fmt(cfg.cusumH, 1)}`, position: 'insideBottomRight', fontSize: 10, fill: C.alert }} />
+          <ReferenceLine y={0} stroke={C.target} />
+          {eventLines(events)}
+          <Line dataKey="cusumPos" name={t('monitoring.legendCusumPos')} stroke={C.pos} strokeWidth={1.5} dot={false} isAnimationActive={false} />
+          <Line dataKey="cusumNegPlot" name={t('monitoring.legendCusumNeg')} stroke={C.neg} strokeWidth={1.5} dot={false} isAnimationActive={false} />
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+function NChart({ points, cfg }: { points: Point[]; cfg: MonitoringConfig }) {
+  return (
+    <div style={{ height: 260 }}>
+      <ResponsiveContainer>
+        <BarChart data={points} margin={{ top: 18, right: 20, bottom: 0, left: 0 }}>
+          <CartesianGrid strokeDasharray="3 3" />
+          <XAxis dataKey="date" tickFormatter={(v: string) => fmtDate(v)} fontSize={11} minTickGap={24} />
+          <YAxis fontSize={11} allowDecimals={false} domain={[0, (max: number) => Math.max(max, cfg.minN * 1.2)]} />
+          <Tooltip content={<PointTooltip />} />
+          <ReferenceLine y={cfg.minN} stroke={C.warn} strokeDasharray="6 4" label={{ value: `${t('monitoring.legendMinN')} ${cfg.minN}`, position: 'insideTopRight', fontSize: 10 }} />
+          <Bar dataKey="n" name={t('monitoring.legendN')} isAnimationActive={false}>
+            {points.map((p) => <Cell key={p.date} fill={p.low ? C.low : C.ok} />)}
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+// ---------- Результаты пациентов (сырые значения) ----------
+
+const RAW_PAGE = 50;
+/** Предел точек на одном scatter-графике: SVG с десятками тысяч точек тормозит. */
+const SCATTER_MAX = 4000;
+const normKey = (s?: string | null) => {
+  const v = (s ?? '').trim().toLowerCase();
+  return v === 'normal' || v === 'high' || v === 'low' ? v : '';
+};
+const NORM_COLOR: Record<string, string> = { normal: '#12b76a', high: '#f79009', low: '#1570ef', '': '#98a2b3' };
+const normText = (s?: string | null) => {
+  const k = normKey(s);
+  return t(k === 'normal' ? 'monitoring.normStatusNorm' : k === 'high' ? 'monitoring.normStatusHigh' : k === 'low' ? 'monitoring.normStatusLow' : 'monitoring.normStatusUnknown');
+};
+const normTag = (s?: string | null) => {
+  const k = normKey(s);
+  return k === 'normal' ? 'tag-ok' : k === 'high' ? 'tag-high' : k === 'low' ? 'tag-low' : 'tag-muted';
+};
+const sexIcon = (s: string) => (s === 'M' ? '♂' : s === 'F' ? '♀' : '—');
+const refText = (lo?: number | null, hi?: number | null) => (lo == null && hi == null ? '—' : `${fmt(lo ?? null, 3)} – ${fmt(hi ?? null, 3)}`);
+
+function median(xs: number[]): number | null {
+  if (!xs.length) return null;
+  const a = [...xs].sort((x, y) => x - y);
+  const m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+
+/** Медиана референса по срезу; null, если референс есть меньше чем у половины результатов. */
+function refMedian(rows: MonitoringRawValue[], key: 'refLow' | 'refHigh'): number | null {
+  const xs = rows.map((r) => r[key]).filter((v): v is number => v != null && Number.isFinite(v));
+  return xs.length * 2 > rows.length ? median(xs) : null;
+}
+
+function RawTooltip({ active, payload }: { active?: boolean; payload?: { payload: MonitoringRawValue }[] }) {
+  if (!active || !payload?.length) return null;
+  const r = payload[0].payload;
+  return (
+    <div className="card px-3 py-2 text-[0.8571rem] grid gap-0.5">
+      <b>{fmtDate(r.statDate)}</b>
+      <span>{t('monitoring.colSex')}: {sexIcon(r.sex)} {sexText(r.sex)}</span>
+      <span>{t('monitoring.scatterAge')}: {r.age}</span>
+      <span>{t('monitoring.scatterValue')}: {fmt(r.value, 3)}</span>
+      <span>{t('monitoring.colRefRange')}: {refText(r.refLow, r.refHigh)}</span>
+      <span>{t('monitoring.colNormStatus')}: {normText(r.normStatus)}</span>
+    </div>
+  );
+}
+
+function RawScatter({ rows, title }: { rows: MonitoringRawValue[]; title?: string }) {
+  const [y, setY] = useState<YScale>(defaultYScale);
+  const ref = useRef<HTMLDivElement>(null);
+  // Равномерная выборка для больших срезов (детерминированная — без «прыжков» при перерисовке)
+  const shown = useMemo(() => {
+    if (rows.length <= SCATTER_MAX) return rows;
+    const step = rows.length / SCATTER_MAX;
+    return Array.from({ length: SCATTER_MAX }, (_, i) => rows[Math.floor(i * step)]);
+  }, [rows]);
+  const lo = useMemo(() => refMedian(rows, 'refLow'), [rows]);
+  const hi = useMemo(() => refMedian(rows, 'refHigh'), [rows]);
+  const range = useMemo(() => dataRangeOf([...rows.map((r) => r.value), lo, hi]), [rows, lo, hi]);
+  useWheelZoom(ref, y, setY, range);
+  usePan(ref, y, setY, range);
+  return (
+    <ChartPanel title={title}>
+      <YScaleControls value={y} onChange={setY} dataRange={range} />
+      <div ref={ref} style={{ height: 320 }}>
+        <ResponsiveContainer>
+          <ScatterChart margin={{ top: 18, right: 20, bottom: 10, left: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" />
+            <XAxis dataKey="age" type="number" name={t('monitoring.scatterAge')} fontSize={11} domain={['dataMin', 'dataMax']} allowDecimals={false}
+              label={{ value: t('monitoring.scatterAge'), position: 'insideBottomRight', offset: -4, fontSize: 11 }} />
+            <YAxis dataKey="value" type="number" name={t('monitoring.scatterValue')} fontSize={11} domain={yDomain(y)} allowDataOverflow={!y.auto} />
+            <Tooltip content={<RawTooltip />} cursor={{ strokeDasharray: '3 3' }} />
+            {lo != null && <ReferenceLine y={lo} stroke={NORM_COLOR.low} strokeDasharray="6 4" ifOverflow="extendDomain"
+              label={{ value: `${t('monitoring.scatterRefLow')} ${fmt(lo, 3)}`, position: 'insideBottomRight', fontSize: 10, fill: NORM_COLOR.low }} />}
+            {hi != null && <ReferenceLine y={hi} stroke={NORM_COLOR.high} strokeDasharray="6 4" ifOverflow="extendDomain"
+              label={{ value: `${t('monitoring.scatterRefHigh')} ${fmt(hi, 3)}`, position: 'insideTopRight', fontSize: 10, fill: NORM_COLOR.high }} />}
+            <Scatter data={shown} isAnimationActive={false} shape="circle">
+              {shown.map((r) => <Cell key={r.id} fill={NORM_COLOR[normKey(r.normStatus)]} fillOpacity={0.7} />)}
+            </Scatter>
+          </ScatterChart>
+        </ResponsiveContainer>
+      </div>
+      {shown.length < rows.length && <span className="text-[0.8571rem] text-muted">{t('monitoring.scatterSampled', { n: shown.length, total: rows.length })}</span>}
+    </ChartPanel>
+  );
+}
+
+/** Секция «Результаты пациентов»: scatter возраст × значение по полу и таблица с пагинацией. */
+function RawValuesBlock({ cfg, from, to, age, ageNames }: {
+  cfg: MonitoringConfig; from: string; to: string; age: string; ageNames: Map<number, string>;
+}) {
+  const raw = useQuery({
+    queryKey: ['monitoring-raw', cfg.id, from, to, age],
+    queryFn: async () => (await api.get<MonitoringRawValue[]>('/monitoring/raw', {
+      params: { configId: cfg.id, from, to, ageRangeId: age === 'all' ? undefined : age },
+    })).data ?? [],
+  });
+  const [offset, setOffset] = useState(0);
+  const rows = raw.data ?? [];
+  const bySex = useMemo(() => ['M', 'F'].map((sx) => ({ sex: sx, rows: rows.filter((r) => r.sex === sx) })).filter((g) => g.rows.length > 0), [rows]);
+  const cols: Column<MonitoringRawValue>[] = [
+    { key: 'date', title: t('monitoring.colDate'), render: (r) => fmtDate(r.statDate) },
+    { key: 'sex', title: t('monitoring.colSex'), render: (r) => <span title={sexText(r.sex)} className="text-[1.1rem]">{sexIcon(r.sex)}</span> },
+    { key: 'age', title: t('monitoring.colAge'), align: 'right', render: (r) => r.age },
+    { key: 'ar', title: t('monitoring.colAgeRange'), render: (r) => (r.ageRangeId != null ? ageNames.get(r.ageRangeId) ?? `id ${r.ageRangeId}` : '—') },
+    { key: 'value', title: t('monitoring.colValue'), align: 'right', render: (r) => <b>{fmt(r.value, 3)}</b> },
+    { key: 'ref', title: t('monitoring.colRefRange'), align: 'right', render: (r) => refText(r.refLow, r.refHigh) },
+    { key: 'st', title: t('monitoring.colNormStatus'), render: (r) => <span className={normTag(r.normStatus)}>{normText(r.normStatus)}</span> },
+  ];
+  return (
+    <div className="grid gap-3">
+      <ErrorBox error={raw.error} />
+      {!raw.isLoading && rows.length === 0 ? (
+        <div className="text-center text-muted py-6">{t('monitoring.rawValuesEmpty')}</div>
+      ) : (
+        <>
+          <div className="flex gap-4 flex-wrap text-[0.8571rem] text-muted">
+            {(['normal', 'high', 'low', ''] as const).map((k) => (
+              <span key={k || 'none'} className="flex items-center gap-1">
+                <span className="inline-block w-3 h-3 rounded-full" style={{ background: NORM_COLOR[k] }} />
+                {k ? normText(k) : t('monitoring.scatterLegendNoData')}
+              </span>
+            ))}
+          </div>
+          <div className={`grid gap-4 ${bySex.length > 1 ? 'xl:grid-cols-2' : ''}`}>
+            {bySex.map((g) => (
+              <RawScatter key={g.sex} rows={g.rows} title={t(g.sex === 'M' ? 'monitoring.chartScatterM' : 'monitoring.chartScatterF')} />
+            ))}
+          </div>
+          {rows.length >= RAW_LIMIT && <span className="tag-low w-fit">{t('monitoring.rawTruncated', { n: RAW_LIMIT })}</span>}
+          <DataTable columns={cols} rows={rows.slice(offset, offset + RAW_PAGE)} rowKey={(r) => r.id} loading={raw.isLoading}
+            empty={t('monitoring.rawValuesEmpty')} fill={false} maxHeight={520} />
+          <Pager total={rows.length} limit={RAW_PAGE} offset={offset} onChange={setOffset} />
+        </>
+      )}
+    </div>
+  );
+}
+/** Предел строк, который отдаёт сервер (monitoring.MaxRawRows). */
+const RAW_LIMIT = 50000;
+
 // ---------------------------------------------------------------------------------------------
+
+type SectionKey = 'alerts' | 'median' | 'range' | 'cusum' | 'n' | 'raw' | 'days' | 'events';
+const SECTIONS_DEFAULT: Record<SectionKey, boolean> = {
+  alerts: false, median: true, range: true, cusum: true, n: true, raw: false, days: true, events: false,
+};
+
+/** Строка таблицы по дням (для «оба пола» — отдельная строка на каждый пол). */
+interface DayRow extends Point { sex: string }
 
 function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: () => void; onEdit: () => void }) {
   const isAdmin = useIsAdmin();
   const uid = useAuth((s) => s.user?.id);
   const qc = useQueryClient();
-  const tests = useTests();
   const ranges = useAgeRanges();
   const equipment = useLisEquipment(true);
+  const groups = useMonitoringGroups();
 
   // Фильтр: черновик и применённые значения
   const [age, setAge] = useState('all');
@@ -123,10 +406,11 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
   const [to, setTo] = useState(daysAgo(0));
   const [applied, setApplied] = useState({ age: 'all', from: daysAgo(60), to: daysAgo(0) });
 
+  // Пол в запрос не передаём: для «оба пола» сервер хранит отдельные ряды M и F, делим на клиенте
   const stats = useQuery({
     queryKey: ['monitoring-stats', cfg.id, applied],
     queryFn: async () => (await api.get<MonitoringDailyStat[]>('/monitoring/stats', {
-      params: { configId: cfg.id, from: applied.from, to: applied.to, sex: cfg.sex, ageRangeId: applied.age },
+      params: { configId: cfg.id, from: applied.from, to: applied.to, ageRangeId: applied.age },
     })).data,
   });
   const alerts = useQuery({
@@ -150,42 +434,33 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
     [events.data, applied],
   );
 
-  const points: Point[] = useMemo(() => {
-    const byDay = new Map<string, MonitoringAlert[]>();
-    periodAlerts.forEach((a) => { const d = a.statDate.slice(0, 10); byDay.set(d, [...(byDay.get(d) ?? []), a]); });
-    return (stats.data ?? [])
-      .filter((s) => (s.ageRangeId ?? null) === ageId)
-      .map((s) => {
+  // Серии по полу: для «оба пола» — M и F (плюс старые сводные ряды 'both', если они остались в базе)
+  const series: Series[] = useMemo(() => {
+    const rows = (stats.data ?? []).filter((s) => (s.ageRangeId ?? null) === ageId);
+    const sexes = cfg.sex === 'both' ? ['M', 'F', 'both'].filter((sx) => sx !== 'both' || rows.some((r) => r.sex === 'both')) : [cfg.sex];
+    const many = sexes.length > 1;
+    return sexes.map((sx) => {
+      const byDay = new Map<string, MonitoringAlert[]>();
+      periodAlerts.filter((a) => (a.sex ?? cfg.sex) === sx).forEach((a) => {
+        const d = a.statDate.slice(0, 10);
+        byDay.set(d, [...(byDay.get(d) ?? []), a]);
+      });
+      const points = rows.filter((s) => s.sex === sx).map((s) => {
         const d = s.statDate.slice(0, 10);
         return {
           x: dayMs(d), date: d, n: s.n, low: s.n < cfg.minN, median: s.median, ewma: s.ewma, trimmedMean: s.trimmedMean,
           p10: s.p10, p25: s.p25, p75: s.p75, p90: s.p90, cusumPos: s.cusumPos, cusumNeg: s.cusumNeg, alerts: byDay.get(d) ?? [],
         };
-      })
-      .sort((a, b) => a.x - b.x);
-  }, [stats.data, periodAlerts, ageId, cfg.minN]);
+      }).sort((a, b) => a.x - b.x);
+      return { sex: sx, title: many ? sexTitle(sx) : undefined, points };
+    }).filter((s) => !many || s.points.length > 0 || s.sex !== 'both');
+  }, [stats.data, periodAlerts, ageId, cfg.minN, cfg.sex]);
+  const allPoints = useMemo<DayRow[]>(() => series.flatMap((s) => s.points.map((p) => ({ ...p, sex: s.sex }))), [series]);
+  const multiSex = series.length > 1;
 
   const mu = cfg.baselineTarget, sigma = cfg.baselineSigma;
   const hasBaseline = mu != null && sigma != null && sigma > 0;
-  const okDays = points.filter((p) => !p.low && p.median != null).length;
-
-  // Масштаб/сдвиг по Y (колесо мыши и перетаскивание)
-  const [yMed, setYMed] = useState<YScale>(defaultYScale);
-  const [yRange, setYRange] = useState<YScale>(defaultYScale);
-  const medRef = useRef<HTMLDivElement>(null);
-  const rangeRef = useRef<HTMLDivElement>(null);
-  const medRange = useMemo(() => dataRangeOf([
-    ...points.flatMap((p) => [p.median, p.ewma]),
-    ...(hasBaseline ? [mu! - 3 * sigma!, mu! + 3 * sigma!] : []),
-  ]), [points, hasBaseline, mu, sigma]);
-  const rangeRange = useMemo(() => dataRangeOf(points.flatMap((p) => [p.p10, p.p90, p.median])), [points]);
-  useWheelZoom(medRef, yMed, setYMed, medRange);
-  usePan(medRef, yMed, setYMed, medRange);
-  useWheelZoom(rangeRef, yRange, setYRange, rangeRange);
-  usePan(rangeRef, yRange, setYRange, rangeRange);
-
-  // CUSUM на сервере считается по z-оценкам (в единицах σ) — порог ±h без пересчёта
-  const cusumData = useMemo(() => points.map((p) => ({ ...p, cusumNegPlot: -p.cusumNeg })), [points]);
+  const okDays = Math.max(0, ...series.map((s) => s.points.filter((p) => !p.low && p.median != null).length));
 
   const invalidateAlerts = () => qc.invalidateQueries({ queryKey: ['monitoring-alerts', cfg.id] });
   const ack = useMutation({
@@ -218,31 +493,28 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
   // Таблица: сортировка по дате и пагинация
   const [desc, setDesc] = useState(true);
   const [offset, setOffset] = useState(0);
-  const tableRows = useMemo(() => (desc ? [...points].reverse() : points), [points, desc]);
-  const [alertsOpen, setAlertsOpen] = useState(false);
-  const [eventsOpen, setEventsOpen] = useState(false);
+  const tableRows = useMemo(() => {
+    const a = [...allPoints].sort((p, q) => p.x - q.x || p.sex.localeCompare(q.sex));
+    return desc ? a.reverse() : a;
+  }, [allPoints, desc]);
+  const [open, setOpen] = useState(SECTIONS_DEFAULT);
+  const toggle = (k: SectionKey) => setOpen((o) => ({ ...o, [k]: !o[k] }));
 
-  const testName = tests.data?.find((x) => x.code === cfg.testCode)?.name;
   const eqName = cfg.equipmentId ? (equipment.data?.find((e) => e.id === cfg.equipmentId)?.name ?? `id ${cfg.equipmentId}`) : t('monitoring.allEquipment');
   const cfgRanges = (ranges.data ?? []).filter((r) => cfg.ageRangeIds?.includes(r.id));
   const filterRanges = cfgRanges.length ? cfgRanges : (ranges.data ?? []).filter((r) => r.isActive);
   const ageNames = cfgRanges.length ? cfgRanges.map((r) => r.name).join(', ') : t('monitoring.ageRangesAll');
+  const ageNameMap = useMemo(() => new Map((ranges.data ?? []).map((r) => [r.id, r.name])), [ranges.data]);
+  const groupName = cfg.groupId ? groups.data?.find((g) => g.id === cfg.groupId)?.name : undefined;
 
-  const medianDot = (props: { cx?: number; cy?: number; payload?: Point; index?: number }): ReactElement => {
-    const { cx, cy, payload, index } = props;
-    if (cx == null || cy == null || payload?.median == null) return <g key={`d-${index}`} />;
-    const hasAlert = payload.alerts.some((a) => a.alertType !== 'low_n');
-    return <circle key={`d-${index}`} cx={cx} cy={cy} r={hasAlert ? 4.5 : 3}
-      fill={payload.low ? C.low : hasAlert ? C.alert : C.median} stroke="#fff" strokeWidth={1} />;
-  };
-
-  const dayCols: Column<Point>[] = [
+  const dayCols: Column<DayRow>[] = [
     {
       key: 'date', align: 'left',
       title: <button type="button" className="flex items-center gap-1" title={desc ? t('monitoring.sortAsc') : t('monitoring.sortDesc')}
         onClick={() => { setDesc(!desc); setOffset(0); }}>{t('monitoring.colDate')}{desc ? <ArrowDown className="w-3 h-3" /> : <ArrowUp className="w-3 h-3" />}</button>,
       render: (p) => fmtDate(p.date),
     },
+    ...(multiSex ? [{ key: 'sex', title: t('monitoring.colSex'), render: (p: DayRow) => <span title={sexText(p.sex)}>{sexIcon(p.sex)}</span> }] : []),
     { key: 'n', title: t('monitoring.colN'), align: 'right', render: (p) => <span className={p.low ? 'text-muted' : ''} title={p.low ? t('monitoring.tooltipMinN') : undefined}>{p.n}</span> },
     { key: 'median', title: t('monitoring.colMedian'), align: 'right', render: (p) => fmt(p.median, 3) },
     { key: 'tm', title: t('monitoring.colTrimmed'), align: 'right', render: (p) => fmt(p.trimmedMean, 3) },
@@ -256,6 +528,7 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
   ];
   const alertCols: Column<MonitoringAlert>[] = [
     { key: 'date', title: t('monitoring.colDate'), render: (a) => fmtDate(a.statDate) },
+    ...(multiSex ? [{ key: 'sex', title: t('monitoring.colSex'), render: (a: MonitoringAlert) => (a.sex ? <span title={sexText(a.sex)}>{sexIcon(a.sex)}</span> : '—') }] : []),
     { key: 'type', title: t('monitoring.colType'), render: (a) => <span className={alertTag(a.alertType)}>{alertText(a.alertType)}</span> },
     { key: 'value', title: t('monitoring.colValue'), align: 'right', render: (a) => fmt(a.value, 3) },
     { key: 'thr', title: t('monitoring.colThreshold'), align: 'right', render: (a) => fmt(a.threshold, 3) },
@@ -284,12 +557,26 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
 
   const openN = (openAlerts.data ?? []).length;
   const loading = stats.isLoading;
+  const noStats = !loading && allPoints.length === 0;
+  const seriesGrid = multiSex ? 'grid gap-4 xl:grid-cols-2' : 'grid gap-4';
+  const perSeries = (render: (s: Series) => React.ReactNode, hint?: string) => (
+    noStats ? <div className="text-center text-muted py-6">{t('monitoring.noStats')}</div> : (
+      <div className={seriesGrid}>
+        {series.map((s) => <ChartPanel key={s.sex} title={s.title} hint={hint}>{render(s)}</ChartPanel>)}
+      </div>
+    )
+  );
 
   return (
     <div className="grid gap-4">
       <PageHeader
-        title={`${cfg.testCode}${testName ? ` — ${testName}` : ''}`}
-        sub={`${t('monitoring.sex')}: ${sexText(cfg.sex)} · ${t('monitoring.ageRanges')}: ${ageNames} · ${t('monitoring.equipment')}: ${eqName}${cfg.active ? '' : ` · ${t('monitoring.inactive')}`}`}
+        title={cfg.name || cfg.testCode}
+        sub={<>
+          {cfg.name && <span className="font-mono text-[0.8571rem] mr-2">{cfg.testCode}</span>}
+          {`${t('monitoring.sex')}: ${sexText(cfg.sex)} · ${t('monitoring.ageRanges')}: ${ageNames} · ${t('monitoring.equipment')}: ${eqName}`}
+          {groupName ? ` · ${t('monitoring.group')}: ${groupName}` : ''}
+          {cfg.active ? '' : ` · ${t('monitoring.inactive')}`}
+        </>}
         actions={<>
           <button className="btn-secondary" onClick={onBack}><ArrowLeft className="icon-sm" />{t('monitoring.back')}</button>
           {isAdmin && <button className="btn-secondary" onClick={onEdit}><Pencil className="icon-sm" />{t('monitoring.editConfig')}</button>}
@@ -317,13 +604,11 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
         <div className="flex items-center gap-3 flex-wrap rounded-[9px] px-4 py-3 bg-danger-soft text-danger">
           <AlertTriangle className="icon-sm" />
           <b>{t('monitoring.alertsActive', { n: openN })}</b>
+          <button className="btn-secondary btn-sm" onClick={() => setOpen((o) => ({ ...o, alerts: true }))}>{t('monitoring.show')}</button>
           {isAdmin && (
-            <>
-              <button className="btn-secondary btn-sm" onClick={() => setAlertsOpen(true)}>{t('monitoring.show')}</button>
-              <button className="btn-secondary btn-sm" disabled={ackAll.isPending} onClick={() => ackAll.mutate()}>
-                <CheckCheck className="icon-sm" />{t('monitoring.alertAckAll')}
-              </button>
-            </>
+            <button className="btn-secondary btn-sm" disabled={ackAll.isPending} onClick={() => ackAll.mutate()}>
+              <CheckCheck className="icon-sm" />{t('monitoring.alertAckAll')}
+            </button>
           )}
         </div>
       )}
@@ -342,117 +627,57 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
         </div>
       )}
 
-      {!loading && points.length === 0 ? (
-        <div className="panel text-center text-muted py-10">{t('monitoring.noStats')}</div>
-      ) : (
-        <>
-          <ChartPanel title={t('monitoring.chartMedian')} hint={t('monitoring.tooltipEwma')}>
-            <HelpBlock helpKey="monitoring.tooltipBaseline" />
-            <YScaleControls value={yMed} onChange={setYMed} dataRange={medRange} />
-            <div ref={medRef} style={{ height: 360 }}>
-              <ResponsiveContainer>
-                <ComposedChart data={points} margin={{ top: 18, right: 20, bottom: 0, left: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis {...xAxisProps} />
-                  <YAxis fontSize={11} domain={yDomain(yMed)} allowDataOverflow={!yMed.auto} />
-                  <Tooltip content={<PointTooltip />} />
-                  <Legend />
-                  {hasBaseline && <ReferenceArea y1={mu! - 3 * sigma!} y2={mu! + 3 * sigma!} fill={C.alert} fillOpacity={0.08} ifOverflow="hidden" />}
-                  {hasBaseline && <ReferenceArea y1={mu! - 2 * sigma!} y2={mu! + 2 * sigma!} fill={C.warn} fillOpacity={0.15} ifOverflow="hidden" />}
-                  {hasBaseline && <ReferenceLine y={mu!} stroke={C.target} strokeDasharray="6 4" label={{ value: t('monitoring.legendTarget'), position: 'right', fontSize: 11 }} />}
-                  {eventLines(periodEvents)}
-                  <Line dataKey="median" name={t('monitoring.legendMedian')} stroke={C.median} strokeWidth={1.5} dot={medianDot} connectNulls isAnimationActive={false} />
-                  <Line dataKey="ewma" name={t('monitoring.legendEWMA')} stroke={C.ewma} strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
-            {hasBaseline && (
-              <div className="flex gap-4 flex-wrap text-[0.8571rem] text-muted">
-                <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm" style={{ background: C.warn, opacity: 0.35 }} />{t('monitoring.legendWarning')}</span>
-                <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm" style={{ background: C.alert, opacity: 0.25 }} />{t('monitoring.legendAlert')}</span>
-                <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-full" style={{ background: C.low }} />{t('monitoring.tooltipMinN')}</span>
-              </div>
-            )}
-          </ChartPanel>
-
-          <ChartPanel title={t('monitoring.chartRange')}>
-            <YScaleControls value={yRange} onChange={setYRange} dataRange={rangeRange} />
-            <div ref={rangeRef} style={{ height: 300 }}>
-              <ResponsiveContainer>
-                <ComposedChart data={points} margin={{ top: 10, right: 20, bottom: 0, left: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis {...xAxisProps} />
-                  <YAxis fontSize={11} domain={yDomain(yRange)} allowDataOverflow={!yRange.auto} />
-                  <Tooltip content={<PointTooltip />} />
-                  <Legend />
-                  <Area dataKey={(p: Point) => (p.p10 != null && p.p90 != null ? [p.p10, p.p90] : null)} name={t('monitoring.legendRange')}
-                    stroke="none" fill={C.rangeOuter} fillOpacity={0.5} connectNulls isAnimationActive={false} />
-                  <Area dataKey={(p: Point) => (p.p25 != null && p.p75 != null ? [p.p25, p.p75] : null)} name={t('monitoring.legendIQR')}
-                    stroke="none" fill={C.rangeInner} fillOpacity={0.5} connectNulls isAnimationActive={false} />
-                  <Line dataKey="median" name={t('monitoring.legendMedian')} stroke={C.target} strokeWidth={1} dot={false} connectNulls isAnimationActive={false} />
-                  {eventLines(periodEvents)}
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
-          </ChartPanel>
-
-          <div className="grid gap-4 xl:grid-cols-2">
-            <ChartPanel title={t('monitoring.chartCusum')} hint={t('monitoring.tooltipCusum')}>
-              <span className="text-[0.8571rem] text-muted">{t('monitoring.cusumUnitsHint')}</span>
-              <div style={{ height: 280 }}>
-                <ResponsiveContainer>
-                  <LineChart data={cusumData} margin={{ top: 18, right: 20, bottom: 0, left: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis {...xAxisProps} />
-                    <YAxis fontSize={11} domain={[(min: number) => Math.min(min, -cfg.cusumH * 1.2), (max: number) => Math.max(max, cfg.cusumH * 1.2)]}
-                      tickFormatter={(v: number) => fmt(v, 1)} />
-                    <Tooltip content={<PointTooltip />} />
-                    <Legend />
-                    <ReferenceLine y={cfg.cusumH} stroke={C.alert} strokeDasharray="6 4" label={{ value: `${t('monitoring.legendCusumThreshold')} +${fmt(cfg.cusumH, 1)}`, position: 'insideTopRight', fontSize: 10, fill: C.alert }} />
-                    <ReferenceLine y={-cfg.cusumH} stroke={C.alert} strokeDasharray="6 4" label={{ value: `−${fmt(cfg.cusumH, 1)}`, position: 'insideBottomRight', fontSize: 10, fill: C.alert }} />
-                    <ReferenceLine y={0} stroke={C.target} />
-                    {eventLines(periodEvents)}
-                    <Line dataKey="cusumPos" name={t('monitoring.legendCusumPos')} stroke={C.pos} strokeWidth={1.5} dot={false} isAnimationActive={false} />
-                    <Line dataKey="cusumNegPlot" name={t('monitoring.legendCusumNeg')} stroke={C.neg} strokeWidth={1.5} dot={false} isAnimationActive={false} />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-            </ChartPanel>
-
-            <ChartPanel title={t('monitoring.chartN')} hint={t('monitoring.tooltipMinN')}>
-              <div style={{ height: 280 }}>
-                <ResponsiveContainer>
-                  <BarChart data={points} margin={{ top: 18, right: 20, bottom: 0, left: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="date" tickFormatter={(v: string) => fmtDate(v)} fontSize={11} minTickGap={24} />
-                    <YAxis fontSize={11} allowDecimals={false} domain={[0, (max: number) => Math.max(max, cfg.minN * 1.2)]} />
-                    <Tooltip content={<PointTooltip />} />
-                    <ReferenceLine y={cfg.minN} stroke={C.warn} strokeDasharray="6 4" label={{ value: `${t('monitoring.legendMinN')} ${cfg.minN}`, position: 'insideTopRight', fontSize: 10 }} />
-                    <Bar dataKey="n" name={t('monitoring.legendN')} isAnimationActive={false}>
-                      {points.map((p) => <Cell key={p.date} fill={p.low ? C.low : C.ok} />)}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </ChartPanel>
-          </div>
-
-          <div className="panel grid gap-2">
-            <DataTable columns={dayCols} rows={tableRows.slice(offset, offset + PAGE)} rowKey={(p) => p.date} loading={loading}
-              empty={t('monitoring.noStats')} fill={false} maxHeight={520} />
-            <Pager total={tableRows.length} limit={PAGE} offset={offset} onChange={setOffset} />
-          </div>
-        </>
-      )}
-
-      <Section title={t('monitoring.alertsTitle')} count={periodAlerts.length} open={alertsOpen} onToggle={() => setAlertsOpen(!alertsOpen)}
+      {/* 1. Тревоги */}
+      <Section title={t('monitoring.sectionAlerts')} count={periodAlerts.length} open={open.alerts} onToggle={() => toggle('alerts')}
         actions={isAdmin && openN > 0 ? (
           <button className="btn-secondary btn-sm" disabled={ackAll.isPending} onClick={() => ackAll.mutate()}><CheckCheck className="icon-sm" />{t('monitoring.alertAckAll')}</button>
         ) : undefined}>
         <DataTable columns={alertCols} rows={periodAlerts} rowKey={(a) => a.id} loading={alerts.isLoading} empty={t('monitoring.noAlerts')} fill={false} maxHeight={360} />
       </Section>
 
-      <Section title={t('monitoring.eventsTitle')} count={(events.data ?? []).length} open={eventsOpen} onToggle={() => setEventsOpen(!eventsOpen)}
+      {/* 2. Контрольная карта медианы */}
+      <Section title={t('monitoring.sectionMedian')} open={open.median} onToggle={() => toggle('median')} hint={t('monitoring.tooltipEwma')}>
+        <HelpBlock helpKey="monitoring.tooltipBaseline" />
+        {perSeries((s) => <MedianChart points={s.points} cfg={cfg} events={periodEvents} />)}
+        {hasBaseline && !noStats && (
+          <div className="flex gap-4 flex-wrap text-[0.8571rem] text-muted">
+            <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm" style={{ background: C.warn, opacity: 0.35 }} />{t('monitoring.legendWarning')}</span>
+            <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm" style={{ background: C.alert, opacity: 0.25 }} />{t('monitoring.legendAlert')}</span>
+            <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-full" style={{ background: C.low }} />{t('monitoring.tooltipMinN')}</span>
+          </div>
+        )}
+      </Section>
+
+      {/* 3. Диапазон */}
+      <Section title={t('monitoring.sectionRange')} open={open.range} onToggle={() => toggle('range')}>
+        {perSeries((s) => <RangeChart points={s.points} events={periodEvents} />)}
+      </Section>
+
+      {/* 4. CUSUM */}
+      <Section title={t('monitoring.sectionCusum')} open={open.cusum} onToggle={() => toggle('cusum')} hint={t('monitoring.tooltipCusum')}>
+        <span className="text-[0.8571rem] text-muted">{t('monitoring.cusumUnitsHint')}</span>
+        {perSeries((s) => <CusumChart points={s.points} cfg={cfg} events={periodEvents} />)}
+      </Section>
+
+      {/* 5. Количество результатов */}
+      <Section title={t('monitoring.sectionN')} open={open.n} onToggle={() => toggle('n')} hint={t('monitoring.tooltipMinN')}>
+        {perSeries((s) => <NChart points={s.points} cfg={cfg} />)}
+      </Section>
+
+      {/* 6. Результаты пациентов (сырые значения; загружаются при раскрытии) */}
+      <Section title={t('monitoring.rawValuesTitle')} open={open.raw} onToggle={() => toggle('raw')}>
+        <RawValuesBlock key={`${applied.from}-${applied.to}-${applied.age}`} cfg={cfg} from={applied.from} to={applied.to} age={applied.age} ageNames={ageNameMap} />
+      </Section>
+
+      {/* 7. Таблица по дням */}
+      <Section title={t('monitoring.statTableTitle')} count={tableRows.length} open={open.days} onToggle={() => toggle('days')}>
+        <DataTable columns={dayCols} rows={tableRows.slice(offset, offset + PAGE)} rowKey={(p) => `${p.date}-${p.sex}`} loading={loading}
+          empty={t('monitoring.noStats')} fill={false} maxHeight={520} />
+        <Pager total={tableRows.length} limit={PAGE} offset={offset} onChange={setOffset} />
+      </Section>
+
+      {/* 8. События */}
+      <Section title={t('monitoring.sectionEvents')} count={(events.data ?? []).length} open={open.events} onToggle={() => toggle('events')}
         actions={<button className="btn-secondary btn-sm" onClick={() => setEvForm(!evForm)}><Plus className="icon-sm" />{t('monitoring.addEvent')}</button>}>
         {evForm && (
           <div className="card p-3 grid gap-2">
@@ -482,28 +707,45 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
 
 // ---------------------------------------------------------------------------------------------
 
+/** Фильтр списка по группе: все, конкретная группа или «без группы». */
+type GroupFilter = 'all' | 'none' | number;
+
 /** Страница «Мониторинг» (PBRTQC): список конфигураций и графики выбранной. */
 export default function Monitoring() {
   const isAdmin = useIsAdmin();
   const [params, setParams] = useSearchParams();
-  const tests = useTests();
   const equipment = useLisEquipment(true);
+  const groups = useMonitoringGroups();
   const configs = useQuery({
     queryKey: ['monitoring-configs'],
     queryFn: async () => (await api.get<MonitoringConfig[]>('/monitoring/configs')).data,
   });
   const [modal, setModal] = useState<{ cfg: MonitoringConfig | null } | null>(null);
+  const [groupsModal, setGroupsModal] = useState(false);
+  const [gf, setGf] = useState<GroupFilter>('all');
 
   const selId = Number(params.get('id')) || null;
-  const list = configs.data ?? [];
-  const selected = selId ? list.find((c) => c.id === selId) ?? null : null;
+  const all = configs.data ?? [];
+  const groupList = groups.data ?? [];
+  const groupName = (id?: number | null) => (id ? groupList.find((g) => g.id === id)?.name : undefined);
+  const list = all.filter((c) => gf === 'all' || (gf === 'none' ? !c.groupId || !groupName(c.groupId) : c.groupId === gf));
+  const hasUngrouped = all.some((c) => !c.groupId || !groupName(c.groupId));
+  const selected = selId ? all.find((c) => c.id === selId) ?? null : null;
   const select = (id: number | null) => setParams(id ? { id: String(id) } : {});
-  const testName = (code: string) => tests.data?.find((x) => x.code === code)?.name;
   const eqName = (id: number | null) => (id ? equipment.data?.find((e) => e.id === id)?.name ?? `id ${id}` : t('monitoring.allEquipment'));
-  const label = (c: MonitoringConfig) => `${c.testCode}${testName(c.testCode) ? ` — ${testName(c.testCode)}` : ''} · ${sexText(c.sex)}${c.equipmentId ? ` · ${eqName(c.equipmentId)}` : ''}`;
+  const label = (c: MonitoringConfig) => `${c.name || c.testCode}${c.name ? ` [${c.testCode}]` : ''} · ${sexText(c.sex)}${c.equipmentId ? ` · ${eqName(c.equipmentId)}` : ''}`;
 
   const cols: Column<MonitoringConfig>[] = [
-    { key: 'test', title: t('monitoring.testCode'), render: (c) => <span><b className="font-mono">{c.testCode}</b>{testName(c.testCode) ? ` — ${testName(c.testCode)}` : ''}</span> },
+    {
+      key: 'name', title: t('monitoring.name'),
+      render: (c) => (
+        <div className="grid">
+          <b>{c.name || c.testCode}</b>
+          {c.name && <span className="font-mono text-[0.8571rem] text-muted">{c.testCode}</span>}
+        </div>
+      ),
+    },
+    { key: 'group', title: t('monitoring.group'), render: (c) => groupName(c.groupId) ?? <span className="text-muted">{t('monitoring.noGroup')}</span> },
     { key: 'sex', title: t('monitoring.sex'), render: (c) => sexText(c.sex) },
     { key: 'eq', title: t('monitoring.equipment'), render: (c) => eqName(c.equipmentId) },
     {
@@ -521,8 +763,11 @@ export default function Monitoring() {
     },
   ];
 
-  const modalEl = modal && (
-    <MonitoringConfigModal config={modal.cfg} onClose={() => setModal(null)} onSaved={(c) => setModal({ cfg: c })} />
+  const modalEl = (
+    <>
+      {modal && <MonitoringConfigModal config={modal.cfg} onClose={() => setModal(null)} onSaved={(c) => setModal({ cfg: c })} />}
+      {groupsModal && <MonitoringGroupsModal onClose={() => setGroupsModal(false)} />}
+    </>
   );
 
   if (selected) {
@@ -534,12 +779,27 @@ export default function Monitoring() {
     );
   }
 
+  const tab = (key: GroupFilter, text: string) => (
+    <button key={String(key)} type="button" className={gf === key ? 'btn btn-sm' : 'btn-secondary btn-sm'} onClick={() => setGf(key)}>{text}</button>
+  );
+
   return (
     <div className="grid gap-4">
       <PageHeader title={t('monitoring.title')} sub={t('monitoring.sub')}
-        actions={isAdmin ? <button className="btn" onClick={() => setModal({ cfg: null })}><Plus className="icon-sm" />{t('monitoring.addConfig')}</button> : undefined} />
-      <ErrorBox error={configs.error} />
-      <div className="panel">
+        actions={isAdmin ? <>
+          <button className="btn-secondary" onClick={() => setGroupsModal(true)}><FolderTree className="icon-sm" />{t('monitoring.manageGroups')}</button>
+          <button className="btn" onClick={() => setModal({ cfg: null })}><Plus className="icon-sm" />{t('monitoring.addConfig')}</button>
+        </> : undefined} />
+      <ErrorBox error={configs.error || groups.error} />
+      <div className="panel grid gap-3">
+        {groupList.length > 0 && (
+          <div className="flex gap-2 flex-wrap items-center">
+            <span className="field-label m-0">{t('monitoring.groups')}:</span>
+            {tab('all', t('monitoring.allGroups'))}
+            {groupList.map((g) => tab(g.id, g.name))}
+            {hasUngrouped && tab('none', t('monitoring.noGroup'))}
+          </div>
+        )}
         <div className="form-grid grid-cols-3">
           <Field label={t('monitoring.selectConfig')} className="col-span-2">
             <select className="input" value="" onChange={(e) => select(Number(e.target.value) || null)} disabled={!list.length}>

@@ -39,7 +39,7 @@ export function StatusTag({ status }: { status: string }) {
   return <span className={cls}>{t(`status.${status || 'pending'}`)}</span>;
 }
 
-export function PageHeader({ title, sub, actions }: { title: string; sub?: string; actions?: ReactNode }) {
+export function PageHeader({ title, sub, actions }: { title: string; sub?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-4 mb-5 flex-wrap">
       <div>

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/applog"
@@ -17,9 +18,21 @@ const prevLimit = 60
 var isoDate = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 
 type obs struct {
-	date  string
-	age   int
-	value float64
+	date       string
+	age        int
+	sex        string // M или F
+	value      float64
+	refLow     *float64
+	refHigh    *float64
+	normStatus *string
+}
+
+// sexesOf — полы, по которым ведётся раздельный расчёт: для both — M и F отдельно.
+func sexesOf(sex string) []string {
+	if sex == SexMale || sex == SexFemale {
+		return []string{sex}
+	}
+	return []string{SexMale, SexFemale}
 }
 
 func sexParam(sex string) int {
@@ -32,21 +45,35 @@ func sexParam(sex string) int {
 	return 0
 }
 
-// fetch запрашивает результаты ЛИС за период (все возрасты 0–150, пол и прибор из конфигурации).
-// Значения без числа пропускаются; дата берётся из requestDate (первые 10 символов).
+// fetch запрашивает результаты ЛИС за период по всем полам конфигурации: для both — два запроса
+// (Sex=1 и Sex=2), каждое значение помечено полом.
 func (s *Service) fetch(ctx context.Context, cfg Config, from, to time.Time) ([]obs, error) {
+	var out []obs
+	for _, sx := range sexesOf(cfg.Sex) {
+		part, err := s.fetchSex(ctx, cfg, from, to, sx)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, part...)
+	}
+	return out, nil
+}
+
+// fetchSex запрашивает результаты ЛИС за период для одного пола (M или F; все возрасты 0–150, прибор из конфигурации).
+// Значения без числа пропускаются; дата берётся из requestDate (первые 10 символов).
+func (s *Service) fetchSex(ctx context.Context, cfg Config, from, to time.Time, sex string) ([]obs, error) {
 	cli, err := s.lisClient(ctx)
 	if err != nil {
 		return nil, err
 	}
-	q := lis.Query{TestCode: cfg.TestCode, Sex: sexParam(cfg.Sex), AgeFrom: 0, AgeTo: 150, DateFrom: from, DateTo: to}
+	q := lis.Query{TestCode: cfg.TestCode, Sex: sexParam(sex), AgeFrom: 0, AgeTo: 150, DateFrom: from, DateTo: to}
 	if cfg.EquipmentID != nil {
 		q.Equipment = &lis.EquipmentRef{ID: *cfg.EquipmentID}
 	}
 	start := time.Now()
 	resp, err := cli.GetTestStatsBySexAge(ctx, q)
 	ev := applog.QueryEvent{UserID: applog.UserFrom(ctx), Kind: "monitoring", TestCode: cfg.TestCode, Duration: time.Since(start),
-		Success: err == nil, Params: map[string]any{"configId": cfg.ID, "sex": cfg.Sex,
+		Success: err == nil, Params: map[string]any{"configId": cfg.ID, "sex": sex,
 			"dateFrom": from.Format("2006-01-02"), "dateTo": to.Format("2006-01-02")}}
 	if cfg.EquipmentID != nil {
 		ev.Params["equipmentId"] = *cfg.EquipmentID
@@ -77,14 +104,28 @@ func (s *Service) fetch(ctx context.Context, cfg Config, from, to time.Time) ([]
 		if d < lo || d > hi {
 			continue
 		}
-		out = append(out, obs{date: d, age: v.Age, value: *v.Value})
+		o := obs{date: d, age: v.Age, sex: sex, value: *v.Value, refLow: finite(v.NormLow), refHigh: finite(v.NormHigh)}
+		if ns := strings.TrimSpace(v.NormStatus); ns != "" {
+			o.normStatus = &ns
+		}
+		out = append(out, o)
 	}
 	ev.Rows = len(out)
 	applog.RecordQuery(ev)
 	return out, nil
 }
 
-// CollectForDate собирает статистику за одну дату по одной конфигурации:
+func finite(p *float64) *float64 {
+	if p == nil || math.IsNaN(*p) || math.IsInf(*p, 0) {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+// CollectForDate собирает статистику за одну дату по одной конфигурации.
+// Для пола both расчёт ведётся независимо для мужчин и женщин (строки серии с sex = M и F),
+// для M/F — по одному полу. По каждому полу:
 //  1. получает данные из ЛИС за дату (один запрос на все возрасты);
 //  2. группирует: по каждой возрастной группе (age_range_ids конфигурации или все активные группы
 //     справочника) и агрегированная строка (age_range_id = NULL) по всем выбранным группам;
@@ -92,42 +133,61 @@ func (s *Service) fetch(ctx context.Context, cfg Config, from, to time.Time) ([]
 //  4. загружает предыдущие точки серии из БД;
 //  5. обновляет EWMA и CUSUM по суточной медиане (CUSUM — только при заданной базовой линии);
 //  6. проверяет тревоги (DetectAlerts) и сохраняет их;
-//  7. сохраняет точку в monitoring_daily_stats (повторный сбор перезаписывает).
+//  7. сохраняет точку в monitoring_daily_stats (повторный сбор перезаписывает);
+//  8. сохраняет сырые значения пациентов в monitoring_raw_values (для scatter-графика и таблицы).
 func (s *Service) CollectForDate(ctx context.Context, cfg Config, date time.Time) error {
 	day := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, s.loc)
-	vals, err := s.fetch(ctx, cfg, day, day)
-	if err != nil {
-		return err
-	}
 	ranges, err := s.store.AgeRanges(ctx, cfg.AgeRangeIDs)
 	if err != nil {
 		return err
 	}
 	ds := day.Format("2006-01-02")
-	var all []float64
-	byRange := make([][]float64, len(ranges))
-	for _, v := range vals {
-		matched := false
+	for _, sx := range sexesOf(cfg.Sex) {
+		vals, err := s.fetchSex(ctx, cfg, day, day, sx)
+		if err != nil {
+			return err
+		}
+		all, byRange, raw := groupValues(cfg, ranges, vals)
+		if err := s.collectPoint(ctx, cfg, ds, sx, nil, all); err != nil {
+			return err
+		}
 		for i, r := range ranges {
-			if v.age >= r.From && v.age <= r.To {
-				byRange[i] = append(byRange[i], v.value)
-				matched = true
+			id := r.ID
+			if err := s.collectPoint(ctx, cfg, ds, sx, &id, byRange[i]); err != nil {
+				return err
 			}
 		}
-		if matched || len(cfg.AgeRangeIDs) == 0 {
-			all = append(all, v.value)
-		}
-	}
-	if err := s.collectPoint(ctx, cfg, ds, nil, all); err != nil {
-		return err
-	}
-	for i, r := range ranges {
-		id := r.ID
-		if err := s.collectPoint(ctx, cfg, ds, &id, byRange[i]); err != nil {
+		if err := s.store.UpsertRawValues(ctx, cfg.ID, ds, sx, raw); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// groupValues раскладывает значения одного пола по возрастным группам. all — значения, попавшие хотя бы
+// в одну группу (или все, если группы в конфигурации не заданы); raw — сырые значения для сохранения
+// (age_range_id — первая подходящая группа или NULL).
+func groupValues(cfg Config, ranges []AgeRange, vals []obs) (all []float64, byRange [][]float64, raw []RawValue) {
+	byRange = make([][]float64, len(ranges))
+	for _, v := range vals {
+		var first *int64
+		for i, r := range ranges {
+			if v.age >= r.From && v.age <= r.To {
+				byRange[i] = append(byRange[i], v.value)
+				if first == nil {
+					id := r.ID
+					first = &id
+				}
+			}
+		}
+		if first == nil && len(cfg.AgeRangeIDs) > 0 {
+			continue // вне выбранных возрастных групп — не участвует ни в расчёте, ни в таблице
+		}
+		all = append(all, v.value)
+		raw = append(raw, RawValue{ConfigID: cfg.ID, StatDate: v.date, Sex: v.sex, Age: v.age, AgeRangeID: first,
+			Value: v.value, RefLow: v.refLow, RefHigh: v.refHigh, NormStatus: v.normStatus})
+	}
+	return all, byRange, raw
 }
 
 func fp(v float64) *float64 {
@@ -225,22 +285,22 @@ func ComputePoint(cfg Config, date, sex string, ageRangeID *int64, values []floa
 	return res
 }
 
-func (s *Service) collectPoint(ctx context.Context, cfg Config, date string, ageRangeID *int64, values []float64) error {
-	prev, err := s.store.PrevStats(ctx, cfg.ID, cfg.Sex, ageRangeID, date, prevLimit)
+func (s *Service) collectPoint(ctx context.Context, cfg Config, date, sex string, ageRangeID *int64, values []float64) error {
+	prev, err := s.store.PrevStats(ctx, cfg.ID, sex, ageRangeID, date, prevLimit)
 	if err != nil {
 		return err
 	}
-	r := ComputePoint(cfg, date, cfg.Sex, ageRangeID, values, prev)
+	r := ComputePoint(cfg, date, sex, ageRangeID, values, prev)
 	if err := s.store.UpsertStat(ctx, r.Stat); err != nil {
 		return err
 	}
-	if err := s.store.ReplaceAlerts(ctx, cfg.ID, date, cfg.Sex, ageRangeID, r.Alerts); err != nil {
+	if err := s.store.ReplaceAlerts(ctx, cfg.ID, date, sex, ageRangeID, r.Alerts); err != nil {
 		return err
 	}
 	for _, a := range r.Alerts {
 		if a.AlertType != AlertLowN {
 			applog.Warn(Module, "тревога мониторинга", "config", cfg.ID, "test", cfg.TestCode, "date", date,
-				"type", a.AlertType, "ageRangeId", ageRangeID, "message", *a.Message)
+				"type", a.AlertType, "sex", sex, "ageRangeId", ageRangeID, "message", *a.Message)
 		}
 	}
 	return nil

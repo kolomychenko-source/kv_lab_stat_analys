@@ -120,6 +120,9 @@
 | Планировщик: ежедневный job `collect_monitoring` (час настраивается через `monitoring_collect_hour`) | ✅ код / ⬜ живой запуск | `scheduler.go` |
 | REST API `/api/monitoring/*`: CRUD конфигураций, статистика, тревоги, события; внешний эндпоинт событий `/api/v1/monitoring/events` по токену | ✅ код | `httpapi/monitoring.go`; `docs/API.md` обновлён |
 | Фронтенд: выбор конфигурации, 4 графика (Levey-Jennings медиан, диапазон IQR/P10–P90, CUSUM, N/день), зум/пан, маркеры событий, таблица суточных данных, список тревог, подтверждение тревог, список событий | ✅ код / ⬜ браузер | `pages/Monitoring.tsx`, `pages/MonitoringConfig.tsx`, пункт меню `Activity`; `tsc`, `npm run build` |
+| Миграция 00009: название конфигурации, группы тестов (`monitoring_groups`), сырые значения пациентов (`monitoring_raw_values`) | ✅ код / ⬜ PostgreSQL | `backend/migrations/00009_monitoring_groups.sql` |
+| Раздельный расчёт M/F для `sex=both`, сохранение сырых значений с референсом ЛИС, API групп и `/api/monitoring/raw` | ✅ код | `monitoring/collector.go`, `monitoring/groups.go`, `httpapi/monitoring_groups.go`; `groups_test.go` |
+| Фронтенд: название вместо кода, выбор теста из справочника, группы (фильтр + модалка настроек), графики отдельно для мужчин/женщин, scatter «возраст × значение» и таблица результатов пациентов, все секции с заголовками и кнопкой «Свернуть/Развернуть» | ✅ код / ⬜ браузер | `pages/Monitoring.tsx`, `pages/MonitoringConfig.tsx`, `pages/MonitoringGroupsModal.tsx`; `tsc`, `npm run build` |
 | Пункт «Мониторинг» в боковом меню | ✅ код | `components/Layout.tsx`, маршрут `/monitoring` в `App.tsx` |
 | Фактическая работа с данными ЛИС и PostgreSQL на стенде | ⬜ не проверено | нет доступа к PostgreSQL и KVAPI в среде разработки |
 

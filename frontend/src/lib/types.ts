@@ -152,6 +152,9 @@ export interface RIStudy {
 export type MonitoringSex = 'M' | 'F' | 'both';
 export interface MonitoringConfig {
   id: number;
+  /** Читаемое название; если пусто — показываем код теста. */
+  name: string;
+  groupId?: number | null;
   testCode: string;
   sex: MonitoringSex;
   ageRangeIds: number[] | null;
@@ -168,6 +171,23 @@ export interface MonitoringConfig {
   createdBy: number | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface MonitoringGroup { id: number; name: string; sortOrder: number; createdBy?: number | null; createdAt: string }
+
+/** Одиночный результат пациента (для scatter-графика и таблицы). */
+export interface MonitoringRawValue {
+  id: number;
+  configId: number;
+  statDate: string;
+  sex: 'M' | 'F';
+  age: number;
+  ageRangeId?: number | null;
+  value: number;
+  refLow?: number | null;
+  refHigh?: number | null;
+  /** normal / high / low из ЛИС; пусто — нет данных. */
+  normStatus?: string | null;
 }
 
 export interface MonitoringDailyStat {

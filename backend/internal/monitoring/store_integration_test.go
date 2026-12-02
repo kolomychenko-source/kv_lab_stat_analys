@@ -77,9 +77,27 @@ func TestStoreIntegration(t *testing.T) {
 		t.Fatalf("CollectForDate повтор: %v", err)
 	}
 	z := int64(0)
-	list, err := st.ListStats(ctx, StatFilter{ConfigID: id, AgeRangeID: &z})
+	// sex=both: серии считаются раздельно для M и F
+	list, err := st.ListStats(ctx, StatFilter{ConfigID: id, AgeRangeID: &z, Sex: SexMale})
 	if err != nil || len(list) != 10 {
-		t.Fatalf("ListStats: len=%d err=%v", len(list), err)
+		t.Fatalf("ListStats M: len=%d err=%v", len(list), err)
+	}
+	if lf, err := st.ListStats(ctx, StatFilter{ConfigID: id, AgeRangeID: &z, Sex: SexFemale}); err != nil || len(lf) != 10 {
+		t.Fatalf("ListStats F: len=%d err=%v", len(lf), err)
+	}
+	if lb, _ := st.ListStats(ctx, StatFilter{ConfigID: id, Sex: SexBoth}); len(lb) != 0 {
+		t.Fatalf("строки sex=both не должны создаваться: %d", len(lb))
+	}
+	raw, err := st.ListRawValues(ctx, id, to.Format("2006-01-02"), to.Format("2006-01-02"), "", nil)
+	if err != nil || len(raw) != 80 {
+		t.Fatalf("ListRawValues: len=%d err=%v", len(raw), err)
+	}
+	gid, err := st.CreateGroup(ctx, GroupInput{Name: "IT-группа", SortOrder: new(int)}, nil)
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+	if err := st.DeleteGroup(ctx, gid); err != nil {
+		t.Fatalf("DeleteGroup: %v", err)
 	}
 	if list[0].N != 40 || list[0].EWMA == nil {
 		t.Fatalf("точка: %+v", list[0])

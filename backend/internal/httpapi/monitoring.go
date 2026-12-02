@@ -24,6 +24,8 @@ func (s *Server) monitoringRouter() http.Handler {
 	r.Get("/stats", s.monStats)
 	r.Get("/alerts", s.monAlerts)
 	r.Get("/events", s.monEvents)
+	r.Get("/groups", s.monListGroups)
+	r.Get("/raw", s.monRaw)
 	// Ручное заведение событий (калибровка, новый лот, контроль…) доступно всем пользователям;
 	// удалить событие может администратор или автор.
 	r.Post("/events", s.monCreateEvent)
@@ -37,6 +39,9 @@ func (s *Server) monitoringRouter() http.Handler {
 		r.Post("/configs/{id}/run", s.monRun)
 		r.Post("/configs/{id}/baseline", s.monBaseline)
 		r.Post("/alerts/{id}/ack", s.monAck)
+		r.Post("/groups", s.monCreateGroup)
+		r.Put("/groups/{id}", s.monUpdateGroup)
+		r.Delete("/groups/{id}", s.monDeleteGroup)
 		r.Get("/events-token", s.monEventsToken)
 		r.Post("/events-token/rotate", s.monRotateEventsToken)
 	})
@@ -59,7 +64,8 @@ func monErr(w http.ResponseWriter, err error) {
 	}
 	switch m := err.Error(); m {
 	case "test_code_required", "bad_sex", "bad_ewma_lambda", "bad_cusum_k", "bad_cusum_h", "bad_min_n", "bad_baseline_sigma",
-		"bad_date", "bad_period", "period_too_long", "bad_event_type", "bad_equipment", "too_long", "bad_source":
+		"bad_date", "bad_period", "period_too_long", "bad_event_type", "bad_equipment", "too_long", "bad_source",
+		"group_name_required":
 		writeErr(w, http.StatusBadRequest, m)
 		return
 	case "baseline_insufficient_data", "baseline_zero_sigma":

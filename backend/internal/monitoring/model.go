@@ -50,6 +50,8 @@ const TrimFrac = 0.05
 // Config — конфигурация мониторинга теста.
 type Config struct {
 	ID             int       `json:"id"`
+	Name           string    `json:"name"` // читаемое название (показывается вместо кода теста)
+	GroupID        *int      `json:"groupId"`
 	TestCode       string    `json:"testCode"`
 	Sex            string    `json:"sex"` // M, F, both
 	AgeRangeIDs    []int64   `json:"ageRangeIds"`
@@ -131,4 +133,33 @@ type Event struct {
 	ExternalID     *string    `json:"externalId"`
 	CreatedBy      *int64     `json:"createdBy"`
 	CreatedAt      time.Time  `json:"createdAt"`
+}
+
+// Group — виртуальная группа конфигураций мониторинга.
+type Group struct {
+	ID        int       `json:"id"`
+	Name      string    `json:"name"`
+	SortOrder int       `json:"sortOrder"`
+	CreatedBy *int64    `json:"createdBy"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// GroupInput — данные для создания/обновления группы.
+type GroupInput struct {
+	Name      string `json:"name"`
+	SortOrder *int   `json:"sortOrder"`
+}
+
+// RawValue — одиночный результат пациента с референсными пределами.
+type RawValue struct {
+	ID         int64    `json:"id"`
+	ConfigID   int      `json:"configId"`
+	StatDate   string   `json:"statDate"`
+	Sex        string   `json:"sex"`
+	Age        int      `json:"age"`
+	AgeRangeID *int64   `json:"ageRangeId"`
+	Value      float64  `json:"value"`
+	RefLow     *float64 `json:"refLow"`
+	RefHigh    *float64 `json:"refHigh"`
+	NormStatus *string  `json:"normStatus"`
 }

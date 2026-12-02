@@ -356,7 +356,8 @@
 
 Patient-Based Real-Time Quality Control: ежедневный расчёт описательной статистики результатов пациентов по тесту,
 контрольные карты EWMA/CUSUM по суточной медиане и тревоги. Данные берутся из ЛИС (`get_lis_test_stats_by_sex_age`,
-все возрасты 0–150; для `sex=both` — два запроса Sex=1/Sex=2 с объединением).
+все возрасты 0–150). Для `sex=both` мужчины и женщины считаются **раздельно**: две независимые серии `M` и `F`
+(свои EWMA/CUSUM/тревоги); сводной строки `both` больше нет (старые строки `both`, если остались, только отображаются).
 
 **Алгоритмы** (по суточной медиане `X_t`):
 - EWMA: `Z_t = λ·X_t + (1−λ)·Z_{t−1}`, первая точка `Z = X`; тревога `ewma_high`/`ewma_low` при `Z > μ₀+2σ` / `Z < μ₀−2σ`;
@@ -379,11 +380,12 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 | GET /api/monitoring/configs/{id} | все | Одна конфигурация |
 | POST /api/monitoring/configs | admin | Создать; ответ 201 — конфигурация |
 | PUT /api/monitoring/configs/{id} | admin | Обновить (полная замена полей) |
-| DELETE /api/monitoring/configs/{id} | admin | Удалить вместе со статистикой и тревогами; `{ok:true}` |
+| DELETE /api/monitoring/configs/{id} | admin | Удалить вместе со всеми данными (суточная статистика, тревоги, события, сырые значения — каскадно); `{ok:true}` |
 
 Тело POST/PUT:
 ```json
 {
+  "name": "Глюкоза (сыворотка)", "groupId": 3,
   "testCode": "10-22F", "sex": "both", "ageRangeIds": [1, 2],
   "ewmaLambda": 0.2, "cusumK": 0.5, "cusumH": 5, "minN": 20,
   "baselineStart": "2026-10-01", "baselineEnd": "2026-10-31",
@@ -391,7 +393,8 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
   "active": true, "equipmentId": 15
 }
 ```
-Обязателен `testCode`; `sex` — `M|F|both` (по умолчанию `both`); `ageRangeIds` — `null`/`[]` = все группы;
+Обязателен `testCode`; `name` — читаемое название (до 200 символов, в интерфейсе обязательно, показывается вместо кода);
+`groupId` — id группы мониторинга или `null`; `sex` — `M|F|both` (по умолчанию `both`); `ageRangeIds` — `null`/`[]` = все группы;
 `equipmentId` — числовой id прибора ЛИС (необязательный фильтр). Не указанные числовые параметры — значения по умолчанию.
 Ограничения: `0 < ewmaLambda ≤ 1`, `0 ≤ cusumK < 10`, `0 < cusumH < 100`, `1 ≤ minN ≤ 100000`, `baselineSigma > 0`.
 Ответ — объект конфигурации: те же поля + `id, createdBy, createdAt, updatedAt`.
@@ -405,12 +408,29 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
   σ — выборочное SD суточных медиан. Учитываются сутки с `n ≥ minN`, их должно быть не менее 5. Ответ — обновлённая конфигурация; создаётся системное событие `baseline_reset`.
 
 ### Суточная статистика
-`GET /api/monitoring/stats?configId=1&from=2026-11-01&to=2026-11-30&sex=both&ageRangeId=all`
-- `configId` — обязателен; `from`/`to` — `YYYY-MM-DD`; `sex` — `M|F|both`;
+`GET /api/monitoring/stats?configId=1&from=2026-11-01&to=2026-11-30&sex=M&ageRangeId=all`
+- `configId` — обязателен; `from`/`to` — `YYYY-MM-DD`; `sex` — `M|F` (не указан — оба пола; строки содержат поле `sex`);
 - `ageRangeId`: не указан — все строки; `all` или `0` — только агрегированная серия; число — конкретная группа.
 
 Элемент: `{id, configId, statDate, sex, ageRangeId, n, mean, median, trimmedMean, sd, iqr, p10, p25, p75, p90, valMin, valMax, ewma, cusumPos, cusumNeg, createdAt}`
 (`trimmedMean` — усечённое среднее 5%/5%), по возрастанию даты.
+
+### Группы мониторинга
+| Метод | Права | Описание |
+|---|---|---|
+| GET /api/monitoring/groups | все | Список `{id, name, sortOrder, createdBy, createdAt}` по `sortOrder`, затем имени |
+| POST /api/monitoring/groups | admin | `{"name":"Биохимия","sortOrder":10}`; ответ 201; дубликат имени — 409 |
+| PUT /api/monitoring/groups/{id} | admin | Обновить |
+| DELETE /api/monitoring/groups/{id} | admin | Удалить; у конфигураций группа сбрасывается (`ON DELETE SET NULL`) |
+
+### Результаты пациентов (сырые значения)
+`GET /api/monitoring/raw?configId=1&from=2026-11-01&to=2026-11-30&sex=F&ageRangeId=2`
+- сохраняются при каждом сборе (повторный сбор за дату перезаписывает значения этой даты и пола);
+- `sex` — `M|F` (пусто/`both` — оба); `ageRangeId` — число или не указан/`all`/`0` — все;
+- не более 50 000 строк, новые даты сверху.
+
+Элемент: `{id, configId, statDate, sex, age, ageRangeId, value, refLow, refHigh, normStatus}` — референс и `normStatus`
+(`normal|high|low`) берутся из ЛИС как есть.
 
 ### Тревоги
 - `GET /api/monitoring/alerts?configId=&from=&to=&ack=false` — список, новые сверху.

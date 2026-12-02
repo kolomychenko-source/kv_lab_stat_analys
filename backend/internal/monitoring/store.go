@@ -30,13 +30,13 @@ func notFound(err error) error {
 
 // ---------- конфигурации ----------
 
-const configCols = `id, test_code, sex, age_range_ids, ewma_lambda::float8, cusum_k::float8, cusum_h::float8, min_n,
+const configCols = `id, name, group_id, test_code, sex, age_range_ids, ewma_lambda::float8, cusum_k::float8, cusum_h::float8, min_n,
 	to_char(baseline_start,'YYYY-MM-DD'), to_char(baseline_end,'YYYY-MM-DD'), baseline_target::float8, baseline_sigma::float8,
 	active, equipment_id, created_by, created_at, updated_at`
 
 func scanConfig(r pgx.Row) (*Config, error) {
 	var c Config
-	err := r.Scan(&c.ID, &c.TestCode, &c.Sex, &c.AgeRangeIDs, &c.EWMALambda, &c.CUSUMk, &c.CUSUMh, &c.MinN,
+	err := r.Scan(&c.ID, &c.Name, &c.GroupID, &c.TestCode, &c.Sex, &c.AgeRangeIDs, &c.EWMALambda, &c.CUSUMk, &c.CUSUMh, &c.MinN,
 		&c.BaselineStart, &c.BaselineEnd, &c.BaselineTarget, &c.BaselineSigma,
 		&c.Active, &c.EquipmentID, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt)
 	if c.AgeRangeIDs == nil {
@@ -51,7 +51,7 @@ func (s *Store) ListConfigs(ctx context.Context, onlyActive bool) ([]Config, err
 	if onlyActive {
 		q += ` WHERE active`
 	}
-	rows, err := s.db.Query(ctx, q+` ORDER BY test_code, id`)
+	rows, err := s.db.Query(ctx, q+` ORDER BY COALESCE(NULLIF(name, ''), test_code), id`)
 	if err != nil {
 		return nil, err
 	}
@@ -74,6 +74,8 @@ func (s *Store) GetConfig(ctx context.Context, id int) (*Config, error) {
 
 // ConfigInput — редактируемые поля конфигурации.
 type ConfigInput struct {
+	Name           string   `json:"name"`
+	GroupID        *int     `json:"groupId"`
 	TestCode       string   `json:"testCode"`
 	Sex            string   `json:"sex"`
 	AgeRangeIDs    []int64  `json:"ageRangeIds"`
@@ -94,6 +96,13 @@ func (in *ConfigInput) Normalize() error {
 	in.TestCode = strings.TrimSpace(in.TestCode)
 	if in.TestCode == "" {
 		return errors.New("test_code_required")
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if len([]rune(in.Name)) > 200 {
+		return errors.New("too_long")
+	}
+	if in.GroupID != nil && *in.GroupID <= 0 {
+		in.GroupID = nil
 	}
 	switch in.Sex {
 	case "":
@@ -161,19 +170,21 @@ func (in *ConfigInput) Normalize() error {
 func (s *Store) CreateConfig(ctx context.Context, in ConfigInput, by *int64) (int, error) {
 	var id int
 	err := s.db.QueryRow(ctx, `INSERT INTO monitoring_configs (test_code, sex, age_range_ids, ewma_lambda, cusum_k, cusum_h, min_n,
-		baseline_start, baseline_end, baseline_target, baseline_sigma, active, equipment_id, created_by)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8::date,$9::date,$10,$11,$12,$13,$14) RETURNING id`,
+		baseline_start, baseline_end, baseline_target, baseline_sigma, active, equipment_id, created_by, name, group_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8::date,$9::date,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
 		in.TestCode, in.Sex, in.AgeRangeIDs, *in.EWMALambda, *in.CUSUMk, *in.CUSUMh, *in.MinN,
-		in.BaselineStart, in.BaselineEnd, in.BaselineTarget, in.BaselineSigma, *in.Active, in.EquipmentID, by).Scan(&id)
+		in.BaselineStart, in.BaselineEnd, in.BaselineTarget, in.BaselineSigma, *in.Active, in.EquipmentID, by,
+		in.Name, in.GroupID).Scan(&id)
 	return id, err
 }
 
 func (s *Store) UpdateConfig(ctx context.Context, id int, in ConfigInput) error {
 	ct, err := s.db.Exec(ctx, `UPDATE monitoring_configs SET test_code=$2, sex=$3, age_range_ids=$4, ewma_lambda=$5, cusum_k=$6,
 		cusum_h=$7, min_n=$8, baseline_start=$9::date, baseline_end=$10::date, baseline_target=$11, baseline_sigma=$12,
-		active=$13, equipment_id=$14, updated_at=now() WHERE id=$1`,
+		active=$13, equipment_id=$14, name=$15, group_id=$16, updated_at=now() WHERE id=$1`,
 		id, in.TestCode, in.Sex, in.AgeRangeIDs, *in.EWMALambda, *in.CUSUMk, *in.CUSUMh, *in.MinN,
-		in.BaselineStart, in.BaselineEnd, in.BaselineTarget, in.BaselineSigma, *in.Active, in.EquipmentID)
+		in.BaselineStart, in.BaselineEnd, in.BaselineTarget, in.BaselineSigma, *in.Active, in.EquipmentID,
+		in.Name, in.GroupID)
 	if err == nil && ct.RowsAffected() == 0 {
 		return ErrNotFound
 	}
