@@ -110,6 +110,19 @@
 
 - ✅ Выбор прибора из справочника ЛИС (`GET /api/lis/equipment`, компонент `EquipmentPicker`) в форме отчёта и РИ: запросы к ЛИС с `EquipmentId` + фильтр на стороне сервиса; прибор сохраняется в `reports`/`ri_studies` (миграция 00007), показывается в списках и карточке. Проверено: Go-тесты, тесты mock-lis, `tsc`, `npm run build`; не проверено в браузере, на стенде и с живым KVAPI. `EquipmentId` = числовой id прибора (подтверждено).
 
+## Этап 10. Мониторинг тренда анализатора (PBRTQC) — 🟡 код / ⬜ браузер и стенд
+
+| Пункт | Статус | Где в коде / чем проверено |
+|---|---|---|
+| Миграция 00008: `monitoring_configs`, `monitoring_daily_stats`, `monitoring_alerts`, `monitoring_events`; настройки `monitoring_events_token`, `monitoring_collect_hour` | ✅ код / 🟡 PostgreSQL | `backend/migrations/00008_monitoring.sql`; временный PostgreSQL в тестах (интеграционный тест) |
+| Пакет `internal/monitoring`: описательная статистика (медиана, trimmed mean, IQR, P10/P25/P75/P90), EWMA, CUSUM (CLSI C24), правило тренда 7T, детектор тревог | ✅ код | `backend/internal/monitoring/`; табличные тесты в `service_test.go`, `go vet`, `go test` |
+| Сбор суточных данных: запрос ЛИС по дате → агрегация по sex/age_range → EWMA/CUSUM → INSERT; ручной сбор за период; пересчёт базовой линии μ₀/σ | ✅ код | `monitoring/collector.go`, `monitoring/service.go` |
+| Планировщик: ежедневный job `collect_monitoring` (час настраивается через `monitoring_collect_hour`) | ✅ код / ⬜ живой запуск | `scheduler.go` |
+| REST API `/api/monitoring/*`: CRUD конфигураций, статистика, тревоги, события; внешний эндпоинт событий `/api/v1/monitoring/events` по токену | ✅ код | `httpapi/monitoring.go`; `docs/API.md` обновлён |
+| Фронтенд: выбор конфигурации, 4 графика (Levey-Jennings медиан, диапазон IQR/P10–P90, CUSUM, N/день), зум/пан, маркеры событий, таблица суточных данных, список тревог, подтверждение тревог, список событий | ✅ код / ⬜ браузер | `pages/Monitoring.tsx`, `pages/MonitoringConfig.tsx`, пункт меню `Activity`; `tsc`, `npm run build` |
+| Пункт «Мониторинг» в боковом меню | ✅ код | `components/Layout.tsx`, маршрут `/monitoring` в `App.tsx` |
+| Фактическая работа с данными ЛИС и PostgreSQL на стенде | ⬜ не проверено | нет доступа к PostgreSQL и KVAPI в среде разработки |
+
 ## Дальнейшие идеи (не начаты)
 
 - ⬜ Уведомления о сигналах (e-mail / мессенджер).
