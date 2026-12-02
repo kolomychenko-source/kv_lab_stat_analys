@@ -147,3 +147,79 @@ export interface RIStudy {
   periodFrom: string; periodTo: string; status: 'pending' | 'running' | 'done' | 'error' | string; error: string;
   createdBy: number | null; createdAt: string; finishedAt: string | null; result?: RIResult | null;
 }
+
+// ---------- Мониторинг PBRTQC ----------
+export type MonitoringSex = 'M' | 'F' | 'both';
+export interface MonitoringConfig {
+  id: number;
+  testCode: string;
+  sex: MonitoringSex;
+  ageRangeIds: number[] | null;
+  ewmaLambda: number;
+  cusumK: number;
+  cusumH: number;
+  minN: number;
+  baselineStart: string | null;
+  baselineEnd: string | null;
+  baselineTarget: number | null;
+  baselineSigma: number | null;
+  active: boolean;
+  equipmentId: number | null;
+  createdBy: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MonitoringDailyStat {
+  id: number;
+  configId: number;
+  statDate: string;
+  sex: string;
+  ageRangeId: number | null;
+  n: number;
+  mean: number | null;
+  median: number | null;
+  trimmedMean: number | null;
+  sd: number | null;
+  iqr: number | null;
+  p10: number | null;
+  p25: number | null;
+  p75: number | null;
+  p90: number | null;
+  valMin: number | null;
+  valMax: number | null;
+  ewma: number | null;
+  cusumPos: number;
+  cusumNeg: number;
+  createdAt: string;
+}
+
+export interface MonitoringAlert {
+  id: number;
+  configId: number;
+  statDate: string;
+  alertType: string;
+  sex: string | null;
+  ageRangeId: number | null;
+  value: number | null;
+  threshold: number | null;
+  message: string | null;
+  acknowledged: boolean;
+  ackBy: number | null;
+  ackAt: string | null;
+  createdAt: string;
+}
+
+export interface MonitoringEvent {
+  id: number;
+  configId: number | null;
+  testCode?: string | null;
+  equipmentId?: number | null;
+  eventDate: string;
+  eventType: string;
+  lot?: string | null;
+  description: string | null;
+  source?: string;
+  createdBy: number | null;
+  createdAt: string;
+}

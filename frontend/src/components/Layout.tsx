@@ -71,6 +71,7 @@ export default function Layout() {
     { to: '/trend', label: t('nav.trend'), icon: TrendingUp },
     { to: '/schedules', label: t('nav.schedules'), icon: CalendarClock },
     { to: '/ri', label: t('nav.ri'), icon: Ruler },
+    { to: '/monitoring', label: t('nav.monitoring'), icon: Activity },
   ];
   const catalogs: Item[] = [
     { to: '/tests', label: t('nav.tests'), icon: FlaskConical },
