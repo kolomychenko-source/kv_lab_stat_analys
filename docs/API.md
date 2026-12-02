@@ -352,6 +352,131 @@
 `{available, items:[{query, calls, mean_exec_time, total_exec_time, stddev_exec_time, rows}]}` (время — мс).
 `available=false` и пустой список, если расширение не установлено или не загружено через `shared_preload_libraries`.
 
+## Мониторинг (PBRTQC)
+
+Patient-Based Real-Time Quality Control: ежедневный расчёт описательной статистики результатов пациентов по тесту,
+контрольные карты EWMA/CUSUM по суточной медиане и тревоги. Данные берутся из ЛИС (`get_lis_test_stats_by_sex_age`,
+все возрасты 0–150; для `sex=both` — два запроса Sex=1/Sex=2 с объединением).
+
+**Алгоритмы** (по суточной медиане `X_t`):
+- EWMA: `Z_t = λ·X_t + (1−λ)·Z_{t−1}`, первая точка `Z = X`; тревога `ewma_high`/`ewma_low` при `Z > μ₀+2σ` / `Z < μ₀−2σ`;
+- CUSUM: `S⁺_t = max(0, S⁺_{t−1} + (X_t−μ₀)/σ − k)`, `S⁻_t = max(0, S⁻_{t−1} − (X_t−μ₀)/σ − k)`; тревога `cusum_pos`/`cusum_neg` при `S > h`;
+  CUSUM и все тревоги, кроме `low_n`, считаются только при заданной базовой линии (`baselineTarget`, `baselineSigma`);
+  CUSUM начинается заново после даты `baselineEnd`;
+- тренд: 7 точек подряд выше/ниже μ₀ — `trend_up`/`trend_down`;
+- `low_n` — за сутки результатов меньше `minN` (только для агрегированной серии; точка сохраняется, EWMA/CUSUM переносятся без изменений, в тренде не участвует).
+
+Точки серии: по каждой возрастной группе конфигурации (`ageRangeIds`, пусто — все активные группы справочника)
+и агрегированная строка (`ageRangeId = null`) по всем выбранным группам. Повторный сбор за дату перезаписывает точку и тревоги.
+
+**Планировщик**: задание `collect_monitoring` ежедневно в час `monitoring_collect_hour` (по умолчанию 2, часовой пояс сервера)
+собирает данные за вчера по всем активным конфигурациям. Работает при включённом планировщике (`SCHEDULER_ENABLED`).
+
+### Конфигурации
+| Метод | Права | Описание |
+|---|---|---|
+| GET /api/monitoring/configs[?active=true] | все | Список конфигураций |
+| GET /api/monitoring/configs/{id} | все | Одна конфигурация |
+| POST /api/monitoring/configs | admin | Создать; ответ 201 — конфигурация |
+| PUT /api/monitoring/configs/{id} | admin | Обновить (полная замена полей) |
+| DELETE /api/monitoring/configs/{id} | admin | Удалить вместе со статистикой и тревогами; `{ok:true}` |
+
+Тело POST/PUT:
+```json
+{
+  "testCode": "10-22F", "sex": "both", "ageRangeIds": [1, 2],
+  "ewmaLambda": 0.2, "cusumK": 0.5, "cusumH": 5, "minN": 20,
+  "baselineStart": "2026-10-01", "baselineEnd": "2026-10-31",
+  "baselineTarget": 5.4, "baselineSigma": 0.12,
+  "active": true, "equipmentId": 15
+}
+```
+Обязателен `testCode`; `sex` — `M|F|both` (по умолчанию `both`); `ageRangeIds` — `null`/`[]` = все группы;
+`equipmentId` — числовой id прибора ЛИС (необязательный фильтр). Не указанные числовые параметры — значения по умолчанию.
+Ограничения: `0 < ewmaLambda ≤ 1`, `0 ≤ cusumK < 10`, `0 < cusumH < 100`, `1 ≤ minN ≤ 100000`, `baselineSigma > 0`.
+Ответ — объект конфигурации: те же поля + `id, createdBy, createdAt, updatedAt`.
+
+### Сбор и базовая линия (admin)
+- `POST /api/monitoring/configs/{id}/run` — ручной сбор.
+  - `{"date":"2026-12-01"}` (без `date` — вчера) — синхронно; ответ `{ok:true, date}`;
+  - `{"from":"2026-11-01","to":"2026-11-30"}` — за период до 92 суток в фоне (по дням по порядку); ответ **202** `{status:"started", days}`.
+- `POST /api/monitoring/configs/{id}/baseline` — `{"from":"2026-10-01","to":"2026-10-31"}` (до 92 суток): данные за период
+  запрашиваются из ЛИС одним запросом (с фильтром по возрастным группам конфигурации), μ₀ — медиана суточных медиан,
+  σ — выборочное SD суточных медиан. Учитываются сутки с `n ≥ minN`, их должно быть не менее 5. Ответ — обновлённая конфигурация; создаётся системное событие `baseline_reset`.
+
+### Суточная статистика
+`GET /api/monitoring/stats?configId=1&from=2026-11-01&to=2026-11-30&sex=both&ageRangeId=all`
+- `configId` — обязателен; `from`/`to` — `YYYY-MM-DD`; `sex` — `M|F|both`;
+- `ageRangeId`: не указан — все строки; `all` или `0` — только агрегированная серия; число — конкретная группа.
+
+Элемент: `{id, configId, statDate, sex, ageRangeId, n, mean, median, trimmedMean, sd, iqr, p10, p25, p75, p90, valMin, valMax, ewma, cusumPos, cusumNeg, createdAt}`
+(`trimmedMean` — усечённое среднее 5%/5%), по возрастанию даты.
+
+### Тревоги
+- `GET /api/monitoring/alerts?configId=&from=&to=&ack=false` — список, новые сверху.
+  Элемент: `{id, configId, statDate, alertType, sex, ageRangeId, value, threshold, message, acknowledged, ackBy, ackAt, createdAt}`;
+  `alertType`: `cusum_pos`, `cusum_neg`, `ewma_high`, `ewma_low`, `trend_up`, `trend_down`, `low_n`.
+- `POST /api/monitoring/alerts/{id}/ack` (admin) — подтвердить; `{ok:true}`.
+
+### События (отображаются на графиках)
+События привязываются к конфигурации (`configId`) **или** к паре «код теста + прибор» (`testCode` + `equipmentId`).
+Виды (`eventType`): `calibration` — калибровка, `reagent_lot` — новый лот реагента/калибратора, `qc` — поставлен контроль,
+`maintenance` — обслуживание, `baseline_reset` — пересчёт базовой линии, `other` — прочее.
+Источник (`source`): `manual` — заведено вручную, `external` — из внешней системы, `system` — создано сервисом.
+
+- `GET /api/monitoring/events?configId=&testCode=&equipmentId=&from=&to=` — список. При `configId` возвращаются события
+  конфигурации и события по её тесту (с учётом прибора конфигурации, если он задан).
+  Элемент: `{id, configId, testCode, equipmentId, eventDate, eventAt, eventType, lot, description, source, externalSystem, externalId, createdBy, createdAt}`.
+- `POST /api/monitoring/events` — ручное заведение (все авторизованные пользователи); ответ 201 — событие.
+  ```json
+  { "configId": 1, "eventDate": "2026-12-01", "eventType": "reagent_lot", "lot": "LOT-2412A", "description": "Новый лот реагента" }
+  ```
+  или `{"testCode":"10-22F","equipmentId":15,"eventAt":"2026-12-01T09:30:00+03:00","eventType":"calibration"}`.
+- `DELETE /api/monitoring/events/{id}` — удалить (admin или автор события); `{ok:true}`.
+
+### Приём событий из внешних систем
+`POST /api/v1/monitoring/events` — вне JWT, авторизация токеном приёма событий:
+`Authorization: Bearer <токен>` или `X-Events-Token: <токен>`.
+
+Тело — объект или массив (до 500) объектов:
+```json
+[
+  { "testCode": "10-22F", "equipmentId": 15, "eventType": "calibration",
+    "eventAt": "2026-12-01T08:15:00+03:00", "description": "Калибровка после ТО",
+    "externalSystem": "lis", "externalId": "cal-778812" },
+  { "testCode": "10-22F", "equipmentId": 15, "eventType": "qc", "eventDate": "2026-12-01", "lot": "QC-55" }
+]
+```
+- обязательны `testCode`, `equipmentId` (id прибора ЛИС) и `eventType` (`calibration|reagent_lot|qc|maintenance|other`;
+  синоним `recalibration` → `calibration`);
+- дата: `eventDate` (`YYYY-MM-DD`) или `eventAt` (RFC 3339); если не указано — сегодня;
+- повтор с той же парой `externalSystem` + `externalId` обновляет событие (идемпотентность).
+
+Ответ `{accepted, rejected, results:[{index, id?, created, error?}]}`; 200, если принято хотя бы одно событие, иначе 400.
+Ошибки: 403 `events_api_disabled` (токен не выпущен), 401 `events_token_required`, 401 `events_token_invalid`,
+400 `bad_json` / `empty`, 413 `too_many_events`; в `results[].error` — `equipment_id_required`, `test_code_required`,
+`bad_event_type`, `bad_date`, `config_not_found`, …
+
+Управление токеном (admin):
+| Метод | Описание |
+|---|---|
+| GET /api/monitoring/events-token | `{token, enabled}` (действие пишется в журнал) |
+| POST /api/monitoring/events-token/rotate | Перевыпуск `{token, enabled:true}`; `{"disable":true}` — выключить приём |
+
+### Настройки
+`monitoring_collect_hour` — час ежедневного сбора (0–23, по умолчанию 2); `monitoring_events_token` — токен приёма событий
+(секрет, меняется через `/api/monitoring/events-token/rotate`).
+
+### Ошибки мониторинга
+| Код | HTTP | Описание |
+|---|---|---|
+| `monitoring_unavailable` | 503 | Сервис мониторинга не инициализирован |
+| `test_code_required`, `bad_sex`, `bad_ewma_lambda`, `bad_cusum_k`, `bad_cusum_h`, `bad_min_n`, `bad_baseline_sigma`, `bad_equipment` | 400 | Некорректные параметры конфигурации |
+| `config_id_required`, `bad_date`, `bad_period`, `period_too_long`, `bad_age_range`, `bad_event_type` | 400 | Некорректные параметры запроса |
+| `baseline_insufficient_data`, `baseline_zero_sigma` | 422 | Недостаточно данных для базовой линии / σ = 0 |
+| `lis_url_not_set` | 400 | Не задан адрес API ЛИС |
+| `lis_request_failed` | 502 | Ошибка обращения к ЛИС (`details` — текст ошибки) |
+
 ## Экспорт журнала для КВАНИТОРИГ
 
 ### Управление (только admin)

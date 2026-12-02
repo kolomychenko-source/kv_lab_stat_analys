@@ -195,7 +195,7 @@ func (s *Server) loginSummary(w http.ResponseWriter, r *http.Request) {
 
 // ---------- запросы ----------
 
-var queryKinds = map[string]bool{"lis_stats": true, "lis_tests": true, "lis_equipment": true, "ri_study": true, "report_build": true, "report_rerun": true, "compare": true, "trend": true, "schedule": true}
+var queryKinds = map[string]bool{"lis_stats": true, "lis_tests": true, "lis_equipment": true, "ri_study": true, "report_build": true, "report_rerun": true, "compare": true, "trend": true, "schedule": true, "monitoring": true}
 
 type queryRow struct {
 	ID         int64           `json:"id"`

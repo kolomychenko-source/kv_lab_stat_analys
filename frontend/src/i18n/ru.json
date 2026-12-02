@@ -901,5 +901,7 @@
   "common.deleteSelected": "Удалить выбранные",
   "common.clearSelection": "Снять выбор",
   "reports.confirmDeleteMany": "Удалить {n} отчёт(ов)? Действие необратимо.",
-  "ri.confirmDeleteMany": "Удалить {n} исследований? Действие необратимо."
+  "ri.confirmDeleteMany": "Удалить {n} исследований? Действие необратимо.",
+  "module.monitoring": "Мониторинг PBRTQC",
+  "queryKind.monitoring": "Сбор мониторинга"
 }

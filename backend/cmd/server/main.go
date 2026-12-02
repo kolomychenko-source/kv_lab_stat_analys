@@ -18,6 +18,7 @@ import (
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/db"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/httpapi"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/maintenance"
+	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/monitoring"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/report"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/scheduler"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/secret"
@@ -67,6 +68,26 @@ func main() {
 	}
 	rs := report.New(pool, st, loc)
 	ss := scheduler.New(pool, rs, loc)
+	mon := monitoring.New(pool, func(ctx context.Context) (monitoring.LISClient, error) {
+		m, err := st.All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		c, err := report.LISClient(m)
+		if err != nil {
+			return nil, err
+		}
+		return monitoring.ClientAdapter{C: c}, nil
+	}, loc)
+	// Ежедневный сбор мониторинга выполняется планировщиком в час из настройки monitoring_collect_hour.
+	ss.SetMonitoring(mon, func(ctx context.Context) int {
+		m, _ := st.All(ctx)
+		h := settings.Int(m, "monitoring_collect_hour", 2)
+		if h < 0 || h > 23 {
+			h = 2
+		}
+		return h
+	})
 	if cfg.SchedulerEnabled {
 		ss.Start(ctx)
 		applog.Info("scheduler", "планировщик регулярных отчётов запущен")
@@ -78,7 +99,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           (&httpapi.Server{DB: pool, Auth: as, Settings: st, Reports: rs, Schedules: ss, Maint: ms, Version: cfg.AppVersion, Log: lg, StartedAt: time.Now(), TZ: cfg.Timezone}).Router(),
+		Handler:           (&httpapi.Server{DB: pool, Auth: as, Settings: st, Reports: rs, Schedules: ss, Maint: ms, Monitoring: mon, Version: cfg.AppVersion, Log: lg, StartedAt: time.Now(), TZ: cfg.Timezone}).Router(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {

@@ -19,22 +19,24 @@ import (
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/applog"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/auth"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/maintenance"
+	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/monitoring"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/report"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/scheduler"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/settings"
 )
 
 type Server struct {
-	DB        *pgxpool.Pool
-	Auth      *auth.Service
-	Settings  *settings.Store
-	Reports   *report.Service
-	Schedules *scheduler.Service
-	Maint     *maintenance.Service
-	Version   string
-	Log       *applog.Logger
-	StartedAt time.Time
-	TZ        string // часовой пояс для группировки статистики по дням
+	DB         *pgxpool.Pool
+	Auth       *auth.Service
+	Settings   *settings.Store
+	Reports    *report.Service
+	Schedules  *scheduler.Service
+	Maint      *maintenance.Service
+	Monitoring *monitoring.Service // мониторинг PBRTQC (может быть nil)
+	Version    string
+	Log        *applog.Logger
+	StartedAt  time.Time
+	TZ         string // часовой пояс для группировки статистики по дням
 
 	handler http.Handler
 }
@@ -63,6 +65,9 @@ func (s *Server) Router() http.Handler {
 	r.Get("/api/v1/log-export/status", s.logExportStatus)
 	r.Get("/api/v1/log-export/logs", s.logExportLogs)
 
+	// Приём событий мониторинга (калибровка, новый лот, контроль) из внешних систем: вне JWT, по токену событий.
+	r.Post("/api/v1/monitoring/events", s.externalEvents)
+
 	r.Group(func(r chi.Router) {
 		r.Use(s.requireAuth)
 		r.Get("/api/auth/me", s.me)
@@ -86,6 +91,8 @@ func (s *Server) Router() http.Handler {
 		r.Post("/api/ri/studies", s.createRIStudy)
 		r.Get("/api/ri/studies/{id}", s.getRIStudy)
 		r.Delete("/api/ri/studies/{id}", s.deleteRIStudy)
+
+		r.Mount("/api/monitoring", s.monitoringRouter())
 
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireAdmin)

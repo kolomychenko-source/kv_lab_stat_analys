@@ -33,7 +33,7 @@ const (
 var Levels = []string{LevelDebug, LevelInfo, LevelWarning, LevelError, LevelCritical}
 
 // Modules — известные модули (подсистемы) журнала.
-var Modules = []string{"system", "http", "db", "auth", "ldap", "lis", "report", "scheduler", "admin", "log_export", "db-maintenance"}
+var Modules = []string{"system", "http", "db", "auth", "ldap", "lis", "report", "scheduler", "admin", "log_export", "db-maintenance", "monitoring"}
 
 // Rank возвращает порядковый номер уровня (неизвестный = info).
 func Rank(level string) int {
