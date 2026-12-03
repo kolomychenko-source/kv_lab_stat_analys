@@ -31,6 +31,20 @@
 { "user": { ... }, "version": "0.1.0" }
 ```
 
+### Персональные настройки интерфейса — /api/me/ui-prefs
+Настройки текущего пользователя (таблица `user_ui_prefs`): порядок/видимость столбцов, сортировка и фильтры таблиц
+(ключи `table.<id>`), прочие переключатели (например, `monitoring.showInfoAlerts`). Требуется авторизация; каждый
+пользователь видит и меняет только свои настройки.
+
+- `GET /api/me/ui-prefs` — все настройки: `{ "<key>": <JSON-значение>, ... }`.
+- `GET /api/me/ui-prefs/{key}` — одно значение (JSON как есть); 404 `not_found`, если не сохранено.
+- `PUT /api/me/ui-prefs/{key}` — тело запроса — любое JSON-значение (объект, массив, строка, число, логическое); ответ `{ok:true}`.
+- `DELETE /api/me/ui-prefs/{key}` — удалить (сброс к стандартным); `{ok:true}`.
+
+Ограничения: ключ — `^[A-Za-z0-9._:-]{1,100}$` (иначе 400 `bad_key`); значение не больше 64 КБ (413 `value_too_large`);
+некорректный JSON — 400 `bad_json`; пустое тело — 400 `empty_value`; не больше 500 ключей на пользователя — 400 `too_many_prefs`.
+Фронтенд кэширует настройки в localStorage и сохраняет изменения с задержкой ~500 мс.
+
 ## Мониторинг
 
 ### GET /health, GET /api/health
@@ -433,9 +447,18 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 (`normal|high|low`) берутся из ЛИС как есть.
 
 ### Тревоги
-- `GET /api/monitoring/alerts?configId=&from=&to=&ack=false` — список, новые сверху.
-  Элемент: `{id, configId, statDate, alertType, sex, ageRangeId, value, threshold, message, acknowledged, ackBy, ackAt, createdAt}`;
+- `GET /api/monitoring/alerts?configId=&from=&to=&ack=false&severity=critical,warning` — список (до 5000 записей).
+  Сортировка: по уровню (`critical` → `warning` → `info`), затем по дате (новые сверху), затем по id.
+  Элемент: `{id, configId, statDate, alertType, severity, sex, ageRangeId, value, threshold, message, acknowledged, ackBy, ackAt, createdAt}`;
   `alertType`: `cusum_pos`, `cusum_neg`, `ewma_high`, `ewma_low`, `trend_up`, `trend_down`, `low_n`.
+  `severity` (уровень) вычисляется сервером при чтении (в БД не хранится):
+  - `critical` — `cusum_pos`/`cusum_neg`; `ewma_high`/`ewma_low`, если |EWMA − μ₀| > 3σ или в тот же день
+    (тот же пол и возрастная группа) сработал CUSUM в ту же сторону;
+  - `warning` — остальные `ewma_*`, `trend_up`, `trend_down`;
+  - `info` — `low_n` (недостаточно данных за день).
+  Параметр `severity` — список уровней через запятую; неизвестный уровень → 400 `bad_severity`.
+  Тревоги `info` не пишутся в журнал `system_logs` и поэтому не попадают во внешний экспорт журнала
+  (`/api/v1/log-export/logs`); остальные пишутся с уровнем `warn` и полем `severity`.
 - `POST /api/monitoring/alerts/{id}/ack` (admin) — подтвердить; `{ok:true}`.
 
 ### События (отображаются на графиках)
@@ -492,7 +515,7 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 |---|---|---|
 | `monitoring_unavailable` | 503 | Сервис мониторинга не инициализирован |
 | `test_code_required`, `bad_sex`, `bad_ewma_lambda`, `bad_cusum_k`, `bad_cusum_h`, `bad_min_n`, `bad_baseline_sigma`, `bad_equipment` | 400 | Некорректные параметры конфигурации |
-| `config_id_required`, `bad_date`, `bad_period`, `period_too_long`, `bad_age_range`, `bad_event_type` | 400 | Некорректные параметры запроса |
+| `config_id_required`, `bad_date`, `bad_period`, `period_too_long`, `bad_age_range`, `bad_event_type`, `bad_severity` | 400 | Некорректные параметры запроса |
 | `baseline_insufficient_data`, `baseline_zero_sigma` | 422 | Недостаточно данных для базовой линии / σ = 0 |
 | `lis_url_not_set` | 400 | Не задан адрес API ЛИС |
 | `lis_request_failed` | 502 | Ошибка обращения к ЛИС (`details` — текст ошибки) |

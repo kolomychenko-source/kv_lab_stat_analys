@@ -69,7 +69,7 @@ kv_lab_stat_analys/
 │       │   ├── hooks.ts            # useTests, useAgeRanges (React Query)
 │       │   └── store.ts            # Zustand: текущий пользователь, токен
 │       ├── components/
-│       │   ├── DataTable.tsx       # Таблица (фиксированный заголовок, пустое состояние)
+│       │   ├── DataTable.tsx       # Таблица: фиксированный заголовок, фильтры/сортировка/столбцы (настройки в профиле)
 │       │   ├── Flags.tsx           # Отображение флагов анализа (цвет по уровню)
 │       │   ├── Layout.tsx          # Боковая навигация, заголовок
 │       │   ├── Modal.tsx           # Модальные окна (85vh при наличии вкладок)
@@ -182,4 +182,22 @@ frontend/src/
   components/ui.tsx                     Field, ActionField, CheckField, Pager — единая сетка форм
 mock-lis/                               тестовый API ЛИС (Go, только stdlib), Dockerfile на scratch
 docker-compose.mock.yml                 override: сервис mock-lis без публикации портов
+```
+
+## Уровни тревог, персональные настройки, универсальные таблицы
+
+```
+backend/
+  migrations/00010_user_ui_prefs.sql             таблица user_ui_prefs (user_id, key, value JSONB) — настройки интерфейса пользователя
+  migrations/00011_monitoring_alerts_type_idx.sql индекс monitoring_alerts (config_id, alert_type, stat_date) для фильтра уровня
+  internal/monitoring/severity.go                уровни тревог critical/warning/info: вычисление в Go и в SQL, разбор параметра severity
+  internal/monitoring/severity_test.go           тесты уровней
+  internal/httpapi/uiprefs.go                    /api/me/ui-prefs[/{key}] — чтение/запись/удаление настроек текущего пользователя
+  internal/httpapi/uiprefs_test.go               тесты проверки ключа и значения
+frontend/src/
+  lib/prefs.ts                     useUiPref, useUiPrefsAll, useTablePrefs — настройки в профиле (react-query + localStorage, сохранение с задержкой)
+  components/DataTable.tsx         таблица в стиле Excel: фильтры в заголовках (значения/условия/текст/даты), сортировка, настройка столбцов, пагинация
+  components/Tabs.tsx              общие вкладки (мониторинг, статистика)
+  components/Weekends.tsx          подсветка выходных (сб–вс) на графиках по датам
+  pages/Monitoring.tsx             вкладки «Контроль / События / Результаты пациентов» (?tab=), пояснения для врача, уровни тревог
 ```
