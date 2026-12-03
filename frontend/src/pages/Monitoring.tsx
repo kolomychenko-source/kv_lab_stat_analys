@@ -735,7 +735,11 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
   const perSeries = (render: (s: Series) => React.ReactNode, hint?: string) => (
     noStats ? <div className="text-center text-muted py-6">{t('monitoring.noStats')}</div> : (
       <div className={seriesGrid}>
-        {series.map((s) => <ChartPanel key={s.sex} title={s.title} hint={hint}>{render(s)}</ChartPanel>)}
+        {/* Ключ с анализатором: при переключении графики пересоздаются (сбрасывается ручной масштаб/сдвиг оси) */}
+        {series.map((s) => (
+          <ChartPanel key={`${s.sex}-${eqEff}`} hint={hint}
+            title={showEqSelect ? [s.title, eqLabel(eqKey)].filter(Boolean).join(' · ') : s.title}>{render(s)}</ChartPanel>
+        ))}
         <span className={`flex items-center gap-1 text-[0.8571rem] text-muted ${multiSex ? 'xl:col-span-2' : ''}`}>
           <span className="inline-block w-3 h-3 rounded-sm" style={{ background: '#98a2b3', opacity: 0.35 }} />{t('monitoring.weekendLegend')}
         </span>
