@@ -214,11 +214,14 @@ export interface MonitoringDailyStat {
   createdAt: string;
 }
 
+export type AlertSeverity = 'critical' | 'warning' | 'info';
+
 export interface MonitoringAlert {
   id: number;
   configId: number;
   statDate: string;
   alertType: string;
+  severity: AlertSeverity;
   sex: string | null;
   ageRangeId: number | null;
   value: number | null;
