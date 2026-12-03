@@ -232,7 +232,7 @@ func ComputePoint(cfg Config, date, sex string, ageRangeID *int64, values []floa
 			thr := float64(cfg.MinN)
 			n := float64(d.N)
 			msg := fmt.Sprintf("Мало результатов за сутки: %d при минимуме %d — статистика ненадёжна", d.N, cfg.MinN)
-			res.Alerts = append(res.Alerts, Alert{AlertType: AlertLowN, Value: &n, ThresholdVal: &thr, Message: &msg})
+			res.Alerts = append(res.Alerts, Alert{AlertType: AlertLowN, Severity: SeverityInfo, Value: &n, ThresholdVal: &thr, Message: &msg})
 		}
 		res.Stat = st
 		return res
@@ -281,6 +281,7 @@ func ComputePoint(cfg Config, date, sex string, ageRangeID *int64, values []floa
 		a.Value, a.ThresholdVal, a.Message = &v, &thr, &msg
 		res.Alerts = append(res.Alerts, a)
 	}
+	ApplySeverity(res.Alerts, cfg.BaselineTarget, cfg.BaselineSigma)
 	res.Stat = st
 	return res
 }
@@ -298,9 +299,10 @@ func (s *Service) collectPoint(ctx context.Context, cfg Config, date, sex string
 		return err
 	}
 	for _, a := range r.Alerts {
-		if a.AlertType != AlertLowN {
+		// Информационные (low_n) в журнал и во внешний экспорт логов не пишутся
+		if a.Severity != SeverityInfo {
 			applog.Warn(Module, "тревога мониторинга", "config", cfg.ID, "test", cfg.TestCode, "date", date,
-				"type", a.AlertType, "sex", sex, "ageRangeId", ageRangeID, "message", *a.Message)
+				"type", a.AlertType, "severity", a.Severity, "sex", sex, "ageRangeId", ageRangeID, "message", *a.Message)
 		}
 	}
 	return nil

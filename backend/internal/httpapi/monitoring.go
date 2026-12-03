@@ -392,6 +392,12 @@ func (s *Server) monAlerts(w http.ResponseWriter, r *http.Request) {
 		b := v == "true" || v == "1"
 		f.Ack = &b
 	}
+	sev, err := monitoring.ParseSeverities(q.Get("severity"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "bad_severity")
+		return
+	}
+	f.Severities = sev
 	list, err := s.Monitoring.Store().ListAlerts(r.Context(), f)
 	if err != nil {
 		monErr(w, err)

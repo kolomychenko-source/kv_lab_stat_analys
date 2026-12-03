@@ -102,10 +102,12 @@ type DailyStat struct {
 
 // Alert — тревога.
 type Alert struct {
-	ID           int64      `json:"id"`
-	ConfigID     int        `json:"configId"`
-	StatDate     string     `json:"statDate"`
-	AlertType    string     `json:"alertType"`
+	ID        int64  `json:"id"`
+	ConfigID  int    `json:"configId"`
+	StatDate  string `json:"statDate"`
+	AlertType string `json:"alertType"`
+	// Severity — уровень critical|warning|info; вычисляется из типа (в БД не хранится).
+	Severity     string     `json:"severity"`
 	Sex          *string    `json:"sex"`
 	AgeRangeID   *int64     `json:"ageRangeId"`
 	Value        *float64   `json:"value"`

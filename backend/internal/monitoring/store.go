@@ -340,8 +340,8 @@ func (s *Store) ListStats(ctx context.Context, f StatFilter) ([]DailyStat, error
 
 // ---------- тревоги ----------
 
-const alertCols = `id, config_id, to_char(stat_date,'YYYY-MM-DD'), alert_type, sex, age_range_id, value::float8,
-	threshold_val::float8, message, acknowledged, ack_by, ack_at, created_at`
+const alertCols = `a.id, a.config_id, to_char(a.stat_date,'YYYY-MM-DD') AS stat_day, a.alert_type, a.sex, a.age_range_id, a.value::float8,
+	a.threshold_val::float8, a.message, a.acknowledged, a.ack_by, a.ack_at, a.created_at`
 
 // ReplaceAlerts заменяет неподтверждённые тревоги точки (config, date, sex, age) новым набором;
 // подтверждённые тревоги того же типа не дублируются.
@@ -372,8 +372,11 @@ type AlertFilter struct {
 	ConfigID int // 0 — все конфигурации
 	From, To string
 	Ack      *bool
+	// Severities — фильтр по уровням (машинные коды); пусто — все.
+	Severities []string
 }
 
+// ListAlerts — тревоги по фильтру; сортировка: уровень (critical → info), затем дата и id по убыванию.
 func (s *Store) ListAlerts(ctx context.Context, f AlertFilter) ([]Alert, error) {
 	where := []string{"TRUE"}
 	args := []any{}
@@ -382,19 +385,29 @@ func (s *Store) ListAlerts(ctx context.Context, f AlertFilter) ([]Alert, error) 
 		where = append(where, fmt.Sprintf(cond, len(args)))
 	}
 	if f.ConfigID > 0 {
-		add("config_id = $%d", f.ConfigID)
+		add("a.config_id = $%d", f.ConfigID)
 	}
 	if f.From != "" {
-		add("stat_date >= $%d::date", f.From)
+		add("a.stat_date >= $%d::date", f.From)
 	}
 	if f.To != "" {
-		add("stat_date <= $%d::date", f.To)
+		add("a.stat_date <= $%d::date", f.To)
 	}
 	if f.Ack != nil {
-		add("acknowledged = $%d", *f.Ack)
+		add("a.acknowledged = $%d", *f.Ack)
 	}
-	rows, err := s.db.Query(ctx, `SELECT `+alertCols+` FROM monitoring_alerts WHERE `+strings.Join(where, " AND ")+
-		` ORDER BY stat_date DESC, id DESC LIMIT 5000`, args...)
+	outer := "TRUE"
+	if len(f.Severities) > 0 {
+		// Предфильтр по типам (индекс config_id, alert_type), точный уровень — во внешнем запросе
+		add("a.alert_type = ANY($%d)", alertTypesFor(f.Severities))
+		args = append(args, f.Severities)
+		outer = fmt.Sprintf("x.severity = ANY($%d)", len(args))
+	}
+	q := `SELECT * FROM (SELECT ` + alertCols + `, ` + severitySQL + ` AS severity
+		FROM monitoring_alerts a JOIN monitoring_configs c ON c.id = a.config_id
+		WHERE ` + strings.Join(where, " AND ") + `) x WHERE ` + outer + `
+		ORDER BY CASE x.severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, x.stat_day DESC, x.id DESC LIMIT 5000`
+	rows, err := s.db.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -403,7 +416,7 @@ func (s *Store) ListAlerts(ctx context.Context, f AlertFilter) ([]Alert, error) 
 	for rows.Next() {
 		var a Alert
 		if err := rows.Scan(&a.ID, &a.ConfigID, &a.StatDate, &a.AlertType, &a.Sex, &a.AgeRangeID, &a.Value, &a.ThresholdVal,
-			&a.Message, &a.Acknowledged, &a.AckBy, &a.AckAt, &a.CreatedAt); err != nil {
+			&a.Message, &a.Acknowledged, &a.AckBy, &a.AckAt, &a.CreatedAt, &a.Severity); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
