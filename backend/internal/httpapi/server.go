@@ -71,6 +71,10 @@ func (s *Server) Router() http.Handler {
 	r.Group(func(r chi.Router) {
 		r.Use(s.requireAuth)
 		r.Get("/api/auth/me", s.me)
+		r.Get("/api/me/ui-prefs", s.listUIPrefs)
+		r.Get("/api/me/ui-prefs/{key}", s.getUIPref)
+		r.Put("/api/me/ui-prefs/{key}", s.putUIPref)
+		r.Delete("/api/me/ui-prefs/{key}", s.deleteUIPref)
 
 		r.Get("/api/tests", s.listTests)
 		r.Get("/api/age-ranges", s.listAgeRanges)
