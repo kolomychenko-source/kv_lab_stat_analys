@@ -52,25 +52,27 @@ const TrimFrac = 0.05
 
 // Config — конфигурация мониторинга теста.
 type Config struct {
-	ID             int       `json:"id"`
-	Name           string    `json:"name"` // читаемое название (показывается вместо кода теста)
-	GroupID        *int      `json:"groupId"`
-	TestCode       string    `json:"testCode"`
-	Sex            string    `json:"sex"` // M, F, both
-	AgeRangeIDs    []int64   `json:"ageRangeIds"`
-	EWMALambda     float64   `json:"ewmaLambda"`
-	CUSUMk         float64   `json:"cusumK"`
-	CUSUMh         float64   `json:"cusumH"`
-	MinN           int       `json:"minN"`
-	BaselineStart  *string   `json:"baselineStart"`
-	BaselineEnd    *string   `json:"baselineEnd"`
-	BaselineTarget *float64  `json:"baselineTarget"`
-	BaselineSigma  *float64  `json:"baselineSigma"`
-	Active         bool      `json:"active"`
-	EquipmentID    *int64    `json:"equipmentId"`
-	CreatedBy      *int64    `json:"createdBy"`
-	CreatedAt      time.Time `json:"createdAt"`
-	UpdatedAt      time.Time `json:"updatedAt"`
+	ID             int      `json:"id"`
+	Name           string   `json:"name"` // читаемое название (показывается вместо кода теста)
+	GroupID        *int     `json:"groupId"`
+	TestCode       string   `json:"testCode"`
+	Sex            string   `json:"sex"` // M, F, both
+	AgeRangeIDs    []int64  `json:"ageRangeIds"`
+	EWMALambda     float64  `json:"ewmaLambda"`
+	CUSUMk         float64  `json:"cusumK"`
+	CUSUMh         float64  `json:"cusumH"`
+	MinN           int      `json:"minN"`
+	BaselineStart  *string  `json:"baselineStart"`
+	BaselineEnd    *string  `json:"baselineEnd"`
+	BaselineTarget *float64 `json:"baselineTarget"`
+	BaselineSigma  *float64 `json:"baselineSigma"`
+	Active         bool     `json:"active"`
+	EquipmentID    *int64   `json:"equipmentId"`
+	// ChartLimits — сохранённые границы «мин–макс» графиков (сравнение анализаторов, карта медианы) по полу.
+	ChartLimits ChartLimits `json:"chartLimits"`
+	CreatedBy   *int64      `json:"createdBy"`
+	CreatedAt   time.Time   `json:"createdAt"`
+	UpdatedAt   time.Time   `json:"updatedAt"`
 }
 
 // HasBaseline — заданы ли μ0 и σ (> 0), без них CUSUM и тревоги EWMA/тренда не считаются.

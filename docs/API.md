@@ -401,6 +401,7 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 | POST /api/monitoring/configs | admin | Создать; ответ 201 — конфигурация |
 | PUT /api/monitoring/configs/{id} | admin | Обновить (полная замена полей) |
 | PUT /api/monitoring/configs/{id}/group | admin | Перенести в группу (дерево на `/monitoring`): `{"groupId": 3}` или `{"groupId": null}` — «без группы». Ответ — конфигурация. Нет конфигурации или группы — 404 |
+| PUT /api/monitoring/configs/{id}/chart-limits | admin | Произвольные границы «мин–макс» графиков по полу, сохраняются в конфигурации (поле `chartLimits` во всех ответах с конфигурацией): `{"compare":{"M":{"min":3,"max":7},"F":{"min":null,"max":6}},"median":{"F":{"min":2.5,"max":null}}}`. `compare` — «Сравнение анализаторов», `median` — контрольная карта медианы; ключи пола только `M`/`F`; любое значение может быть `null`; записи без значений удаляются. Тело заменяет все границы целиком. Ответ — конфигурация. Ошибки: 400 `bad_chart_limits` (не M/F, не число, мин > макс), 404 — нет конфигурации |
 | DELETE /api/monitoring/configs/{id} | admin | Удалить вместе со всеми данными (суточная статистика, тревоги, события, сырые значения — каскадно); `{ok:true}` |
 
 Тело POST/PUT:

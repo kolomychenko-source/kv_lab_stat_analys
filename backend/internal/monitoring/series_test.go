@@ -1,6 +1,7 @@
 package monitoring
 
 import (
+	"math"
 	"testing"
 	"time"
 )
@@ -166,6 +167,26 @@ func TestAfterPeriodWarning(t *testing.T) {
 	for _, c := range cases {
 		if got := afterPeriodWarning(c.last, c.to); got != c.want {
 			t.Errorf("afterPeriodWarning(%q,%q)=%q, want %q", c.last, c.to, got, c.want)
+		}
+	}
+}
+
+func TestChartLimitsNormalize(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	ok := ChartLimits{Compare: map[string]Limit{"M": {Min: f(1), Max: f(2)}, "F": {}}, Median: map[string]Limit{"F": {Max: f(5)}}}
+	if err := ok.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if _, has := ok.Compare["F"]; has || len(ok.Median) != 1 {
+		t.Fatalf("пустые границы не удалены: %+v", ok)
+	}
+	for _, bad := range []ChartLimits{
+		{Compare: map[string]Limit{"X": {Min: f(1)}}},
+		{Median: map[string]Limit{"M": {Min: f(3), Max: f(2)}}},
+		{Median: map[string]Limit{"M": {Min: f(math.NaN())}}},
+	} {
+		if err := bad.Normalize(); err != ErrBadLimits {
+			t.Fatalf("ждали ErrBadLimits для %+v, получили %v", bad, err)
 		}
 	}
 }

@@ -207,7 +207,9 @@ frontend/src/
 ```
 backend/
   migrations/00012_monitoring_equipment_series.sql  equipment_id в статистике/тревогах/сырых значениях, таблица monitoring_baselines
+  migrations/00013_monitoring_chart_limits.sql  monitoring_configs.chart_limits (jsonb) — границы «мин–макс» графиков по полу
   internal/monitoring/baseline.go                   базовая линия на серию (пол × возраст × прибор), пересчёт цепочки по сохранённой статистике
+  internal/monitoring/limits.go                     границы «мин–макс» графиков по полу: проверка и сохранение (chart_limits)
   internal/monitoring/series_test.go                тесты разбиения по приборам и расчёта базовых линий
 frontend/src/
   pages/Monitoring.tsx             выбор анализатора, раздел «Сравнение анализаторов»
@@ -215,4 +217,5 @@ frontend/src/
   pages/MonitoringTree.tsx         дерево «группы → тесты»: перетаскивание теста в группу, порядок групп, правка групп
   pages/MonitoringConfig.tsx       базовые линии серий, сгруппированные по анализаторам; результат пересчёта
   pages/MonitoringBaselineModal.tsx  расчёт базовой линии со страницы карты: период по умолчанию, предупреждение «нет данных после периода»
+  pages/MonitoringChartLimits.tsx  панель границ «мин–макс» (М/Ж) для графиков сравнения анализаторов и карты медианы, линии на графике
 ```

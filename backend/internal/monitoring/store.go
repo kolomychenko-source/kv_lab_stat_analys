@@ -32,13 +32,13 @@ func notFound(err error) error {
 
 const configCols = `id, name, group_id, test_code, sex, age_range_ids, ewma_lambda::float8, cusum_k::float8, cusum_h::float8, min_n,
 	to_char(baseline_start,'YYYY-MM-DD'), to_char(baseline_end,'YYYY-MM-DD'), baseline_target::float8, baseline_sigma::float8,
-	active, equipment_id, created_by, created_at, updated_at`
+	active, equipment_id, created_by, created_at, updated_at, chart_limits`
 
 func scanConfig(r pgx.Row) (*Config, error) {
 	var c Config
 	err := r.Scan(&c.ID, &c.Name, &c.GroupID, &c.TestCode, &c.Sex, &c.AgeRangeIDs, &c.EWMALambda, &c.CUSUMk, &c.CUSUMh, &c.MinN,
 		&c.BaselineStart, &c.BaselineEnd, &c.BaselineTarget, &c.BaselineSigma,
-		&c.Active, &c.EquipmentID, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt)
+		&c.Active, &c.EquipmentID, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt, &c.ChartLimits)
 	if c.AgeRangeIDs == nil {
 		c.AgeRangeIDs = []int64{}
 	}

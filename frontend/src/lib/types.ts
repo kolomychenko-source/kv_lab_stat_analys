@@ -168,10 +168,18 @@ export interface MonitoringConfig {
   baselineSigma: number | null;
   active: boolean;
   equipmentId: number | null;
+  /** Произвольные границы «мин–макс» графиков по полу (сохраняются в конфигурации). */
+  chartLimits?: ChartLimits;
   createdBy: number | null;
   createdAt: string;
   updatedAt: string;
 }
+
+/** Граница графика: любое значение может быть не задано. */
+export interface ChartLimit { min: number | null; max: number | null }
+/** compare — «Сравнение анализаторов», median — контрольная карта медианы. */
+export type ChartLimitKind = 'compare' | 'median';
+export type ChartLimits = Partial<Record<ChartLimitKind, Partial<Record<'M' | 'F', ChartLimit>>>>;
 
 export interface MonitoringGroup { id: number; name: string; sortOrder: number; createdBy?: number | null; createdAt: string }
 

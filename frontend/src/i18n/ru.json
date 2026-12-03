@@ -1271,5 +1271,14 @@
   "monitoring.compareTooltipTitle": "Медиана за день",
   "monitoring.cusumNoAfterTag": "Нет данных после базового периода",
   "monitoring.cusumNoAfterText": "Базовый период заканчивается {date}: внутри него CUSUM не накапливается, а дней после него в отображаемом периоде нет — поэтому карта показывает 0.",
-  "monitoring.cusumNoBaselineText": "CUSUM не рассчитывается — для этой серии нет базовой линии (μ₀, σ), поэтому карта показывает 0."
+  "monitoring.cusumNoBaselineText": "CUSUM не рассчитывается — для этой серии нет базовой линии (μ₀, σ), поэтому карта показывает 0.",
+  "monitoring.limitsTitle": "Границы на графике (мин — макс)",
+  "monitoring.limitsHint": "Произвольные значения мин/макс отображаются на графике зелёными пунктирными линиями. Сохраняются в настройках мониторинга теста и видны всем пользователям; изменяет администратор.",
+  "monitoring.limitMin": "мин",
+  "monitoring.limitMax": "макс",
+  "monitoring.limitsClear": "Очистить",
+  "monitoring.limitsClearHint": "Удалить сохранённые границы этого графика для всех полов",
+  "monitoring.limitsSaved": "Сохранено",
+  "monitoring.limitsBad": "{sex}: введите числа, мин не больше макс",
+  "error.bad_chart_limits": "Некорректные границы графика: нужны числа, мин не больше макс"
 }

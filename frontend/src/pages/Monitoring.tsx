@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import type {
-  AlertSeverity, MonitoringAlert, MonitoringConfig, MonitoringDailyStat, MonitoringEvent, MonitoringRawValue, MonitoringSeries, MonitoringSeriesBaseline,
+  AlertSeverity, ChartLimit, MonitoringAlert, MonitoringConfig, MonitoringDailyStat, MonitoringEvent, MonitoringRawValue, MonitoringSeries, MonitoringSeriesBaseline,
 } from '../lib/types';
 import { t } from '../i18n';
 import { fmt, fmtDate, isoDate } from '../lib/format';
@@ -26,6 +26,7 @@ import { dataRangeOf, defaultYScale, usePan, useWheelZoom, YScale, YScaleControl
 import { useLisEquipment } from '../components/EquipmentPicker';
 import MonitoringConfigModal, { useMonitoringGroups } from './MonitoringConfig';
 import MonitoringBaselineModal from './MonitoringBaselineModal';
+import ChartLimitsEditor, { limitLines, limitOf, limitValues } from './MonitoringChartLimits';
 import MonitoringTree, { nodeOf, type TreeNode } from './MonitoringTree';
 
 // Цвета графиков
@@ -159,7 +160,9 @@ interface Series { sex: string; title?: string; points: Point[]; baseline: Monit
 
 const sexTitle = (s: string) => t(s === 'M' ? 'monitoring.males' : s === 'F' ? 'monitoring.females' : 'monitoring.sexBoth');
 
-function MedianChart({ points, baseline, events }: { points: Point[]; baseline: MonitoringSeriesBaseline | null; events: MonitoringEvent[] }) {
+function MedianChart({ points, baseline, events, limit }: {
+  points: Point[]; baseline: MonitoringSeriesBaseline | null; events: MonitoringEvent[]; limit: ChartLimit | null;
+}) {
   const mu = baseline?.target ?? null, sigma = baseline?.sigma ?? null;
   const hasBaseline = mu != null && sigma != null && sigma > 0;
   const [y, setY] = useState<YScale>(defaultYScale);
@@ -167,7 +170,8 @@ function MedianChart({ points, baseline, events }: { points: Point[]; baseline: 
   const range = useMemo(() => dataRangeOf([
     ...points.flatMap((p) => [p.median, p.ewma]),
     ...(hasBaseline ? [mu! - 3 * sigma!, mu! + 3 * sigma!] : []),
-  ]), [points, hasBaseline, mu, sigma]);
+    ...limitValues(limit),
+  ]), [points, hasBaseline, mu, sigma, limit]);
   useWheelZoom(ref, y, setY, range);
   usePan(ref, y, setY, range);
   const medianDot = (props: { cx?: number; cy?: number; payload?: Point; index?: number }): ReactElement => {
@@ -192,6 +196,7 @@ function MedianChart({ points, baseline, events }: { points: Point[]; baseline: 
             {hasBaseline && <ReferenceArea y1={mu! - 3 * sigma!} y2={mu! + 3 * sigma!} fill={C.alert} fillOpacity={0.08} ifOverflow="hidden" />}
             {hasBaseline && <ReferenceArea y1={mu! - 2 * sigma!} y2={mu! + 2 * sigma!} fill={C.warn} fillOpacity={0.15} ifOverflow="hidden" />}
             {hasBaseline && <ReferenceLine y={mu!} stroke={C.target} strokeDasharray="6 4" label={{ value: t('monitoring.legendTarget'), position: 'right', fontSize: 11 }} />}
+            {limitLines(limit)}
             {eventLines(events)}
             <Line dataKey="median" name={t('monitoring.legendMedian')} stroke={C.median} strokeWidth={1.5} dot={medianDot} connectNulls isAnimationActive={false} />
             <Line dataKey="ewma" name={t('monitoring.legendEWMA')} stroke={C.ewma} strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />
@@ -615,6 +620,8 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
   }, [stats.data, seriesQ.data, periodAlerts, ageId, eqKey, cfg.minN, cfg.sex]);
   const allPoints = useMemo<DayRow[]>(() => series.flatMap((s) => s.points.map((p) => ({ ...p, sex: s.sex }))), [series]);
   const multiSex = series.length > 1;
+  // Полы для произвольных границ графиков (мин–макс)
+  const limitSexes = cfg.sex === 'both' ? ['M', 'F'] : [cfg.sex];
 
   // Базовая линия — своя у каждой серии (пол × возраст × анализатор)
   const hasBaseline = series.length > 0 && series.every((s) => s.baseline != null && s.baseline.sigma > 0);
@@ -876,6 +883,7 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
             <HelpBlock title={t('monitoring.compareHelpTitle')} items={(['why', 'dev', 'shift', 'combined', 'react'] as const).map((k) => ({
               label: t(`monitoring.compareHelpLabel_${k}`), text: t(`monitoring.compareHelp_${k}`),
             }))} />
+            {compare.length > 0 && <ChartLimitsEditor cfg={cfg} kind="compare" sexes={limitSexes} canEdit={isAdmin} />}
             {compare.length === 0 ? <div className="text-center text-muted py-6">{t('monitoring.noStats')}</div> : (
               <div className={compareMultiSex ? 'grid gap-4 xl:grid-cols-2' : 'grid gap-4'}>
                 {compare.map((g) => (
@@ -891,6 +899,7 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
                             label={{ value: t('monitoring.compareAxisMedian'), angle: -90, position: 'insideLeft', fontSize: 11, dy: 50 }} />
                           <Tooltip content={<CompareTooltip minN={cfg.minN} />} />
                           <Legend />
+                          {limitLines(limitOf(cfg, 'compare', g.sex))}
                           {eventLines(periodEvents)}
                           {g.items.map((x, i) => (
                             <Line key={x.key} dataKey={x.key} name={eqLabel(x.eq)} isAnimationActive={false} connectNulls
@@ -913,7 +922,8 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
         {/* 2. Контрольная карта медианы */}
         <Section title={t('monitoring.sectionMedian')} open={open.median} onToggle={() => toggle('median')} hint={t('monitoring.tooltipEwma')}>
           <HelpBlock helpKey="monitoring.tooltipBaseline" />
-          {perSeries((s) => <MedianChart points={s.points} baseline={s.baseline} events={periodEvents} />)}
+          {!noStats && <ChartLimitsEditor cfg={cfg} kind="median" sexes={limitSexes} canEdit={isAdmin} />}
+          {perSeries((s) => <MedianChart points={s.points} baseline={s.baseline} events={periodEvents} limit={limitOf(cfg, 'median', s.sex)} />)}
           {hasBaseline && !noStats && (
             <div className="flex gap-4 flex-wrap text-[0.8571rem] text-muted">
               <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm" style={{ background: C.warn, opacity: 0.35 }} />{t('monitoring.legendWarning')}</span>

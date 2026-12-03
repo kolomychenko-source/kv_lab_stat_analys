@@ -209,3 +209,35 @@ func (s *Server) monReorderGroups(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, list)
 }
+
+// monSetChartLimits сохраняет произвольные границы «мин–макс» графиков конфигурации (по полу).
+func (s *Server) monSetChartLimits(w http.ResponseWriter, r *http.Request) {
+	id, ok := intParam(r, "id")
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "bad_id")
+		return
+	}
+	if !s.monReady(w) {
+		return
+	}
+	var in monitoring.ChartLimits
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad_json")
+		return
+	}
+	if err := in.Normalize(); err != nil {
+		monErr(w, err)
+		return
+	}
+	if err := s.Monitoring.Store().SetChartLimits(r.Context(), id, in); err != nil {
+		monErr(w, err)
+		return
+	}
+	s.audit(r, "границы графиков мониторинга сохранены", "id", id)
+	c, err := s.Monitoring.Store().GetConfig(r.Context(), id)
+	if err != nil {
+		monErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
+}

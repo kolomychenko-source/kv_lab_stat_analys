@@ -46,6 +46,7 @@ func (s *Server) monitoringRouter() http.Handler {
 		r.Delete("/groups/{id}", s.monDeleteGroup)
 		r.Put("/groups/order", s.monReorderGroups)
 		r.Put("/configs/{id}/group", s.monSetConfigGroup)
+		r.Put("/configs/{id}/chart-limits", s.monSetChartLimits)
 		r.Get("/events-token", s.monEventsToken)
 		r.Post("/events-token/rotate", s.monRotateEventsToken)
 	})
@@ -69,7 +70,7 @@ func monErr(w http.ResponseWriter, err error) {
 	switch m := err.Error(); m {
 	case "test_code_required", "bad_sex", "bad_ewma_lambda", "bad_cusum_k", "bad_cusum_h", "bad_min_n", "bad_baseline_sigma",
 		"bad_date", "bad_period", "period_too_long", "bad_event_type", "bad_equipment", "too_long", "bad_source",
-		"group_name_required", "bad_group_order":
+		"group_name_required", "bad_group_order", "bad_chart_limits":
 		writeErr(w, http.StatusBadRequest, m)
 		return
 	case "baseline_insufficient_data", "baseline_zero_sigma":
