@@ -373,11 +373,17 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 все возрасты 0–150). Для `sex=both` мужчины и женщины считаются **раздельно**: две независимые серии `M` и `F`
 (свои EWMA/CUSUM/тревоги); сводной строки `both` больше нет (старые строки `both`, если остались, только отображаются).
 
+**Серии по анализаторам** (миграция 00012). Серия = пол × возрастная группа × прибор. Если в конфигурации прибор не указан
+(«все анализаторы»), сбор строит отдельную серию для каждого прибора, по которому пришли результаты, плюс сводную строку
+(`equipmentId = null`). При наличии приборов сводная строка — **справочная**: по ней считаются статистика и EWMA, но тревоги
+не создаются (смешение приборов размывает сдвиг одного из них). Если прибор указан в конфигурации — серии только по нему.
+
 **Алгоритмы** (по суточной медиане `X_t`):
 - EWMA: `Z_t = λ·X_t + (1−λ)·Z_{t−1}`, первая точка `Z = X`; тревога `ewma_high`/`ewma_low` при `Z > μ₀+2σ` / `Z < μ₀−2σ`;
 - CUSUM: `S⁺_t = max(0, S⁺_{t−1} + (X_t−μ₀)/σ − k)`, `S⁻_t = max(0, S⁻_{t−1} − (X_t−μ₀)/σ − k)`; тревога `cusum_pos`/`cusum_neg` при `S > h`;
-  CUSUM и все тревоги, кроме `low_n`, считаются только при заданной базовой линии (`baselineTarget`, `baselineSigma`);
-  CUSUM начинается заново после даты `baselineEnd`;
+  CUSUM и все тревоги, кроме `low_n`, считаются только при заданной базовой линии **своей серии** (таблица
+  `monitoring_baselines`, см. `/baseline`, `/baselines`); поля конфигурации `baselineTarget`/`baselineSigma` не используются;
+  CUSUM начинается заново после даты окончания периода базовой линии серии;
 - тренд: 7 точек подряд выше/ниже μ₀ — `trend_up`/`trend_down`;
 - `low_n` — за сутки результатов меньше `minN` (только для агрегированной серии; точка сохраняется, EWMA/CUSUM переносятся без изменений, в тренде не участвует).
 
@@ -409,7 +415,8 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 ```
 Обязателен `testCode`; `name` — читаемое название (до 200 символов, в интерфейсе обязательно, показывается вместо кода);
 `groupId` — id группы мониторинга или `null`; `sex` — `M|F|both` (по умолчанию `both`); `ageRangeIds` — `null`/`[]` = все группы;
-`equipmentId` — числовой id прибора ЛИС (необязательный фильтр). Не указанные числовые параметры — значения по умолчанию.
+`equipmentId` — числовой id прибора ЛИС (необязательный фильтр; пусто — серии по всем приборам). Поля `baseline*` устаревшие:
+принимаются и возвращаются для совместимости, в расчётах не используются (базовая линия хранится по сериям). Не указанные числовые параметры — значения по умолчанию.
 Ограничения: `0 < ewmaLambda ≤ 1`, `0 ≤ cusumK < 10`, `0 < cusumH < 100`, `1 ≤ minN ≤ 100000`, `baselineSigma > 0`.
 Ответ — объект конфигурации: те же поля + `id, createdBy, createdAt, updatedAt`.
 
@@ -417,16 +424,33 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 - `POST /api/monitoring/configs/{id}/run` — ручной сбор.
   - `{"date":"2026-12-01"}` (без `date` — вчера) — синхронно; ответ `{ok:true, date}`;
   - `{"from":"2026-11-01","to":"2026-11-30"}` — за период до 92 суток в фоне (по дням по порядку); ответ **202** `{status:"started", days}`.
-- `POST /api/monitoring/configs/{id}/baseline` — `{"from":"2026-10-01","to":"2026-10-31"}` (до 92 суток): данные за период
-  запрашиваются из ЛИС одним запросом (с фильтром по возрастным группам конфигурации), μ₀ — медиана суточных медиан,
-  σ — выборочное SD суточных медиан. Учитываются сутки с `n ≥ minN`, их должно быть не менее 5. Ответ — обновлённая конфигурация; создаётся системное событие `baseline_reset`.
+- `POST /api/monitoring/configs/{id}/baseline` — `{"from":"2026-10-01","to":"2026-10-31"}` (до 92 суток): базовая линия
+  считается **по каждой серии отдельно** (пол × возрастная группа × прибор + сводная) по данным ЛИС за период (один запрос
+  с фильтром по возрастным группам конфигурации): μ₀ — медиана суточных медиан,
+  σ — выборочное SD суточных медиан; учитываются сутки с `n ≥ minN`, их должно быть не менее 5. После сохранения цепочка
+  EWMA/CUSUM/тревог этих серий пересчитывается по сохранённой суточной статистике. Создаётся одно системное событие `baseline_reset`.
+  Ответ:
+  ```json
+  {"configId":1, "from":"2026-10-01", "to":"2026-10-31", "saved":6, "recomputed":6,
+   "series":[{"sex":"M","ageRangeId":null,"equipmentId":67097919,"equipmentName":"Mindray BS800",
+              "days":28,"target":5.41,"sigma":0.08,"status":"ok"}]}
+  ```
+  `status`: `ok` — сохранена; `insufficient` — меньше 5 суток с `n ≥ minN`; `zero_sigma` — σ = 0. 422, если не сохранена ни одна серия.
+- `GET /api/monitoring/configs/{id}/series` (все) — серии с данными: `[{sex, ageRangeId, equipmentId, equipmentName, firstDate,
+  lastDate, points, totalN, baseline}]`; `baseline` — `null` или `{configId, sex, ageRangeId, equipmentId, equipmentName,
+  baselineStart, baselineEnd, target, sigma, days, updatedAt}`.
+- `GET /api/monitoring/configs/{id}/baselines` (все) — сохранённые базовые линии серий (элементы как `baseline` выше).
+
+Параметр `equipmentId` в `/stats`, `/raw`, `/alerts`: не указан — все серии; `0` — только сводная строка; число — прибор.
 
 ### Суточная статистика
 `GET /api/monitoring/stats?configId=1&from=2026-11-01&to=2026-11-30&sex=M&ageRangeId=all`
 - `configId` — обязателен; `from`/`to` — `YYYY-MM-DD`; `sex` — `M|F` (не указан — оба пола; строки содержат поле `sex`);
 - `ageRangeId`: не указан — все строки; `all` или `0` — только агрегированная серия; число — конкретная группа.
 
-Элемент: `{id, configId, statDate, sex, ageRangeId, n, mean, median, trimmedMean, sd, iqr, p10, p25, p75, p90, valMin, valMax, ewma, cusumPos, cusumNeg, createdAt}`
+`equipmentId` — см. выше.
+
+Элемент: `{id, configId, statDate, sex, ageRangeId, equipmentId, equipmentName, n, mean, median, trimmedMean, sd, iqr, p10, p25, p75, p90, valMin, valMax, ewma, cusumPos, cusumNeg, createdAt}`
 (`trimmedMean` — усечённое среднее 5%/5%), по возрастанию даты.
 
 ### Группы мониторинга
@@ -443,13 +467,14 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 - `sex` — `M|F` (пусто/`both` — оба); `ageRangeId` — число или не указан/`all`/`0` — все;
 - не более 50 000 строк, новые даты сверху.
 
-Элемент: `{id, configId, statDate, sex, age, ageRangeId, value, refLow, refHigh, normStatus}` — референс и `normStatus`
+Элемент: `{id, configId, statDate, sex, age, ageRangeId, equipmentId, equipmentName, value, refLow, refHigh, normStatus}` — референс и `normStatus`
 (`normal|high|low`) берутся из ЛИС как есть.
 
 ### Тревоги
 - `GET /api/monitoring/alerts?configId=&from=&to=&ack=false&severity=critical,warning` — список (до 5000 записей).
   Сортировка: по уровню (`critical` → `warning` → `info`), затем по дате (новые сверху), затем по id.
-  Элемент: `{id, configId, statDate, alertType, severity, sex, ageRangeId, value, threshold, message, acknowledged, ackBy, ackAt, createdAt}`;
+  Параметр `equipmentId` — см. выше.
+  Элемент: `{id, configId, statDate, alertType, severity, sex, ageRangeId, equipmentId, equipmentName, value, threshold, message, acknowledged, ackBy, ackAt, createdAt}`;
   `alertType`: `cusum_pos`, `cusum_neg`, `ewma_high`, `ewma_low`, `trend_up`, `trend_down`, `low_n`.
   `severity` (уровень) вычисляется сервером при чтении (в БД не хранится):
   - `critical` — `cusum_pos`/`cusum_neg`; `ewma_high`/`ewma_low`, если |EWMA − μ₀| > 3σ или в тот же день

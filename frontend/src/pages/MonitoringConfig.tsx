@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Calculator, Download, Play, Save, Trash2, X } from 'lucide-react';
 import { api } from '../lib/api';
-import type { EquipmentRef, MonitoringConfig, MonitoringGroup, MonitoringSex } from '../lib/types';
+import type { EquipmentRef, MonitoringBaselineResult, MonitoringConfig, MonitoringGroup, MonitoringSeriesBaseline, MonitoringSex } from '../lib/types';
 import { t } from '../i18n';
 import { fmt, fmtDate, isoDate } from '../lib/format';
 import { useAgeRanges, useIsAdmin, useTests } from '../lib/hooks';
@@ -67,6 +67,29 @@ export default function MonitoringConfigModal({ config, onClose, onSaved }: {
   const [runFrom, setRunFrom] = useState(daysAgo(30));
   const [runTo, setRunTo] = useState(daysAgo(1));
   const [msg, setMsg] = useState('');
+  const [blResult, setBlResult] = useState<MonitoringBaselineResult | null>(null);
+  // Базовые линии ведутся по сериям: пол × возрастная группа × анализатор
+  const baselines = useQuery({
+    enabled: !!cur,
+    queryKey: ['monitoring-baselines', cur?.id],
+    // Сначала анализаторы, сводный ряд — в конце
+    queryFn: async () => ((await api.get<MonitoringSeriesBaseline[]>(`/monitoring/configs/${cur!.id}/baselines`)).data ?? [])
+      .sort((a, b) => (a.equipmentId == null ? 1 : 0) - (b.equipmentId == null ? 1 : 0) || (a.equipmentId ?? 0) - (b.equipmentId ?? 0)
+        || b.sex.localeCompare(a.sex) || (a.ageRangeId ?? -1) - (b.ageRangeId ?? -1)),
+  });
+  const ageName = (id: number | null) => (id == null ? t('monitoring.ageRangeAggregate') : ranges.data?.find((r) => r.id === id)?.name ?? `id ${id}`);
+  const eqName = (id: number | null, name?: string) => (id == null ? t('monitoring.equipCombined') : equipment.data?.find((e) => e.id === id)?.name || name || `id ${id}`);
+  const sexName = (sx: string) => t(sx === 'M' ? 'monitoring.sexM' : sx === 'F' ? 'monitoring.sexF' : 'monitoring.sexBoth');
+  /** Группировка серий по анализатору (порядок групп — как во входном списке). */
+  const byEquipment = <T extends { equipmentId: number | null; equipmentName: string }>(list: T[]) => {
+    const m = new Map<string, { id: number | null; name: string; items: T[] }>();
+    list.forEach((x) => {
+      const k = String(x.equipmentId ?? 'all');
+      if (!m.has(k)) m.set(k, { id: x.equipmentId, name: x.equipmentName, items: [] });
+      m.get(k)!.items.push(x);
+    });
+    return [...m.values()];
+  };
 
   // Подпись выбранного прибора берём из справочника ЛИС (в конфигурации хранится только id)
   const eqRef: EquipmentRef | null = eq && !eq.name ? (() => {
@@ -89,6 +112,8 @@ export default function MonitoringConfigModal({ config, onClose, onSaved }: {
     qc.invalidateQueries({ queryKey: ['monitoring-stats'] });
     qc.invalidateQueries({ queryKey: ['monitoring-alerts'] });
     qc.invalidateQueries({ queryKey: ['monitoring-events'] });
+    qc.invalidateQueries({ queryKey: ['monitoring-series'] });
+    qc.invalidateQueries({ queryKey: ['monitoring-baselines'] });
   };
 
   const save = useMutation({
@@ -112,8 +137,12 @@ export default function MonitoringConfigModal({ config, onClose, onSaved }: {
     onSuccess: () => { refresh(); onClose(); },
   });
   const baseline = useMutation({
-    mutationFn: async () => (await api.post<MonitoringConfig>(`/monitoring/configs/${cur!.id}/baseline`, { from: blFrom, to: blTo })).data,
-    onSuccess: (c) => { setCur(c); setMsg(t('monitoring.baselineRecalcSuccess')); refresh(); onSaved?.(c); },
+    mutationFn: async () => (await api.post<MonitoringBaselineResult>(`/monitoring/configs/${cur!.id}/baseline`, { from: blFrom, to: blTo })).data,
+    onSuccess: (r) => {
+      setBlResult(r);
+      setMsg(t('monitoring.baselineRecalcResult', { saved: r.saved, total: r.series.length, recomputed: r.recomputed }));
+      refresh();
+    },
   });
   const run = useMutation({
     mutationFn: async () => (await api.post<{ ok?: boolean; date?: string; status?: string; days?: number }>(
@@ -207,18 +236,44 @@ export default function MonitoringConfigModal({ config, onClose, onSaved }: {
         </div>
         <ErrorBox error={save.error || del.error} />
 
-        <div className="card p-4 grid gap-3">
+        <div className="card p-4 grid gap-3 min-w-0">
           <h3 className="h2">{t('monitoring.baselineSection')}</h3>
           <p className="sub m-0">{t('monitoring.tooltipBaseline')}</p>
-          {cur?.baselineTarget != null && cur?.baselineSigma != null ? (
-            <div className="form-grid grid-cols-3">
-              <Field label={t('monitoring.baselinePeriod')}><span>{fmtDate(cur.baselineStart)} — {fmtDate(cur.baselineEnd)}</span></Field>
-              <Field label={t('monitoring.baselineTarget')}><span className="font-semibold">{fmt(cur.baselineTarget, 3)}</span></Field>
-              <Field label={t('monitoring.baselineSigma')}><span className="font-semibold">{fmt(cur.baselineSigma, 3)}</span></Field>
+          {!cur ? <span className="sub">{t('monitoring.saveFirst')}</span> : (baselines.data ?? []).length === 0 ? (
+            <span className="tag-muted w-fit">{t('monitoring.baselineNotSet')}</span>
+          ) : (
+            <div className="overflow-auto max-h-[260px] min-w-0">
+              <table className="ri-table">
+                <thead><tr>
+                  <th>{t('monitoring.sex')}</th><th>{t('monitoring.colAgeRange')}</th>
+                  <th>{t('monitoring.baselinePeriod')}</th><th className="text-right">{t('monitoring.colDays')}</th>
+                  <th className="text-right">μ₀</th><th className="text-right">σ</th>
+                </tr></thead>
+                <tbody>
+                  {byEquipment(baselines.data ?? []).map((g) => (
+                    <Fragment key={String(g.id ?? 'all')}>
+                      <tr className="bg-[var(--color-table-row-hover)]">
+                        <td colSpan={6} className="font-semibold">
+                          {eqName(g.id, g.name)}
+                          {g.id == null && <span className="tag-muted ml-2">{t('monitoring.equipReferenceTag')}</span>}
+                          <span className="text-muted font-normal ml-2">({g.items.length})</span>
+                        </td>
+                      </tr>
+                      {g.items.map((b) => (
+                        <tr key={`${b.sex}-${b.ageRangeId ?? 'all'}`}>
+                          <td className="pl-5">{sexName(b.sex)}</td><td>{ageName(b.ageRangeId)}</td>
+                          <td>{fmtDate(b.baselineStart)} — {fmtDate(b.baselineEnd)}</td><td className="text-right">{b.days}</td>
+                          <td className="text-right font-semibold">{fmt(b.target, 3)}</td><td className="text-right">{fmt(b.sigma, 3)}</td>
+                        </tr>
+                      ))}
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          ) : <span className="tag-muted w-fit">{t('monitoring.baselineNotSet')}</span>}
+          )}
           {isAdmin && cur && (
-            <div className="form-grid grid-cols-3">
+            <div className="form-grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
               <Field label={t('monitoring.baselineFrom')}><input type="date" className="input" value={blFrom} onChange={(e) => setBlFrom(e.target.value)} /></Field>
               <Field label={t('monitoring.baselineTo')}><input type="date" className="input" value={blTo} onChange={(e) => setBlTo(e.target.value)} /></Field>
               <ActionField>
@@ -228,7 +283,22 @@ export default function MonitoringConfigModal({ config, onClose, onSaved }: {
               </ActionField>
             </div>
           )}
-          <ErrorBox error={baseline.error} />
+          <ErrorBox error={baseline.error || baselines.error} />
+          {blResult && blResult.series.some((x) => x.status !== 'ok') && (
+            <div className="grid gap-1 text-[0.8571rem] max-h-[160px] overflow-auto">
+              <span className="font-medium">{t('monitoring.baselineSkippedTitle')}</span>
+              {byEquipment(blResult.series.filter((x) => x.status !== 'ok')).map((g) => (
+                <div key={String(g.id ?? 'all')} className="grid gap-0.5">
+                  <span className="font-medium">{eqName(g.id, g.name)}</span>
+                  {g.items.map((x) => (
+                    <span key={`${x.sex}-${x.ageRangeId ?? 'all'}`} className="text-muted pl-4">
+                      {sexName(x.sex)} · {ageName(x.ageRangeId)}: {t(`monitoring.baselineStatus_${x.status}`, { days: x.days })}
+                    </span>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {isAdmin && (

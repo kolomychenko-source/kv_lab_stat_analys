@@ -188,6 +188,9 @@ export interface MonitoringRawValue {
   refHigh?: number | null;
   /** normal / high / low из ЛИС; пусто — нет данных. */
   normStatus?: string | null;
+  /** Анализатор результата; null — прибор в ЛИС не определён. */
+  equipmentId?: number | null;
+  equipmentName?: string;
 }
 
 export interface MonitoringDailyStat {
@@ -211,6 +214,9 @@ export interface MonitoringDailyStat {
   ewma: number | null;
   cusumPos: number;
   cusumNeg: number;
+  /** Анализатор серии; null — сводный ряд по всем анализаторам (справочный). */
+  equipmentId?: number | null;
+  equipmentName?: string;
   createdAt: string;
 }
 
@@ -230,7 +236,50 @@ export interface MonitoringAlert {
   acknowledged: boolean;
   ackBy: number | null;
   ackAt: string | null;
+  equipmentId?: number | null;
+  equipmentName?: string;
   createdAt: string;
+}
+
+/** Базовая линия серии (пол × возрастная группа × анализатор). */
+export interface MonitoringSeriesBaseline {
+  configId: number;
+  sex: string;
+  ageRangeId: number | null;
+  equipmentId: number | null;
+  equipmentName: string;
+  baselineStart: string;
+  baselineEnd: string;
+  target: number;
+  sigma: number;
+  days: number;
+  updatedAt: string;
+}
+
+/** Серия конфигурации по сохранённой статистике. */
+export interface MonitoringSeries {
+  sex: string;
+  ageRangeId: number | null;
+  equipmentId: number | null;
+  equipmentName: string;
+  firstDate: string;
+  lastDate: string;
+  points: number;
+  totalN: number;
+  baseline: MonitoringSeriesBaseline | null;
+}
+
+export type BaselineStatus = 'ok' | 'insufficient' | 'zero_sigma';
+export interface MonitoringBaselineResult {
+  configId: number;
+  from: string;
+  to: string;
+  saved: number;
+  recomputed: number;
+  series: {
+    sex: string; ageRangeId: number | null; equipmentId: number | null; equipmentName: string;
+    days: number; target: number | null; sigma: number | null; status: BaselineStatus;
+  }[];
 }
 
 export interface MonitoringEvent {

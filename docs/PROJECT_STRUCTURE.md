@@ -201,3 +201,15 @@ frontend/src/
   components/Weekends.tsx          подсветка выходных (сб–вс) на графиках по датам
   pages/Monitoring.tsx             вкладки «Контроль / События / Результаты пациентов» (?tab=), пояснения для врача, уровни тревог
 ```
+
+## Серии по анализаторам
+
+```
+backend/
+  migrations/00012_monitoring_equipment_series.sql  equipment_id в статистике/тревогах/сырых значениях, таблица monitoring_baselines
+  internal/monitoring/baseline.go                   базовая линия на серию (пол × возраст × прибор), пересчёт цепочки по сохранённой статистике
+  internal/monitoring/series_test.go                тесты разбиения по приборам и расчёта базовых линий
+frontend/src/
+  pages/Monitoring.tsx             выбор анализатора, раздел «Сравнение анализаторов»
+  pages/MonitoringConfig.tsx       базовые линии серий, сгруппированные по анализаторам; результат пересчёта
+```
