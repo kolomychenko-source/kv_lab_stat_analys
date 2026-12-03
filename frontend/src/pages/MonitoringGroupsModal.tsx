@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import type { MonitoringGroup } from '../lib/types';
 import { t } from '../i18n';
 import Modal from '../components/Modal';
+import DataTable, { type Column } from '../components/DataTable';
 import { ActionField, ErrorBox, Field } from '../components/ui';
 import { useMonitoringGroups } from './MonitoringConfig';
 
@@ -37,6 +38,19 @@ export default function MonitoringGroupsModal({ onClose }: { onClose: () => void
     onSuccess: (_, id) => { if (edit?.id === id) reset(); refresh(); },
   });
   const list = groups.data ?? [];
+  const cols: Column<MonitoringGroup>[] = [
+    { key: 'name', title: t('monitoring.groupName'), render: (g) => <span className={edit?.id === g.id ? 'font-semibold text-brand' : ''}>{g.name}</span> },
+    { key: 'sortOrder', title: t('monitoring.groupSortOrder'), align: 'right', render: (g) => g.sortOrder },
+    {
+      key: 'actions', title: '', align: 'right', hideable: false, sortable: false, render: (g) => (
+        <>
+          <button className="btn-icon" title={t('monitoring.editGroup')} onClick={() => startEdit(g)}><Pencil className="icon-sm" /></button>
+          <button className="btn-icon" title={t('monitoring.deleteGroup')} disabled={del.isPending}
+            onClick={() => { if (confirm(t('monitoring.confirmDeleteGroup'))) del.mutate(g.id); }}><Trash2 className="icon-sm" /></button>
+        </>
+      ),
+    },
+  ];
 
   return (
     <Modal title={t('monitoring.groupsTitle')} onClose={onClose}
@@ -60,29 +74,8 @@ export default function MonitoringGroupsModal({ onClose }: { onClose: () => void
           </ActionField>
         </div>
         <ErrorBox error={save.error || del.error} />
-        <div className="card overflow-auto max-h-[50vh]">
-          {groups.isLoading ? <div className="p-4 sub">{t('common.loading')}</div>
-            : list.length === 0 ? <div className="p-4 sub">{t('monitoring.groupsEmpty')}</div> : (
-              <table className="ri-table">
-                <thead className="sticky top-0 bg-surface">
-                  <tr><th>{t('monitoring.groupName')}</th><th className="text-right">{t('monitoring.groupSortOrder')}</th><th /></tr>
-                </thead>
-                <tbody>
-                  {list.map((g) => (
-                    <tr key={g.id} className={edit?.id === g.id ? 'bg-subtle' : ''}>
-                      <td>{g.name}</td>
-                      <td className="text-right">{g.sortOrder}</td>
-                      <td className="text-right">
-                        <button className="btn-icon" title={t('monitoring.editGroup')} onClick={() => startEdit(g)}><Pencil className="icon-sm" /></button>
-                        <button className="btn-icon" title={t('monitoring.deleteGroup')} disabled={del.isPending}
-                          onClick={() => { if (confirm(t('monitoring.confirmDeleteGroup'))) del.mutate(g.id); }}><Trash2 className="icon-sm" /></button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-        </div>
+        <DataTable<MonitoringGroup> tableId="monitoring.groups" columns={cols} rows={list} rowKey={(g) => g.id}
+          loading={groups.isLoading} empty={t('monitoring.groupsEmpty')} fill={false} maxHeight={420} />
       </div>
     </Modal>
   );

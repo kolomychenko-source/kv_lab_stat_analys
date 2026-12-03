@@ -37,15 +37,15 @@ export default function Compare() {
   const rows: Row[] = res ? [{ key: '__all', name: t('compare.overall'), c: res.overall }, ...(res.groups ?? []).map((g) => ({ key: g.ageRangeCode, name: g.ageRangeName, c: g.comparison }))] : [];
   const cols: Column<Row>[] = [
     { key: 'name', title: t('compare.group'), render: (r) => <b>{r.name}</b> },
-    { key: 'n', title: 'N (A / B)', render: (r) => `${r.c.nA} / ${r.c.nB}`, align: 'right' },
-    { key: 'med', title: t('compare.medianAB'), render: (r) => `${fmt(r.c.medianA)} → ${fmt(r.c.medianB)}`, align: 'right' },
-    { key: 'dmed', title: t('compare.deltaMedianPct'), render: (r) => `${fmtSigned(r.c.deltaMedianPct)}%`, align: 'right' },
-    { key: 'hl', title: t('compare.hlShift'), render: (r) => fmt(r.c.hlShift), align: 'right' },
-    { key: 'high', title: t('compare.pctHighAB'), render: (r) => `${fmt(r.c.pctHighA, 1)} → ${fmt(r.c.pctHighB, 1)}`, align: 'right' },
-    { key: 'low', title: t('compare.pctLowAB'), render: (r) => `${fmt(r.c.pctLowA, 1)} → ${fmt(r.c.pctLowB, 1)}`, align: 'right' },
-    { key: 'bi', title: t('compare.deltaBias'), render: (r) => fmtSigned(r.c.deltaBiasIndex), align: 'right' },
-    { key: 'p', title: 'p (MW)', render: (r) => fmtP(r.c.mannWhitney?.pValue), align: 'right' },
-    { key: 'dir', title: t('compare.direction'), render: (r) => <span>{dirTag(r.c.direction)} {r.c.significant && <span className="tag-info">{t('compare.significant')}</span>}</span> },
+    { key: 'n', value: (r) => r.c.nB, title: 'N (A / B)', render: (r) => `${r.c.nA} / ${r.c.nB}`, align: 'right' },
+    { key: 'med', value: (r) => r.c.medianB, title: t('compare.medianAB'), render: (r) => `${fmt(r.c.medianA)} → ${fmt(r.c.medianB)}`, align: 'right' },
+    { key: 'dmed', value: (r) => r.c.deltaMedianPct, title: t('compare.deltaMedianPct'), render: (r) => `${fmtSigned(r.c.deltaMedianPct)}%`, align: 'right' },
+    { key: 'hl', value: (r) => r.c.hlShift, title: t('compare.hlShift'), render: (r) => fmt(r.c.hlShift), align: 'right' },
+    { key: 'high', value: (r) => r.c.pctHighB, title: t('compare.pctHighAB'), render: (r) => `${fmt(r.c.pctHighA, 1)} → ${fmt(r.c.pctHighB, 1)}`, align: 'right' },
+    { key: 'low', value: (r) => r.c.pctLowB, title: t('compare.pctLowAB'), render: (r) => `${fmt(r.c.pctLowA, 1)} → ${fmt(r.c.pctLowB, 1)}`, align: 'right' },
+    { key: 'bi', value: (r) => r.c.deltaBiasIndex, title: t('compare.deltaBias'), render: (r) => fmtSigned(r.c.deltaBiasIndex), align: 'right' },
+    { key: 'p', value: (r) => r.c.mannWhitney?.pValue ?? null, title: 'p (MW)', render: (r) => fmtP(r.c.mannWhitney?.pValue), align: 'right' },
+    { key: 'dir', value: (r) => r.c.direction, title: t('compare.direction'), render: (r) => <span>{dirTag(r.c.direction)} {r.c.significant && <span className="tag-info">{t('compare.significant')}</span>}</span> },
   ];
   return (
     <>
@@ -81,7 +81,7 @@ export default function Compare() {
             <Kpi label="p (Mann–Whitney)" value={fmtP(res.overall.mannWhitney?.pValue)} tone={res.overall.significant ? 'bad' : undefined} />
           </div>
           <div className="panel"><h2 className="h2 mb-3">{t('compare.flags')}</h2><Flags flags={[...(res.flags ?? []), ...(res.overall.flags ?? [])]} /></div>
-          <DataTable columns={cols} rows={rows} rowKey={(r) => r.key} fill={false} maxHeight={480} />
+          <DataTable tableId="compare.groups" columns={cols} rows={rows} rowKey={(r) => r.key} fill={false} maxHeight={480} />
         </div>
       )}
     </>

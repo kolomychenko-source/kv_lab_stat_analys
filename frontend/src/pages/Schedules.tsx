@@ -92,21 +92,21 @@ export default function Schedules() {
   };
   const cols: Column<Schedule>[] = [
     { key: 'name', title: t('schedules.name'), render: (s) => <span className="font-semibold">{s.name}</span> },
-    { key: 'test', title: t('reports.colTest'), render: (s) => <span>{s.testCode} <span className="text-muted">{s.testName}</span></span> },
-    { key: 'sex', title: t('reports.colSex'), render: (s) => sexLabel(s.sex) },
-    { key: 'ages', title: t('reports.ageRanges'), render: (s) => <span className="text-[0.9286rem]">{rangeNames(s.ageRangeIds)}</span> },
-    { key: 'period', title: t('schedules.periodType'), render: (s) => t(`period.${s.periodType}`) },
-    { key: 'cron', title: t('schedules.cron'), render: (s) => <code>{s.cronExpr}</code> },
-    { key: 'active', title: t('common.active'), render: (s) => s.isActive ? <span className="tag-ok">{t('common.yes')}</span> : <span className="tag-info">{t('common.no')}</span>, align: 'center' },
-    { key: 'next', title: t('schedules.nextRun'), render: (s) => fmtDateTime(s.nextRunAt) },
+    { key: 'test', value: (s) => `${s.testCode} ${s.testName ?? ''}`.trim(), title: t('reports.colTest'), render: (s) => <span>{s.testCode} <span className="text-muted">{s.testName}</span></span> },
+    { key: 'sex', value: (s) => sexLabel(s.sex), title: t('reports.colSex'), render: (s) => sexLabel(s.sex) },
+    { key: 'ages', value: (s) => rangeNames(s.ageRangeIds), title: t('reports.ageRanges'), render: (s) => <span className="text-[0.9286rem]">{rangeNames(s.ageRangeIds)}</span> },
+    { key: 'period', value: (s) => t(`period.${s.periodType}`), title: t('schedules.periodType'), render: (s) => t(`period.${s.periodType}`) },
+    { key: 'cron', value: (s) => s.cronExpr, title: t('schedules.cron'), render: (s) => <code>{s.cronExpr}</code> },
+    { key: 'active', value: (s) => s.isActive, title: t('common.active'), render: (s) => s.isActive ? <span className="tag-ok">{t('common.yes')}</span> : <span className="tag-info">{t('common.no')}</span>, align: 'center' },
+    { key: 'next', value: (s) => s.nextRunAt, title: t('schedules.nextRun'), render: (s) => fmtDateTime(s.nextRunAt) },
     {
-      key: 'last', title: t('schedules.lastRun'), render: (s) => s.lastRunAt
+      key: 'last', value: (s) => s.lastRunAt, title: t('schedules.lastRun'), render: (s) => s.lastRunAt
         ? <span className="flex items-center gap-2">{fmtDateTime(s.lastRunAt)} {s.lastStatus && <StatusTag status={s.lastStatus} />}</span>
         : '—',
     },
   ];
   cols.push({
-    key: 'actions', title: '', align: 'right', render: (s) => (
+    key: 'actions', hideable: false, sortable: false, title: '', align: 'right', render: (s) => (
       <span className="flex gap-2 justify-end">
         {s.lastReportId && <button className="btn-secondary btn-sm" onClick={(e) => { e.stopPropagation(); nav(`/reports/${s.lastReportId}`); }}><FileText className="icon-sm" />{t('schedules.lastReport')}</button>}
         {isAdmin && <>
@@ -122,7 +122,7 @@ export default function Schedules() {
       <PageHeader title={t('schedules.header')} sub={t('schedules.sub')}
         actions={isAdmin ? <button className="btn" onClick={() => setEdit(null)}><Plus className="icon-sm" />{t('schedules.new')}</button> : undefined} />
       <ErrorBox error={q.error || del.error || run.error} />
-      <DataTable columns={cols} rows={q.data ?? []} rowKey={(s) => s.id} loading={q.isLoading} empty={t('schedules.empty')} />
+      <DataTable tableId="schedules.list" columns={cols} rows={q.data ?? []} rowKey={(s) => s.id} loading={q.isLoading} empty={t('schedules.empty')} />
       {edit !== undefined && <ScheduleModal item={edit} onClose={() => setEdit(undefined)} />}
     </>
   );

@@ -46,35 +46,35 @@ export default function Maintenance() {
   });
 
   const jobCols: Column<MaintenanceJob>[] = [
-    { key: 'job', title: t('maintenance.col.job'), render: (j) => (
+    { key: 'job', value: (j) => t(`maintenance.job.${j.job}`), title: t('maintenance.col.job'), render: (j) => (
       <div className="whitespace-normal min-w-[220px]">
         <div className="font-semibold">{t(`maintenance.job.${j.job}`)}</div>
         <div className="text-muted text-[0.8571rem]">{t(`maintenance.jobHint.${j.job}`)}</div>
       </div>) },
-    { key: 'schedule', title: t('maintenance.col.schedule'), render: (j) => (
+    { key: 'schedule', value: (j) => t(`maintenance.schedule.${j.job}`), title: t('maintenance.col.schedule'), render: (j) => (
       <span>{t(`maintenance.schedule.${j.job}`)}{!j.enabled && <span className="tag-muted ml-2">{t('maintenance.disabled')}</span>}</span>) },
-    { key: 'next', title: t('maintenance.col.next'), render: (j) => (j.nextRunAt ? fmtTs(j.nextRunAt) : '—') },
-    { key: 'last', title: t('maintenance.col.last'), render: (j) => (j.lastRunAt ? fmtTs(j.lastRunAt) : t('maintenance.never')) },
-    { key: 'status', title: t('maintenance.col.status'), render: (j) => (
+    { key: 'next', value: (j) => j.nextRunAt, title: t('maintenance.col.next'), render: (j) => (j.nextRunAt ? fmtTs(j.nextRunAt) : '—') },
+    { key: 'last', value: (j) => j.lastRunAt, title: t('maintenance.col.last'), render: (j) => (j.lastRunAt ? fmtTs(j.lastRunAt) : t('maintenance.never')) },
+    { key: 'status', value: (j) => (j.running ? t('maintenance.status.running') : j.lastStatus ? t(`maintenance.status.${j.lastStatus}`) : ''), title: t('maintenance.col.status'), render: (j) => (
       <div className="whitespace-normal max-w-[360px]">
         {j.running ? <span className="tag-info">{t('maintenance.status.running')}</span>
           : j.lastStatus ? <span className={j.lastStatus === 'ok' ? 'tag-ok' : 'tag-high'}>{t(`maintenance.status.${j.lastStatus}`)}</span> : '—'}
         {!j.running && j.lastRunAt && <span className="text-muted text-[0.8571rem] ml-2">{t('maintenance.duration', { ms: num(j.durationMs, 0) })}</span>}
         {!j.running && j.lastMessage && <div className="text-muted text-[0.8571rem] break-words">{j.lastMessage}</div>}
       </div>) },
-    { key: 'act', title: t('common.actions'), align: 'right', render: (j) => (
+    { key: 'act', hideable: false, sortable: false, title: t('common.actions'), align: 'right', render: (j) => (
       <button type="button" className="btn-secondary btn-sm" disabled={j.running || run.isPending} onClick={() => run.mutate(j.job)}>
         <Play className="icon-sm" />{t('maintenance.runNow')}
       </button>) },
   ];
 
   const qCols: Column<SlowQuery>[] = [
-    { key: 'query', title: t('maintenance.q.query'), render: (q) => (
+    { key: 'query', filterType: 'text', title: t('maintenance.q.query'), render: (q) => (
       <button type="button" className="font-mono text-[0.8571rem] text-left text-primary-strong hover:underline truncate block max-w-[520px]"
         title={t('maintenance.q.expand')} onClick={() => setOpen(q)}>{q.query.replace(/\s+/g, ' ').slice(0, 140)}</button>) },
     { key: 'calls', title: t('maintenance.q.calls'), align: 'right', render: (q) => num(q.calls, 0) },
-    { key: 'mean', title: t('maintenance.q.mean'), align: 'right', render: (q) => num(q.mean_exec_time, 2) },
-    { key: 'total', title: t('maintenance.q.total'), align: 'right', render: (q) => num(q.total_exec_time, 1) },
+    { key: 'mean', value: (q) => q.mean_exec_time, title: t('maintenance.q.mean'), align: 'right', render: (q) => num(q.mean_exec_time, 2) },
+    { key: 'total', value: (q) => q.total_exec_time, title: t('maintenance.q.total'), align: 'right', render: (q) => num(q.total_exec_time, 1) },
     { key: 'rows', title: t('maintenance.q.rows'), align: 'right', render: (q) => num(q.rows, 0) },
   ];
 
@@ -87,7 +87,7 @@ export default function Maintenance() {
       <section className="mb-5">
         <h2 className="h2 mb-2">{t('maintenance.jobsTitle')}</h2>
         <p className="sub m-0 mb-3">{t('maintenance.jobsHint', { tz: st.data?.tz ?? '' })}</p>
-        <DataTable columns={jobCols} rows={st.data?.jobs ?? []} rowKey={(j) => j.job} loading={st.isLoading} fill={false} />
+        <DataTable tableId="admin.maintenance.jobs" columns={jobCols} rows={st.data?.jobs ?? []} rowKey={(j) => j.job} loading={st.isLoading} fill={false} />
       </section>
 
       <section className="mb-5">
@@ -100,7 +100,7 @@ export default function Maintenance() {
             <RefreshCw className="icon-sm" />{t('common.refresh')}
           </button>
         </div>
-        <DataTable columns={qCols} rows={db.data?.items ?? []} rowKey={(q) => q.query} loading={db.isLoading} fill={false} maxHeight={480}
+        <DataTable tableId="admin.maintenance.queries" columns={qCols} rows={db.data?.items ?? []} rowKey={(q) => q.query} loading={db.isLoading} fill={false} maxHeight={480}
           empty={db.data && !db.data.available ? t('maintenance.pgStatUnavailable') : t('common.empty')} />
       </section>
 

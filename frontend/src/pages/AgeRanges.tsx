@@ -65,12 +65,12 @@ export default function AgeRanges() {
   const cols: Column<AgeRange>[] = [
     { key: 'code', title: t('ageRanges.code'), render: (x) => <span className="font-mono font-semibold">{x.code}</span>, width: '140px' },
     { key: 'name', title: t('ageRanges.name'), render: (x) => x.name },
-    { key: 'range', title: t('ageRanges.range'), render: (x) => t('ageRanges.rangeValue', { from: x.ageFrom, to: x.ageTo }) },
-    { key: 'order', title: t('ageRanges.sortOrder'), render: (x) => x.sortOrder, align: 'right' },
-    { key: 'active', title: t('common.active'), render: (x) => x.isActive ? <span className="tag-ok">{t('common.yes')}</span> : <span className="tag-info">{t('common.no')}</span>, align: 'center' },
+    { key: 'range', value: (x) => x.ageFrom, title: t('ageRanges.range'), render: (x) => t('ageRanges.rangeValue', { from: x.ageFrom, to: x.ageTo }) },
+    { key: 'order', value: (x) => x.sortOrder, title: t('ageRanges.sortOrder'), render: (x) => x.sortOrder, align: 'right' },
+    { key: 'active', value: (x) => x.isActive, title: t('common.active'), render: (x) => x.isActive ? <span className="tag-ok">{t('common.yes')}</span> : <span className="tag-info">{t('common.no')}</span>, align: 'center' },
   ];
   if (isAdmin) cols.push({
-    key: 'actions', title: '', align: 'right', render: (x) => (
+    key: 'actions', hideable: false, sortable: false, title: '', align: 'right', render: (x) => (
       <span className="flex gap-2 justify-end">
         <button className="btn-secondary btn-sm" onClick={(e) => { e.stopPropagation(); setEdit(x); }}><Pencil className="icon-sm" />{t('common.edit')}</button>
         <button className="btn-danger btn-sm" onClick={(e) => { e.stopPropagation(); if (confirm(t('ageRanges.confirmDelete'))) del.mutate(x.id); }}><Trash2 className="icon-sm" />{t('common.delete')}</button>
@@ -82,7 +82,7 @@ export default function AgeRanges() {
       <PageHeader title={t('ageRanges.header')} sub={t('ageRanges.sub')}
         actions={isAdmin ? <button className="btn" onClick={() => setEdit(null)}><Plus className="icon-sm" />{t('ageRanges.new')}</button> : undefined} />
       <ErrorBox error={q.error || del.error} />
-      <DataTable columns={cols} rows={rows} rowKey={(x) => x.id} loading={q.isLoading} empty={t('ageRanges.empty')} onRowClick={isAdmin ? (x) => setEdit(x) : undefined} />
+      <DataTable tableId="ageRanges.list" columns={cols} rows={rows} rowKey={(x) => x.id} loading={q.isLoading} empty={t('ageRanges.empty')} onRowClick={isAdmin ? (x) => setEdit(x) : undefined} />
       {edit !== undefined && <AgeRangeModal item={edit} nextOrder={nextOrder} onClose={() => setEdit(undefined)} />}
     </>
   );

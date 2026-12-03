@@ -261,22 +261,22 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
   if (!s || s.n == null) return <div className="sub">{t('report.noStats')}</div>;
 
   const eqCols: Column<EquipmentSummary>[] = [
-    { key: 'label', title: t('report.equipment'), render: (e) => eqLabel(e) },
+    { key: 'label', value: (e) => eqLabel(e), title: t('report.equipment'), render: (e) => eqLabel(e) },
     { key: 'n', title: 'N', render: (e) => e.n, align: 'right' },
     { key: 'median', title: t('report.median'), render: (e) => fmt(e.median), align: 'right' },
     { key: 'mean', title: t('report.mean'), render: (e) => fmt(e.mean), align: 'right' },
     { key: 'pctHigh', title: t('report.pctHigh'), render: (e) => <span className="text-bad">{fmt(e.pctHigh, 1)}%</span>, align: 'right' },
     { key: 'pctLow', title: t('report.pctLow'), render: (e) => <span className="text-warning">{fmt(e.pctLow, 1)}%</span>, align: 'right' },
-    { key: 'bias', title: t('report.biasIndex'), render: (e) => fmt(e.biasIndex, 1), align: 'right' },
-    { key: 'diff', title: t('report.equipmentMedianDiff'), render: (e) => `${e.medianDiff > 0 ? '+' : ''}${fmt(e.medianDiff)}`, align: 'right' },
-    { key: 'diffPct', title: t('report.equipmentMedianDiffPct'), render: (e) => e.medianDiffPct == null ? '—' : `${e.medianDiffPct > 0 ? '+' : ''}${fmt(e.medianDiffPct, 1)}%`, align: 'right' },
+    { key: 'bias', value: (e: EquipmentSummary | AgeGroupStat) => e.biasIndex, title: t('report.biasIndex'), render: (e) => fmt(e.biasIndex, 1), align: 'right' },
+    { key: 'diff', value: (e) => e.medianDiff, title: t('report.equipmentMedianDiff'), render: (e) => `${e.medianDiff > 0 ? '+' : ''}${fmt(e.medianDiff)}`, align: 'right' },
+    { key: 'diffPct', value: (e) => e.medianDiffPct, title: t('report.equipmentMedianDiffPct'), render: (e) => e.medianDiffPct == null ? '—' : `${e.medianDiffPct > 0 ? '+' : ''}${fmt(e.medianDiffPct, 1)}%`, align: 'right' },
   ];
 
   const dayCols: Column<DaySummary>[] = [
     { key: 'date', title: t('report.colDate'), render: (d) => <>{fmtDate(d.date)}{d.excluded && <span className="tag-muted ml-2">{t('report.excluded')}</span>}</> },
     { key: 'n', title: 'N', render: (d) => d.n, align: 'right' },
     { key: 'median', title: t('report.median'), render: (d) => fmt(d.median), align: 'right' },
-    { key: 'mm', title: t('report.movingMedian'), render: (d) => fmt(d.movingMedian), align: 'right' },
+    { key: 'mm', value: (d) => d.movingMedian, title: t('report.movingMedian'), render: (d) => fmt(d.movingMedian), align: 'right' },
     { key: 'mean', title: t('report.mean'), render: (d) => fmt(d.mean), align: 'right' },
     { key: 'min', title: t('report.min'), render: (d) => fmt(d.min), align: 'right' },
     { key: 'max', title: t('report.max'), render: (d) => fmt(d.max), align: 'right' },
@@ -384,11 +384,11 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
         <div className="panel">
           <h2 className="h2 mb-1">{t('report.byEquipment')}</h2>
           <div className="text-[0.8571rem] text-muted mb-2">{t('report.byEquipmentHint')}</div>
-          <DataTable columns={eqCols} rows={eqList} rowKey={(e) => e.key} fill={false} maxHeight={320} />
+          <DataTable tableId="report.equipment" columns={eqCols} rows={eqList} rowKey={(e) => e.key} fill={false} maxHeight={320} />
         </div>
       )}
       {byDate.length >= 3 && <DailyTrend s={s} />}
-      <DataTable columns={dayCols} rows={byDate} rowKey={(d) => d.date} fill={false} maxHeight={360} />
+      <DataTable tableId="report.days" columns={dayCols} rows={byDate} rowKey={(d) => d.date} fill={false} maxHeight={360} />
     </div>
   );
 }
@@ -437,10 +437,10 @@ export default function ReportDetail() {
     { key: 'normMedian', title: t('report.normMedian'), render: (g) => fmt(g.normMedian, 3), align: 'right' },
     { key: 'pctHigh', title: t('report.pctHigh'), render: (g) => `${fmt(g.pctHigh, 1)}%`, align: 'right' },
     { key: 'pctLow', title: t('report.pctLow'), render: (g) => `${fmt(g.pctLow, 1)}%`, align: 'right' },
-    { key: 'bias', title: t('report.biasIndex'), render: (g) => fmt(g.biasIndex, 1), align: 'right' },
-    { key: 'p', title: t('report.pVsRest'), render: (g) => fmtP(g.vsRest?.pValue), align: 'right' },
-    { key: 'ps', title: t('report.probSup'), render: (g) => fmt(g.vsRest?.probSuperiority, 2), align: 'right' },
-    { key: 'dir', title: t('report.direction'), render: (g) => dirTag(g.direction) },
+    { key: 'bias', value: (e: EquipmentSummary | AgeGroupStat) => e.biasIndex, title: t('report.biasIndex'), render: (g) => fmt(g.biasIndex, 1), align: 'right' },
+    { key: 'p', value: (g) => g.vsRest?.pValue ?? null, title: t('report.pVsRest'), render: (g) => fmtP(g.vsRest?.pValue), align: 'right' },
+    { key: 'ps', value: (g) => g.vsRest?.probSuperiority ?? null, title: t('report.probSup'), render: (g) => fmt(g.vsRest?.probSuperiority, 2), align: 'right' },
+    { key: 'dir', value: (g) => g.direction, title: t('report.direction'), render: (g) => dirTag(g.direction) },
   ];
 
   return (
@@ -470,7 +470,7 @@ export default function ReportDetail() {
           </div>
           <p className="sub m-0">{t('report.ageGroupsHint')}</p>
           <HelpBlock helpKey="help.ageGroups" title={t('help.ageGroupsTitle')} />
-          <DataTable columns={agCols} rows={ag.groups ?? []} rowKey={(g) => g.code} fill={false} maxHeight={320} />
+          <DataTable tableId="report.ageGroups" columns={agCols} rows={ag.groups ?? []} rowKey={(g) => g.code} fill={false} maxHeight={320} />
           <Flags flags={ag.flags} emptyOk={false} />
         </div>
         {(ag.groups?.length ?? 0) >= 2 && <AgeGroupsChart groups={ag.groups!} manual={showManual && groupRows.rows.some((g) => g.manual) ? groupRows.rows : undefined} />}

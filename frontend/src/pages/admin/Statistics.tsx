@@ -57,18 +57,18 @@ function Logins() {
   const s = sum.data;
   const cols: Column<LoginEvent>[] = [
     { key: 'ts', title: t('stats.col.ts'), width: '160px', render: (r) => fmtTs(r.ts) },
-    { key: 'user', title: t('stats.col.user'), render: (r) => r.username || '—' },
-    { key: 'ok', title: t('stats.col.result'), width: '110px', render: (r) => <OkTag ok={r.success} /> },
-    { key: 'reason', title: t('stats.col.reason'), render: (r) => r.reason ? tr(`loginReason.${r.reason}`, r.reason) : '—' },
-    { key: 'src', title: t('stats.col.authSource'), width: '100px', render: (r) => r.authSource ? tr(`authSource.${r.authSource}`, r.authSource) : '—' },
+    { key: 'user', value: (r) => r.username || '', title: t('stats.col.user'), render: (r) => r.username || '—' },
+    { key: 'ok', value: (r) => r.success, title: t('stats.col.result'), width: '110px', render: (r) => <OkTag ok={r.success} /> },
+    { key: 'reason', value: (r) => (r.reason ? tr(`loginReason.${r.reason}`, r.reason) : ''), title: t('stats.col.reason'), render: (r) => r.reason ? tr(`loginReason.${r.reason}`, r.reason) : '—' },
+    { key: 'src', value: (r) => r.authSource || '', title: t('stats.col.authSource'), width: '100px', render: (r) => r.authSource ? tr(`authSource.${r.authSource}`, r.authSource) : '—' },
     { key: 'ip', title: t('stats.col.ip'), width: '130px', render: (r) => <span className="font-mono text-[0.8571rem]">{r.ip || '—'}</span> },
   ];
   type U = LoginSummary['byUser'][number];
   const userCols: Column<U>[] = [
-    { key: 'u', title: t('stats.col.user'), render: (r) => r.username },
-    { key: 's', title: t('stats.col.success'), align: 'right', render: (r) => r.success },
-    { key: 'f', title: t('stats.col.failed'), align: 'right', render: (r) => r.failed ? <span className="text-bad">{r.failed}</span> : 0 },
-    { key: 'l', title: t('stats.col.lastSuccess'), render: (r) => fmtTs(r.lastSuccess) },
+    { key: 'u', value: (r) => r.username, title: t('stats.col.user'), render: (r) => r.username },
+    { key: 's', value: (r) => r.success, title: t('stats.col.success'), align: 'right', render: (r) => r.success },
+    { key: 'f', value: (r: { failed: number }) => r.failed, title: t('stats.col.failed'), align: 'right', render: (r) => r.failed ? <span className="text-bad">{r.failed}</span> : 0 },
+    { key: 'l', value: (r) => r.lastSuccess, title: t('stats.col.lastSuccess'), render: (r) => fmtTs(r.lastSuccess) },
   ];
   return (
     <>
@@ -96,18 +96,18 @@ function Logins() {
           <DayChart data={s?.byDay ?? []} keys={[{ key: 'success', name: t('stats.ok'), color: '#12b76a' }, { key: 'failed', name: t('stats.fail'), color: '#f04438' }]} />
         </Card>
         <Card title={t('stats.failedByIp')}>
-          <DataTable columns={[
+          <DataTable tableId="stats.failedByIp" columns={[
             { key: 'ip', title: t('stats.col.ip'), render: (r: { ip: string; failed: number }) => <span className="font-mono text-[0.8571rem]">{r.ip || '—'}</span> },
-            { key: 'f', title: t('stats.col.failed'), align: 'right', render: (r: { ip: string; failed: number }) => r.failed },
+            { key: 'f', value: (r: { failed: number }) => r.failed, title: t('stats.col.failed'), align: 'right', render: (r: { ip: string; failed: number }) => r.failed },
           ]} rows={s?.failedByIp ?? []} rowKey={(r) => r.ip} empty={t('stats.noFailed')} maxHeight={240} />
         </Card>
       </div>
       <Card title={t('stats.byUser')}>
-        <DataTable columns={userCols} rows={s?.byUser ?? []} rowKey={(r) => r.username} loading={sum.isLoading} maxHeight={260} />
+        <DataTable tableId="stats.loginUsers" columns={userCols} rows={s?.byUser ?? []} rowKey={(r) => r.username} loading={sum.isLoading} maxHeight={260} />
       </Card>
       <div className="mt-4">
         <Card title={t('stats.loginEvents')}>
-          <DataTable columns={cols} rows={list.data?.items ?? []} rowKey={(r) => r.id} loading={list.isLoading} empty={t('stats.noEvents')} maxHeight={420} />
+          <DataTable tableId="stats.loginEvents" serverPaged columns={cols} rows={list.data?.items ?? []} rowKey={(r) => r.id} loading={list.isLoading} empty={t('stats.noEvents')} maxHeight={420} />
           <Pager total={list.data?.total ?? 0} limit={LIMIT} offset={offset} onChange={setOffset} />
         </Card>
       </div>
@@ -130,20 +130,20 @@ function Queries() {
   const s = sum.data;
   const kindLabel = (k: string) => tr(`queryKind.${k}`, k);
   const aggCols = (first: string, label: (r: AggRow) => string): Column<AggRow>[] => [
-    { key: 'k', title: first, render: (r) => label(r) },
-    { key: 'c', title: t('stats.col.count'), align: 'right', render: (r) => r.count },
-    { key: 'f', title: t('stats.col.failed'), align: 'right', render: (r) => r.failed ? <span className="text-bad">{r.failed}</span> : 0 },
-    { key: 'ms', title: t('stats.col.avgMs'), align: 'right', render: (r) => fmtNum(r.avgMs, 0) },
-    { key: 'r', title: t('stats.col.rows'), align: 'right', render: (r) => fmtNum(r.rows, 0) },
+    { key: 'k', value: (r) => label(r), title: first, render: (r) => label(r) },
+    { key: 'c', value: (r) => r.count, title: t('stats.col.count'), align: 'right', render: (r) => r.count },
+    { key: 'f', value: (r: { failed: number }) => r.failed, title: t('stats.col.failed'), align: 'right', render: (r) => r.failed ? <span className="text-bad">{r.failed}</span> : 0 },
+    { key: 'ms', value: (r: { avgMs?: number; durationMs?: number }) => r.avgMs ?? r.durationMs ?? null, title: t('stats.col.avgMs'), align: 'right', render: (r) => fmtNum(r.avgMs, 0) },
+    { key: 'r', value: (r) => r.rows, title: t('stats.col.rows'), align: 'right', render: (r) => fmtNum(r.rows, 0) },
   ];
   const cols: Column<QueryEvent>[] = [
     { key: 'ts', title: t('stats.col.ts'), width: '160px', render: (r) => fmtTs(r.ts) },
-    { key: 'user', title: t('stats.col.user'), width: '130px', render: (r) => r.username || '—' },
-    { key: 'kind', title: t('stats.col.kind'), width: '160px', render: (r) => kindLabel(r.kind) },
-    { key: 'test', title: t('stats.col.test'), width: '110px', render: (r) => <span className="font-mono text-[0.8571rem]">{r.testCode || '—'}</span> },
-    { key: 'ms', title: t('stats.col.durationMs'), align: 'right', width: '110px', render: (r) => fmtNum(r.durationMs, 0) },
+    { key: 'user', value: (r) => r.username || '', title: t('stats.col.user'), width: '130px', render: (r) => r.username || '—' },
+    { key: 'kind', value: (r) => kindLabel(r.kind), title: t('stats.col.kind'), width: '160px', render: (r) => kindLabel(r.kind) },
+    { key: 'test', value: (r) => r.testCode || '', title: t('stats.col.test'), width: '110px', render: (r) => <span className="font-mono text-[0.8571rem]">{r.testCode || '—'}</span> },
+    { key: 'ms', value: (r: { avgMs?: number; durationMs?: number }) => r.avgMs ?? r.durationMs ?? null, title: t('stats.col.durationMs'), align: 'right', width: '110px', render: (r) => fmtNum(r.durationMs, 0) },
     { key: 'rows', title: t('stats.col.rows'), align: 'right', width: '90px', render: (r) => fmtNum(r.rows, 0) },
-    { key: 'ok', title: t('stats.col.result'), render: (r) => <span className="flex items-center gap-2"><OkTag ok={r.success} />{r.error && <span className="text-[0.8571rem] text-muted break-words">{r.error}</span>}</span> },
+    { key: 'ok', value: (r) => r.success, title: t('stats.col.result'), render: (r) => <span className="flex items-center gap-2"><OkTag ok={r.success} />{r.error && <span className="text-[0.8571rem] text-muted break-words">{r.error}</span>}</span> },
   ];
   const days = (s?.byDay ?? []).map((d) => ({ day: d.key, ok: d.count - d.failed, failed: d.failed }));
   return (
@@ -178,19 +178,19 @@ function Queries() {
           <DayChart data={days} keys={[{ key: 'ok', name: t('stats.ok'), color: '#2e90fa' }, { key: 'failed', name: t('stats.fail'), color: '#f04438' }]} />
         </Card>
         <Card title={t('stats.byKind')}>
-          <DataTable columns={aggCols(t('stats.col.kind'), (r) => kindLabel(r.key))} rows={s?.byKind ?? []} rowKey={(r) => r.key} maxHeight={240} />
+          <DataTable tableId="stats.queryKinds" columns={aggCols(t('stats.col.kind'), (r) => kindLabel(r.key))} rows={s?.byKind ?? []} rowKey={(r) => r.key} maxHeight={240} />
         </Card>
       </div>
       <div className="grid gap-4 xl:grid-cols-2 mb-4">
         <Card title={t('stats.topTests')}>
-          <DataTable columns={aggCols(t('stats.col.test'), (r) => r.label ? `${r.key} — ${r.label}` : r.key)} rows={s?.topTests ?? []} rowKey={(r) => r.key} maxHeight={300} />
+          <DataTable tableId="stats.queryTests" columns={aggCols(t('stats.col.test'), (r) => r.label ? `${r.key} — ${r.label}` : r.key)} rows={s?.topTests ?? []} rowKey={(r) => r.key} maxHeight={300} />
         </Card>
         <Card title={t('stats.byUser')}>
-          <DataTable columns={aggCols(t('stats.col.user'), (r) => r.label || r.key)} rows={s?.byUser ?? []} rowKey={(r) => r.key} maxHeight={300} />
+          <DataTable tableId="stats.queryUsers" columns={aggCols(t('stats.col.user'), (r) => r.label || r.key)} rows={s?.byUser ?? []} rowKey={(r) => r.key} maxHeight={300} />
         </Card>
       </div>
       <Card title={t('stats.queryEvents')}>
-        <DataTable columns={cols} rows={list.data?.items ?? []} rowKey={(r) => r.id} loading={list.isLoading} empty={t('stats.noEvents')} maxHeight={420} />
+        <DataTable tableId="stats.queryEvents" serverPaged columns={cols} rows={list.data?.items ?? []} rowKey={(r) => r.id} loading={list.isLoading} empty={t('stats.noEvents')} maxHeight={420} />
         <Pager total={list.data?.total ?? 0} limit={LIMIT} offset={offset} onChange={setOffset} />
       </Card>
     </>

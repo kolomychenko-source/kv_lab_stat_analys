@@ -55,11 +55,11 @@ export default function Logs() {
 
   const cols: Column<SystemLog>[] = [
     { key: 'ts', title: t('logs.col.ts'), width: '160px', render: (r) => <span className="whitespace-nowrap">{fmtTs(r.ts)}</span> },
-    { key: 'level', title: t('logs.col.level'), width: '110px', render: (r) => <LevelTag level={r.level} /> },
-    { key: 'module', title: t('logs.col.module'), width: '120px', render: (r) => tr(`module.${r.module}`, r.module) },
-    { key: 'message', title: t('logs.col.message'), render: (r) => <span className="break-words">{r.message}</span> },
-    { key: 'user', title: t('logs.col.user'), width: '130px', render: (r) => r.username || '—' },
-    { key: 'path', title: t('logs.col.path'), width: '200px', render: (r) => r.path ? <span className="font-mono text-[0.8571rem]">{r.path}{r.status ? ` · ${r.status}` : ''}</span> : '—' },
+    { key: 'level', value: (r) => r.level, title: t('logs.col.level'), width: '110px', render: (r) => <LevelTag level={r.level} /> },
+    { key: 'module', value: (r) => tr(`module.${r.module}`, r.module), title: t('logs.col.module'), width: '120px', render: (r) => tr(`module.${r.module}`, r.module) },
+    { key: 'message', filterType: 'text', title: t('logs.col.message'), render: (r) => <span className="break-words">{r.message}</span> },
+    { key: 'user', value: (r) => r.username || '', title: t('logs.col.user'), width: '130px', render: (r) => r.username || '—' },
+    { key: 'path', value: (r) => r.path || '', filterType: 'text', title: t('logs.col.path'), width: '200px', render: (r) => r.path ? <span className="font-mono text-[0.8571rem]">{r.path}{r.status ? ` · ${r.status}` : ''}</span> : '—' },
   ];
 
   const m = meta.data;
@@ -98,7 +98,7 @@ export default function Logs() {
           <button type="button" className="btn-secondary" onClick={() => { list.refetch(); meta.refetch(); }}><RefreshCw className="icon-sm" />{t('common.refresh')}</button>
         </ActionField>
       </div>
-      <DataTable columns={cols} rows={list.data?.items ?? []} rowKey={(r) => r.id} loading={list.isLoading}
+      <DataTable tableId="admin.logs" serverPaged columns={cols} rows={list.data?.items ?? []} rowKey={(r) => r.id} loading={list.isLoading}
         empty={t('logs.empty')} onRowClick={setOpen} maxHeight={560} />
       <Pager total={list.data?.total ?? 0} limit={LIMIT} offset={offset} onChange={setOffset} />
 

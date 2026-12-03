@@ -95,21 +95,21 @@ export default function Reports() {
 
   const cols: Column<Report>[] = [
     { key: 'id', title: '№', render: (r) => r.id, align: 'right', width: '60px' },
-    { key: 'title', title: t('reports.colTitle'), render: (r) => <span className="font-semibold">{r.title || `${r.testCode}`}</span> },
-    { key: 'test', title: t('reports.colTest'), render: (r) => <span>{r.testCode} <span className="text-muted">{r.testName}</span></span> },
-    { key: 'sex', title: t('reports.colSex'), render: (r) => sexLabel(r.sex) },
-    { key: 'equipment', title: t('reports.colEquipment'), render: (r) => r.equipment ? equipmentLabel(r.equipment) : <span className="text-muted">{t('equipment.all')}</span> },
-    { key: 'period', title: t('reports.colPeriod'), render: (r) => `${fmtDate(r.dateFrom)} — ${fmtDate(r.dateTo)}` },
-    { key: 'source', title: t('reports.colSource'), render: (r) => t(`source.${r.source || 'manual'}`) },
-    { key: 'status', title: t('reports.colStatus'), render: (r) => <StatusTag status={r.status} /> },
-    { key: 'alerts', title: t('reports.colAlerts'), render: (r) => r.alertCount > 0 ? <span className="tag-high">{r.alertCount}</span> : <span className="tag-ok">0</span>, align: 'center' },
-    { key: 'created', title: t('reports.colCreated'), render: (r) => fmtDateTime(r.createdAt) },
+    { key: 'title', value: (r) => r.title || r.testCode, title: t('reports.colTitle'), render: (r) => <span className="font-semibold">{r.title || `${r.testCode}`}</span> },
+    { key: 'test', value: (r) => `${r.testCode} ${r.testName ?? ''}`.trim(), title: t('reports.colTest'), render: (r) => <span>{r.testCode} <span className="text-muted">{r.testName}</span></span> },
+    { key: 'sex', value: (r) => sexLabel(r.sex), title: t('reports.colSex'), render: (r) => sexLabel(r.sex) },
+    { key: 'equipment', value: (r) => (r.equipment ? equipmentLabel(r.equipment) : t('equipment.all')), title: t('reports.colEquipment'), render: (r) => r.equipment ? equipmentLabel(r.equipment) : <span className="text-muted">{t('equipment.all')}</span> },
+    { key: 'period', value: (r) => r.dateFrom, title: t('reports.colPeriod'), render: (r) => `${fmtDate(r.dateFrom)} — ${fmtDate(r.dateTo)}` },
+    { key: 'source', value: (r) => t(`source.${r.source || 'manual'}`), title: t('reports.colSource'), render: (r) => t(`source.${r.source || 'manual'}`) },
+    { key: 'status', value: (r) => r.status, title: t('reports.colStatus'), render: (r) => <StatusTag status={r.status} /> },
+    { key: 'alerts', value: (r) => r.alertCount, title: t('reports.colAlerts'), render: (r) => r.alertCount > 0 ? <span className="tag-high">{r.alertCount}</span> : <span className="tag-ok">0</span>, align: 'center' },
+    { key: 'created', value: (r) => r.createdAt, title: t('reports.colCreated'), render: (r) => fmtDateTime(r.createdAt) },
   ];
 
   if (isAdmin) {
     // Колонка с чекбоксами: в заголовке «выбрать все», в ячейках — чекбокс строки
     cols.unshift({
-      key: '__check',
+      key: '__check', hideable: false, sortable: false,
       title: (
         <input
           type="checkbox"
@@ -135,7 +135,7 @@ export default function Reports() {
     });
     // Кнопка удаления строки
     cols.push({
-      key: 'actions', title: '', align: 'right', render: (r) => (
+      key: 'actions', hideable: false, sortable: false, title: '', align: 'right', render: (r) => (
         <button className="btn-danger btn-sm" onClick={(e) => { e.stopPropagation(); if (confirm(t('reports.confirmDelete'))) del.mutate(r.id); }}>
           <Trash2 className="icon-sm" />{t('common.delete')}
         </button>
@@ -176,7 +176,7 @@ export default function Reports() {
         </div>
       )}
       <ErrorBox error={q.error || del.error || delMany.error} />
-      <DataTable columns={cols} rows={items} rowKey={(r) => r.id} loading={q.isLoading} empty={t('reports.empty')} onRowClick={(r) => nav(`/reports/${r.id}`)} />
+      <DataTable tableId="reports.list" serverPaged columns={cols} rows={items} rowKey={(r) => r.id} loading={q.isLoading} empty={t('reports.empty')} onRowClick={(r) => nav(`/reports/${r.id}`)} />
       {open && <NewReportModal onClose={() => setOpen(false)} />}
     </>
   );

@@ -87,14 +87,14 @@ export default function Users() {
   const rows = (q.data ?? []).filter((u) => !s || u.username.toLowerCase().includes(s) || u.displayName.toLowerCase().includes(s) || u.email.toLowerCase().includes(s));
   const cols: Column<User>[] = [
     { key: 'username', title: t('users.username'), render: (u) => <span className="font-mono font-semibold">{u.username}</span> },
-    { key: 'displayName', title: t('users.displayName'), render: (u) => u.displayName || '—' },
-    { key: 'email', title: t('users.email'), render: (u) => u.email || '—' },
-    { key: 'source', title: t('users.authSource'), render: (u) => t(`authSource.${u.authSource}`) },
-    { key: 'role', title: t('users.role'), render: (u) => <span className={u.role === 'admin' ? 'tag-low' : 'tag-info'}>{t(`role.${u.role}`)}</span> },
-    { key: 'active', title: t('common.active'), align: 'center', render: (u) => u.isActive ? <span className="tag-ok">{t('common.yes')}</span> : <span className="tag-high">{t('common.no')}</span> },
-    { key: 'last', title: t('users.lastLogin'), render: (u) => u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : '—' },
+    { key: 'displayName', value: (u) => u.displayName || '', title: t('users.displayName'), render: (u) => u.displayName || '—' },
+    { key: 'email', value: (u) => u.email || '', title: t('users.email'), render: (u) => u.email || '—' },
+    { key: 'source', value: (u) => t(`authSource.${u.authSource}`), title: t('users.authSource'), render: (u) => t(`authSource.${u.authSource}`) },
+    { key: 'role', value: (u) => t(`role.${u.role}`), title: t('users.role'), render: (u) => <span className={u.role === 'admin' ? 'tag-low' : 'tag-info'}>{t(`role.${u.role}`)}</span> },
+    { key: 'active', value: (u) => u.isActive, title: t('common.active'), align: 'center', render: (u) => u.isActive ? <span className="tag-ok">{t('common.yes')}</span> : <span className="tag-high">{t('common.no')}</span> },
+    { key: 'last', value: (u) => u.lastLoginAt, title: t('users.lastLogin'), render: (u) => u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : '—' },
     {
-      key: 'actions', title: '', align: 'right', render: (u) => (
+      key: 'actions', hideable: false, sortable: false, title: '', align: 'right', render: (u) => (
         <span className="flex gap-2 justify-end">
           <button className="btn-secondary btn-sm" onClick={(e) => { e.stopPropagation(); setEdit(u); }}><Pencil className="icon-sm" />{t('common.edit')}</button>
           <button className="btn-danger btn-sm" disabled={u.isProtected || u.id === me?.id}
@@ -112,7 +112,7 @@ export default function Users() {
         <span className="control-text">{t('common.total', { n: rows.length })}</span>
       </div>
       <ErrorBox error={q.error || del.error} />
-      <DataTable columns={cols} rows={rows} rowKey={(u) => u.id} loading={q.isLoading} empty={t('users.empty')} onRowClick={(u) => setEdit(u)} />
+      <DataTable tableId="admin.users" columns={cols} rows={rows} rowKey={(u) => u.id} loading={q.isLoading} empty={t('users.empty')} onRowClick={(u) => setEdit(u)} />
       {edit !== undefined && <UserModal item={edit} onClose={() => setEdit(undefined)} />}
     </>
   );

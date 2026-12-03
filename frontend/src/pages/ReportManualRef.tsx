@@ -126,18 +126,19 @@ export function ManualRefPanel({ rows, loading, manual, onChange, showOnChart, o
   const chartData = withManual.map((r) => ({
     name: r.name, lisNormal: r.lis.pctNormal, manNormal: r.man?.pctNormal, lisHigh: r.lis.pctHigh, manHigh: r.man?.pctHigh, lisLow: r.lis.pctLow, manLow: r.man?.pctLow,
   }));
+  const diffOrNull = (a: number | null | undefined, b: number | null | undefined) => (a == null || b == null ? null : b - a);
   const cols: Column<GroupRow>[] = [
     { key: 'name', title: t('report.ageGroup'), render: (r) => <b>{r.name}</b> },
     { key: 'n', title: 'N', align: 'right', render: (r) => r.n },
-    { key: 'lisRef', title: t('manualRef.lisRef'), align: 'right', render: (r) => `${fmt(r.lisLow)} – ${fmt(r.lisHigh)}` },
-    { key: 'manRef', title: t('manualRef.manRef'), align: 'right', render: (r) => (r.manual ? `${fmt(r.manual.low)} – ${fmt(r.manual.high)}` : '—') },
-    { key: 'lisN', title: t('manualRef.lisNormal'), align: 'right', render: (r) => pct(r.lis.pctNormal) },
-    { key: 'manN', title: t('manualRef.manNormal'), align: 'right', render: (r) => pct(r.man?.pctNormal) },
-    { key: 'dN', title: t('manualRef.deltaNormal'), align: 'right', render: (r) => <b>{pp(r.lis.pctNormal, r.man?.pctNormal)}</b> },
-    { key: 'hi', title: t('manualRef.highLisMan'), align: 'right', render: (r) => `${pct(r.lis.pctHigh)} / ${pct(r.man?.pctHigh)}` },
-    { key: 'dH', title: t('manualRef.deltaHigh'), align: 'right', render: (r) => pp(r.lis.pctHigh, r.man?.pctHigh) },
-    { key: 'lo', title: t('manualRef.lowLisMan'), align: 'right', render: (r) => `${pct(r.lis.pctLow)} / ${pct(r.man?.pctLow)}` },
-    { key: 'dL', title: t('manualRef.deltaLow'), align: 'right', render: (r) => pp(r.lis.pctLow, r.man?.pctLow) },
+    { key: 'lisRef', value: (r) => r.lisLow, title: t('manualRef.lisRef'), align: 'right', render: (r) => `${fmt(r.lisLow)} – ${fmt(r.lisHigh)}` },
+    { key: 'manRef', value: (r) => r.manual?.low ?? null, title: t('manualRef.manRef'), align: 'right', render: (r) => (r.manual ? `${fmt(r.manual.low)} – ${fmt(r.manual.high)}` : '—') },
+    { key: 'lisN', value: (r) => r.lis.pctNormal, title: t('manualRef.lisNormal'), align: 'right', render: (r) => pct(r.lis.pctNormal) },
+    { key: 'manN', value: (r) => r.man?.pctNormal ?? null, title: t('manualRef.manNormal'), align: 'right', render: (r) => pct(r.man?.pctNormal) },
+    { key: 'dN', value: (r) => diffOrNull(r.lis.pctNormal, r.man?.pctNormal), title: t('manualRef.deltaNormal'), align: 'right', render: (r) => <b>{pp(r.lis.pctNormal, r.man?.pctNormal)}</b> },
+    { key: 'hi', value: (r) => r.lis.pctHigh, title: t('manualRef.highLisMan'), align: 'right', render: (r) => `${pct(r.lis.pctHigh)} / ${pct(r.man?.pctHigh)}` },
+    { key: 'dH', value: (r) => diffOrNull(r.lis.pctHigh, r.man?.pctHigh), title: t('manualRef.deltaHigh'), align: 'right', render: (r) => pp(r.lis.pctHigh, r.man?.pctHigh) },
+    { key: 'lo', value: (r) => r.lis.pctLow, title: t('manualRef.lowLisMan'), align: 'right', render: (r) => `${pct(r.lis.pctLow)} / ${pct(r.man?.pctLow)}` },
+    { key: 'dL', value: (r) => diffOrNull(r.lis.pctLow, r.man?.pctLow), title: t('manualRef.deltaLow'), align: 'right', render: (r) => pp(r.lis.pctLow, r.man?.pctLow) },
   ];
   return (
     <details className="panel mb-4" onToggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open) onOpen(); }}>
@@ -191,7 +192,7 @@ export function ManualRefPanel({ rows, loading, manual, onChange, showOnChart, o
                 </BarChart>
               </ResponsiveContainer>
             </div>
-            <DataTable columns={cols} rows={rows} rowKey={(r) => r.code} fill={false} maxHeight={360} />
+            <DataTable tableId="report.manualRef" columns={cols} rows={rows} rowKey={(r) => r.code} fill={false} maxHeight={360} />
           </>
         )}
       </div>

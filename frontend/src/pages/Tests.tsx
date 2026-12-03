@@ -105,16 +105,16 @@ function LisSearchModal({ onClose }: { onClose: () => void }) {
   const details = (find.error as AxiosError<{ details?: string }> | null)?.response?.data?.details;
   const cols: Column<LisTest>[] = [
     {
-      key: 'sel', title: <input type="checkbox" checked={allSel} disabled={!selectable.length}
+      key: 'sel', hideable: false, sortable: false, title: <input type="checkbox" checked={allSel} disabled={!selectable.length}
         onChange={() => setSel(allSel ? new Set() : new Set(selectable.map((x) => x.lisId)))} />, width: '36px',
       render: (x) => <input type="checkbox" disabled={x.inCatalog} checked={sel.has(x.lisId)} onChange={() => toggle(x.lisId)} onClick={(e) => e.stopPropagation()} />,
     },
     { key: 'code', title: t('tests.code'), render: (x) => <span className="font-mono">{x.code}</span> },
     { key: 'name', title: t('tests.name'), render: (x) => x.name },
-    { key: 'unit', title: t('tests.unit'), render: (x) => x.unit || '—' },
+    { key: 'unit', value: (x) => x.unit || '', title: t('tests.unit'), render: (x) => x.unit || '—' },
     { key: 'lisId', title: 'ID ЛИС', render: (x) => <span className="text-muted">{x.lisId}</span>, align: 'right' },
     {
-      key: 'state', title: '', render: (x) => (
+      key: 'state', hideable: false, sortable: false, title: '', render: (x) => (
         <span className="flex gap-1 flex-wrap">
           {x.removed && <span className="tag-high">{t('tests.removedInLis')}</span>}
           {x.inCatalog && <span className="tag-ok">{t('tests.inCatalog')}</span>}
@@ -145,7 +145,7 @@ function LisSearchModal({ onClose }: { onClose: () => void }) {
         {details && <div className="text-[0.8571rem] text-muted break-all">{details}</div>}
         <ImportResultBox r={res} />
         <div className="flex-1 min-h-0">
-          <DataTable columns={cols} rows={items ?? []} rowKey={(x) => x.lisId} loading={find.isPending}
+          <DataTable tableId="tests.lisSearch" columns={cols} rows={items ?? []} rowKey={(x) => x.lisId} loading={find.isPending}
             empty={items == null ? t('tests.lisSearchStart') : t('tests.lisNothing')} onRowClick={(x) => !x.inCatalog && toggle(x.lisId)} fill={false} maxHeight={480} />
         </div>
       </div>
@@ -170,12 +170,12 @@ export default function Tests() {
   const cols: Column<TestItem>[] = [
     { key: 'code', title: t('tests.code'), render: (x) => <span className="font-mono font-semibold">{x.code}</span>, width: '160px' },
     { key: 'name', title: t('tests.name'), render: (x) => x.name },
-    { key: 'unit', title: t('tests.unit'), render: (x) => x.unit || '—' },
-    { key: 'active', title: t('common.active'), render: (x) => x.isActive ? <span className="tag-ok">{t('common.yes')}</span> : <span className="tag-info">{t('common.no')}</span>, align: 'center' },
-    { key: 'created', title: t('reports.colCreated'), render: (x) => fmtDateTime(x.createdAt) },
+    { key: 'unit', value: (x) => x.unit || '', title: t('tests.unit'), render: (x) => x.unit || '—' },
+    { key: 'active', value: (x) => x.isActive, title: t('common.active'), render: (x) => x.isActive ? <span className="tag-ok">{t('common.yes')}</span> : <span className="tag-info">{t('common.no')}</span>, align: 'center' },
+    { key: 'created', value: (x) => x.createdAt, title: t('reports.colCreated'), render: (x) => fmtDateTime(x.createdAt) },
   ];
   if (isAdmin) cols.push({
-    key: 'actions', title: '', align: 'right', render: (x) => (
+    key: 'actions', hideable: false, sortable: false, title: '', align: 'right', render: (x) => (
       <span className="flex gap-2 justify-end">
         <button className="btn-secondary btn-sm" onClick={(e) => { e.stopPropagation(); setEdit(x); }}><Pencil className="icon-sm" />{t('common.edit')}</button>
         <button className="btn-danger btn-sm" onClick={(e) => { e.stopPropagation(); if (confirm(t('tests.confirmDelete'))) del.mutate(x.id); }}><Trash2 className="icon-sm" />{t('common.delete')}</button>
@@ -195,7 +195,7 @@ export default function Tests() {
         <span className="control-text">{t('common.total', { n: rows.length })}</span>
       </div>
       <ErrorBox error={q.error || del.error} />
-      <DataTable columns={cols} rows={rows} rowKey={(x) => x.id} loading={q.isLoading} empty={t('tests.empty')} onRowClick={isAdmin ? (x) => setEdit(x) : undefined} />
+      <DataTable tableId="tests.catalog" columns={cols} rows={rows} rowKey={(x) => x.id} loading={q.isLoading} empty={t('tests.empty')} onRowClick={isAdmin ? (x) => setEdit(x) : undefined} />
       {edit !== undefined && <TestModal item={edit} onClose={() => setEdit(undefined)} />}
       {csvOpen && <CsvImportModal onClose={() => setCsvOpen(false)} />}
       {lisOpen && <LisSearchModal onClose={() => setLisOpen(false)} />}

@@ -59,7 +59,7 @@ export default function RIList() {
   const cols: Column<RIStudy>[] = [
     // Колонка с чекбоксами: в заголовке «выбрать все», в ячейках — чекбокс для строк, доступных удалению
     {
-      key: '__check',
+      key: '__check', hideable: false, sortable: false,
       title: (
         <input
           type="checkbox"
@@ -84,15 +84,15 @@ export default function RIList() {
       ) : null,
     },
     { key: 'id', title: '№', render: (r) => r.id, align: 'right', width: '60px' },
-    { key: 'test', title: t('ri.col.test'), render: (r) => <span><span className="font-semibold">{r.testCode}</span> <span className="text-muted">{r.testName}</span></span> },
-    { key: 'sex', title: t('ri.col.sex'), render: (r) => sexLabel(r.sex) },
-    { key: 'groups', title: t('ri.col.groups'), render: (r) => (r.ageGroups ?? []).map((g) => g.label || `${g.min}–${g.max}`).join(', ') },
-    { key: 'period', title: t('ri.col.period'), render: (r) => `${fmtDate(r.periodFrom)} — ${fmtDate(r.periodTo)}` },
-    { key: 'analyzer', title: t('ri.col.analyzer'), render: (r) => r.analyzer ? <span>{r.analyzer}{r.equipment?.code ? <span className="text-muted"> ({r.equipment.code})</span> : null}</span> : <span className="text-muted">{t('ri.analyzerAll')}</span> },
-    { key: 'created', title: t('ri.col.created'), render: (r) => fmtDateTime(r.createdAt) },
-    { key: 'status', title: t('ri.col.status'), render: (r) => <RIStatusIcon status={r.status} /> },
+    { key: 'test', value: (r) => `${r.testCode} ${r.testName ?? ''}`.trim(), title: t('ri.col.test'), render: (r) => <span><span className="font-semibold">{r.testCode}</span> <span className="text-muted">{r.testName}</span></span> },
+    { key: 'sex', value: (r) => sexLabel(r.sex), title: t('ri.col.sex'), render: (r) => sexLabel(r.sex) },
+    { key: 'groups', value: (r) => (r.ageGroups ?? []).map((g) => g.label || `${g.min}–${g.max}`).join(', '), title: t('ri.col.groups'), render: (r) => (r.ageGroups ?? []).map((g) => g.label || `${g.min}–${g.max}`).join(', ') },
+    { key: 'period', value: (r) => r.periodFrom, title: t('ri.col.period'), render: (r) => `${fmtDate(r.periodFrom)} — ${fmtDate(r.periodTo)}` },
+    { key: 'analyzer', value: (r) => r.analyzer || '', title: t('ri.col.analyzer'), render: (r) => r.analyzer ? <span>{r.analyzer}{r.equipment?.code ? <span className="text-muted"> ({r.equipment.code})</span> : null}</span> : <span className="text-muted">{t('ri.analyzerAll')}</span> },
+    { key: 'created', value: (r) => r.createdAt, title: t('ri.col.created'), render: (r) => fmtDateTime(r.createdAt) },
+    { key: 'status', value: (r) => r.status, title: t('ri.col.status'), render: (r) => <RIStatusIcon status={r.status} /> },
     {
-      key: 'actions', title: '', align: 'right', render: (r) => (
+      key: 'actions', hideable: false, sortable: false, title: '', align: 'right', render: (r) => (
         <div className="flex gap-2 justify-end">
           <button className="btn-secondary btn-sm" onClick={(e) => { e.stopPropagation(); nav(`/ri/${r.id}`); }}><Eye className="icon-sm" />{t('ri.open')}</button>
           {canDelete(r) && (
@@ -128,7 +128,7 @@ export default function RIList() {
         </div>
       )}
       <ErrorBox error={q.error || del.error || delMany.error} />
-      <DataTable columns={cols} rows={items} rowKey={(r) => r.id} loading={q.isLoading} empty={t('ri.empty')} onRowClick={(r) => nav(`/ri/${r.id}`)} />
+      <DataTable tableId="ri.list" columns={cols} rows={items} rowKey={(r) => r.id} loading={q.isLoading} empty={t('ri.empty')} onRowClick={(r) => nav(`/ri/${r.id}`)} />
       {open && <RICreateModal onClose={() => setOpen(false)} />}
     </>
   );

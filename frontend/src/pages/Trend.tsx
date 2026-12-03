@@ -58,18 +58,18 @@ export default function Trend() {
   const last = pts.length ? pts[pts.length - 1] : null;
 
   const cols: Column<TrendPoint>[] = [
-    { key: 'period', title: t('trend.colPeriod'), render: (p) => <Link className="text-brand" to={`/reports/${p.reportId}`}>{fmtDate(p.dateFrom)} — {fmtDate(p.dateTo)}</Link> },
+    { key: 'period', value: (p) => p.dateFrom, title: t('trend.colPeriod'), render: (p) => <Link className="text-brand" to={`/reports/${p.reportId}`}>{fmtDate(p.dateFrom)} — {fmtDate(p.dateTo)}</Link> },
     { key: 'n', title: 'N', render: (p) => p.n, align: 'right' },
     { key: 'median', title: t('report.median'), render: (p) => fmt(p.median), align: 'right' },
-    { key: 'shift', title: t('trend.colShift'), render: (p) => (p.shiftPct == null ? '—' : `${fmtSigned(p.shiftPct)}%`), align: 'right' },
+    { key: 'shift', value: (p) => p.shiftPct, title: t('trend.colShift'), render: (p) => (p.shiftPct == null ? '—' : `${fmtSigned(p.shiftPct)}%`), align: 'right' },
     { key: 'z', title: 'z', render: (p) => fmt(p.z, 2), align: 'right' },
     { key: 'ewma', title: 'EWMA', render: (p) => fmt(p.ewma), align: 'right' },
     { key: 'pctHigh', title: t('report.pctHigh'), render: (p) => `${fmt(p.pctHigh, 1)}%`, align: 'right' },
     { key: 'pctLow', title: t('report.pctLow'), render: (p) => `${fmt(p.pctLow, 1)}%`, align: 'right' },
-    { key: 'bias', title: t('report.biasIndex'), render: (p) => fmtSigned(p.biasIndex, 2), align: 'right' },
-    { key: 'cusum', title: 'CUSUM +/−', render: (p) => `${fmt(p.cusumPos, 2)} / ${fmt(p.cusumNeg, 2)}`, align: 'right' },
+    { key: 'bias', value: (p) => p.biasIndex, title: t('report.biasIndex'), render: (p) => fmtSigned(p.biasIndex, 2), align: 'right' },
+    { key: 'cusum', value: (p) => p.cusumPos, title: 'CUSUM +/−', render: (p) => `${fmt(p.cusumPos, 2)} / ${fmt(p.cusumNeg, 2)}`, align: 'right' },
     {
-      key: 'viol', title: t('trend.colViolations'), render: (p) => p.isBaseline
+      key: 'viol', sortable: false, title: t('trend.colViolations'), render: (p) => p.isBaseline
         ? <span className="tag-info">{t('trend.baseline')}</span>
         : p.violations?.length
           ? <span className="flex flex-wrap gap-1">{p.violations.map((v) => <span key={v} className="tag-high">{t(`violation.${v}`)}</span>)}</span>
@@ -156,7 +156,7 @@ export default function Trend() {
               </div>
             </div>
           )}
-          <DataTable columns={cols} rows={pts} rowKey={(p) => p.reportId} loading={q.isLoading} empty={t('trend.empty')} />
+          <DataTable tableId="trend.points" columns={cols} rows={pts} rowKey={(p) => p.reportId} loading={q.isLoading} empty={t('trend.empty')} />
         </>
       )}
     </>
