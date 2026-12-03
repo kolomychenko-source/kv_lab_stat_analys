@@ -6,16 +6,19 @@ import {
   ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis,
 } from 'recharts';
 import {
-  AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, Check, CheckCheck, ChevronDown, ChevronRight, FolderTree, Info, Pencil, Plus, Settings2, Trash2,
+  AlertTriangle, ArrowLeft, Check, CheckCheck, ChevronDown, ChevronRight, FolderTree, Info, Pencil, Plus, Settings2, Trash2,
 } from 'lucide-react';
 import { api } from '../lib/api';
-import type { MonitoringAlert, MonitoringConfig, MonitoringDailyStat, MonitoringEvent, MonitoringRawValue } from '../lib/types';
+import type { AlertSeverity, MonitoringAlert, MonitoringConfig, MonitoringDailyStat, MonitoringEvent, MonitoringRawValue } from '../lib/types';
 import { t } from '../i18n';
 import { fmt, fmtDate, isoDate } from '../lib/format';
 import { useAgeRanges, useIsAdmin } from '../lib/hooks';
 import { useAuth } from '../lib/store';
 import DataTable, { Column } from '../components/DataTable';
-import { ActionField, ErrorBox, Field, HelpBlock, Kpi, PageHeader, Pager } from '../components/ui';
+import { ActionField, ErrorBox, Field, HelpBlock, Kpi, PageHeader } from '../components/ui';
+import Tabs from '../components/Tabs';
+import { weekendAreasTime, weekendBars, withWeekend } from '../components/Weekends';
+import { useUiPref } from '../lib/prefs';
 import { dataRangeOf, defaultYScale, usePan, useWheelZoom, YScale, YScaleControls, yDomain } from '../components/ChartControls';
 import { useLisEquipment } from '../components/EquipmentPicker';
 import MonitoringConfigModal, { useMonitoringGroups } from './MonitoringConfig';
@@ -37,6 +40,15 @@ const daysAgo = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n
 const sexText = (s: string) => t(s === 'M' ? 'monitoring.sexM' : s === 'F' ? 'monitoring.sexF' : 'monitoring.sexBoth');
 const alertText = (a: string) => t(`monitoring.alertType_${a}`);
 const eventText = (e: string) => t(`monitoring.eventType_${e}`);
+const SEVERITIES: AlertSeverity[] = ['critical', 'warning', 'info'];
+const sevTag = (s: AlertSeverity | undefined) => (s === 'critical' ? 'tag-high' : s === 'warning' ? 'tag-low' : 'tag-muted');
+const sevText = (s: AlertSeverity | undefined) => t(`monitoring.severity_${s ?? 'info'}`);
+const sevOf = (a: MonitoringAlert): AlertSeverity => a.severity ?? (a.alertType === 'low_n' ? 'info' : 'warning');
+const ALERT_TYPES = ['cusum_pos', 'cusum_neg', 'ewma_high', 'ewma_low', 'trend_up', 'trend_down', 'low_n'];
+/** Заголовок колонки с иконкой-подсказкой (title). */
+const hintTitle = (label: string, hint: string) => (
+  <span className="inline-flex items-center gap-1">{label}<span title={hint} className="text-muted cursor-help"><Info className="w-3 h-3" /></span></span>
+);
 const alertTag = (a: string) => (a === 'low_n' ? 'tag-muted' : a.endsWith('_neg') || a.endsWith('_low') || a.endsWith('_down') ? 'tag-low' : 'tag-high');
 
 /** Точка графика: суточная статистика + вычисленные поля. */
@@ -148,6 +160,7 @@ function MedianChart({ points, cfg, events }: { points: Point[]; cfg: Monitoring
         <ResponsiveContainer>
           <ComposedChart data={points} margin={{ top: 18, right: 20, bottom: 0, left: 0 }}>
             <CartesianGrid strokeDasharray="3 3" />
+            {weekendAreasTime(points[0]?.x, points[points.length - 1]?.x)}
             <XAxis {...xAxisProps} />
             <YAxis fontSize={11} domain={yDomain(y)} allowDataOverflow={!y.auto} />
             <Tooltip content={<PointTooltip />} />
@@ -178,6 +191,7 @@ function RangeChart({ points, events }: { points: Point[]; events: MonitoringEve
         <ResponsiveContainer>
           <ComposedChart data={points} margin={{ top: 10, right: 20, bottom: 0, left: 0 }}>
             <CartesianGrid strokeDasharray="3 3" />
+            {weekendAreasTime(points[0]?.x, points[points.length - 1]?.x)}
             <XAxis {...xAxisProps} />
             <YAxis fontSize={11} domain={yDomain(y)} allowDataOverflow={!y.auto} />
             <Tooltip content={<PointTooltip />} />
@@ -203,6 +217,7 @@ function CusumChart({ points, cfg, events }: { points: Point[]; cfg: MonitoringC
       <ResponsiveContainer>
         <LineChart data={data} margin={{ top: 18, right: 20, bottom: 0, left: 0 }}>
           <CartesianGrid strokeDasharray="3 3" />
+          {weekendAreasTime(points[0]?.x, points[points.length - 1]?.x)}
           <XAxis {...xAxisProps} />
           <YAxis fontSize={11} domain={[(min: number) => Math.min(min, -cfg.cusumH * 1.2), (max: number) => Math.max(max, cfg.cusumH * 1.2)]}
             tickFormatter={(v: number) => fmt(v, 1)} />
@@ -224,8 +239,9 @@ function NChart({ points, cfg }: { points: Point[]; cfg: MonitoringConfig }) {
   return (
     <div style={{ height: 260 }}>
       <ResponsiveContainer>
-        <BarChart data={points} margin={{ top: 18, right: 20, bottom: 0, left: 0 }}>
+        <BarChart data={withWeekend(points, (p) => p.date)} margin={{ top: 18, right: 20, bottom: 0, left: 0 }}>
           <CartesianGrid strokeDasharray="3 3" />
+          {weekendBars('date')}
           <XAxis dataKey="date" tickFormatter={(v: string) => fmtDate(v)} fontSize={11} minTickGap={24} />
           <YAxis fontSize={11} allowDecimals={false} domain={[0, (max: number) => Math.max(max, cfg.minN * 1.2)]} />
           <Tooltip content={<PointTooltip />} />
@@ -329,26 +345,26 @@ function RawScatter({ rows, title }: { rows: MonitoringRawValue[]; title?: strin
 }
 
 /** Секция «Результаты пациентов»: scatter возраст × значение по полу и таблица с пагинацией. */
-function RawValuesBlock({ cfg, from, to, age, ageNames }: {
-  cfg: MonitoringConfig; from: string; to: string; age: string; ageNames: Map<number, string>;
+function RawValuesBlock({ cfg, from, to, age, ageNames, enabled = true }: {
+  cfg: MonitoringConfig; from: string; to: string; age: string; ageNames: Map<number, string>; enabled?: boolean;
 }) {
   const raw = useQuery({
+    enabled,
     queryKey: ['monitoring-raw', cfg.id, from, to, age],
     queryFn: async () => (await api.get<MonitoringRawValue[]>('/monitoring/raw', {
       params: { configId: cfg.id, from, to, ageRangeId: age === 'all' ? undefined : age },
     })).data ?? [],
   });
-  const [offset, setOffset] = useState(0);
   const rows = raw.data ?? [];
   const bySex = useMemo(() => ['M', 'F'].map((sx) => ({ sex: sx, rows: rows.filter((r) => r.sex === sx) })).filter((g) => g.rows.length > 0), [rows]);
   const cols: Column<MonitoringRawValue>[] = [
-    { key: 'date', title: t('monitoring.colDate'), render: (r) => fmtDate(r.statDate) },
-    { key: 'sex', title: t('monitoring.colSex'), render: (r) => <span title={sexText(r.sex)} className="text-[1.1rem]">{sexIcon(r.sex)}</span> },
+    { key: 'date', title: t('monitoring.colDate'), value: (r) => r.statDate.slice(0, 10), render: (r) => fmtDate(r.statDate) },
+    { key: 'sex', title: t('monitoring.colSex'), value: (r) => sexText(r.sex), render: (r) => <span title={sexText(r.sex)} className="text-[1.1rem]">{sexIcon(r.sex)}</span> },
     { key: 'age', title: t('monitoring.colAge'), align: 'right', render: (r) => r.age },
-    { key: 'ar', title: t('monitoring.colAgeRange'), render: (r) => (r.ageRangeId != null ? ageNames.get(r.ageRangeId) ?? `id ${r.ageRangeId}` : '—') },
+    { key: 'ar', title: t('monitoring.colAgeRange'), value: (r) => (r.ageRangeId != null ? ageNames.get(r.ageRangeId) ?? `id ${r.ageRangeId}` : ''), render: (r) => (r.ageRangeId != null ? ageNames.get(r.ageRangeId) ?? `id ${r.ageRangeId}` : '—') },
     { key: 'value', title: t('monitoring.colValue'), align: 'right', render: (r) => <b>{fmt(r.value, 3)}</b> },
-    { key: 'ref', title: t('monitoring.colRefRange'), align: 'right', render: (r) => refText(r.refLow, r.refHigh) },
-    { key: 'st', title: t('monitoring.colNormStatus'), render: (r) => <span className={normTag(r.normStatus)}>{normText(r.normStatus)}</span> },
+    { key: 'ref', title: t('monitoring.colRefRange'), align: 'right', value: (r) => r.refLow, render: (r) => refText(r.refLow, r.refHigh) },
+    { key: 'st', title: t('monitoring.colNormStatus'), value: (r) => normText(r.normStatus), render: (r) => <span className={normTag(r.normStatus)}>{normText(r.normStatus)}</span> },
   ];
   return (
     <div className="grid gap-3">
@@ -371,9 +387,8 @@ function RawValuesBlock({ cfg, from, to, age, ageNames }: {
             ))}
           </div>
           {rows.length >= RAW_LIMIT && <span className="tag-low w-fit">{t('monitoring.rawTruncated', { n: RAW_LIMIT })}</span>}
-          <DataTable columns={cols} rows={rows.slice(offset, offset + RAW_PAGE)} rowKey={(r) => r.id} loading={raw.isLoading}
+          <DataTable tableId="monitoring.raw" columns={cols} rows={rows} rowKey={(r) => r.id} loading={raw.isLoading} pageSize={RAW_PAGE}
             empty={t('monitoring.rawValuesEmpty')} fill={false} maxHeight={520} />
-          <Pager total={rows.length} limit={RAW_PAGE} offset={offset} onChange={setOffset} />
         </>
       )}
     </div>
@@ -384,10 +399,13 @@ const RAW_LIMIT = 50000;
 
 // ---------------------------------------------------------------------------------------------
 
-type SectionKey = 'alerts' | 'median' | 'range' | 'cusum' | 'n' | 'raw' | 'days' | 'events';
+type SectionKey = 'alerts' | 'median' | 'range' | 'cusum' | 'n' | 'days';
 const SECTIONS_DEFAULT: Record<SectionKey, boolean> = {
-  alerts: false, median: true, range: true, cusum: true, n: true, raw: false, days: true, events: false,
+  alerts: false, median: true, range: true, cusum: true, n: true, days: true,
 };
+/** Вкладки страницы конфигурации; активная хранится в URL (?tab=), вместе с ?id= конфигурации. */
+type TabKey = 'control' | 'events' | 'raw';
+const TAB_KEYS: TabKey[] = ['control', 'events', 'raw'];
 
 /** Строка таблицы по дням (для «оба пола» — отдельная строка на каждый пол). */
 interface DayRow extends Point { sex: string }
@@ -399,6 +417,19 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
   const ranges = useAgeRanges();
   const equipment = useLisEquipment(true);
   const groups = useMonitoringGroups();
+  const [params, setParams] = useSearchParams();
+  const tabParam = params.get('tab') as TabKey | null;
+  const tab: TabKey = tabParam && TAB_KEYS.includes(tabParam) ? tabParam : 'control';
+  const setTab = (k: TabKey) => setParams((prev) => {
+    const next = new URLSearchParams(prev);
+    if (k === 'control') next.delete('tab'); else next.set('tab', k);
+    return next;
+  }, { replace: true });
+
+  // Тревоги: уровни и видимость информационных (персональная настройка пользователя)
+  const [showInfo, setShowInfo] = useUiPref<boolean>('monitoring.showInfoAlerts', false);
+  const [level, setLevel] = useState<'all' | AlertSeverity>('all');
+  const [visibleAlerts, setVisibleAlerts] = useState<MonitoringAlert[]>([]);
 
   // Фильтр: черновик и применённые значения
   const [age, setAge] = useState('all');
@@ -429,6 +460,14 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
   const ageId = applied.age === 'all' ? null : Number(applied.age);
   const sameGroup = (a: MonitoringAlert) => (a.ageRangeId ?? null) === ageId;
   const periodAlerts = useMemo(() => (alerts.data ?? []).filter(sameGroup), [alerts.data, ageId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Таблица тревог: информационные скрыты по умолчанию, затем фильтр уровня; порядок — с сервера (уровень, дата)
+  const shownAlerts = useMemo(() => periodAlerts.filter((a) => {
+    const sv = sevOf(a);
+    return (showInfo || sv !== 'info') && (level === 'all' || sv === level);
+  }), [periodAlerts, showInfo, level]);
+  // Открытые тревоги без информационных: только они попадают в баннер и KPI
+  const openReal = useMemo(() => (openAlerts.data ?? []).filter((a) => sevOf(a) !== 'info'), [openAlerts.data]);
+  const openCritical = openReal.filter((a) => sevOf(a) === 'critical').length;
   const periodEvents = useMemo(
     () => (events.data ?? []).filter((e) => e.eventDate.slice(0, 10) >= applied.from && e.eventDate.slice(0, 10) <= applied.to),
     [events.data, applied],
@@ -467,10 +506,12 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
     mutationFn: async (id: number) => { await api.post(`/monitoring/alerts/${id}/ack`); },
     onSuccess: invalidateAlerts,
   });
-  const ackAll = useMutation({
-    mutationFn: async () => { for (const a of openAlerts.data ?? []) await api.post(`/monitoring/alerts/${a.id}/ack`); },
+  // Подтверждение списком: баннер — все открытые критические и предупреждения; секция — только видимые в таблице
+  const ackMany = useMutation({
+    mutationFn: async (list: MonitoringAlert[]) => { for (const a of list) await api.post(`/monitoring/alerts/${a.id}/ack`); },
     onSettled: invalidateAlerts,
   });
+  const visibleOpen = visibleAlerts.filter((a) => !a.acknowledged);
 
   // События: добавление и удаление
   const [evDate, setEvDate] = useState(daysAgo(0));
@@ -490,13 +531,8 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
     onSuccess: () => qc.invalidateQueries({ queryKey: ['monitoring-events', cfg.id] }),
   });
 
-  // Таблица: сортировка по дате и пагинация
-  const [desc, setDesc] = useState(true);
-  const [offset, setOffset] = useState(0);
-  const tableRows = useMemo(() => {
-    const a = [...allPoints].sort((p, q) => p.x - q.x || p.sex.localeCompare(q.sex));
-    return desc ? a.reverse() : a;
-  }, [allPoints, desc]);
+  // Таблица по дням: по умолчанию новые сверху; сортировка, фильтры и страницы — в DataTable
+  const tableRows = useMemo(() => [...allPoints].sort((p, q) => q.x - p.x || p.sex.localeCompare(q.sex)), [allPoints]);
   const [open, setOpen] = useState(SECTIONS_DEFAULT);
   const toggle = (k: SectionKey) => setOpen((o) => ({ ...o, [k]: !o[k] }));
 
@@ -508,46 +544,42 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
   const groupName = cfg.groupId ? groups.data?.find((g) => g.id === cfg.groupId)?.name : undefined;
 
   const dayCols: Column<DayRow>[] = [
+    { key: 'date', align: 'left', title: t('monitoring.colDate'), render: (p) => fmtDate(p.date) },
+    ...(multiSex ? [{ key: 'sex', title: t('monitoring.colSex'), value: (p: DayRow) => sexText(p.sex), render: (p: DayRow) => <span title={sexText(p.sex)}>{sexIcon(p.sex)}</span> }] : []),
+    { key: 'n', title: hintTitle(t('monitoring.colN'), t('monitoring.colHint_n')), label: t('monitoring.colN'), align: 'right', render: (p) => <span className={p.low ? 'text-muted' : ''} title={p.low ? t('monitoring.tooltipMinN') : undefined}>{p.n}</span> },
+    { key: 'median', title: hintTitle(t('monitoring.colMedian'), t('monitoring.colHint_median')), label: t('monitoring.colMedian'), align: 'right', render: (p) => fmt(p.median, 3) },
+    { key: 'tm', title: hintTitle(t('monitoring.colTrimmed'), t('monitoring.colHint_trimmed')), label: t('monitoring.colTrimmed'), value: (p) => p.trimmedMean, align: 'right', render: (p) => fmt(p.trimmedMean, 3) },
+    { key: 'ewma', title: hintTitle(t('monitoring.colEwma'), t('monitoring.colHint_ewma')), label: t('monitoring.colEwma'), align: 'right', render: (p) => fmt(p.ewma, 3) },
+    { key: 'cp', title: hintTitle(t('monitoring.colCusumPos'), `${t('monitoring.colHint_cusumPos')} h = ${fmt(cfg.cusumH, 2)}`), label: t('monitoring.colCusumPos'), value: (p) => p.cusumPos, align: 'right', render: (p) => <span className={p.cusumPos > cfg.cusumH ? 'text-danger font-semibold' : ''}>{fmt(p.cusumPos, 2)}</span> },
+    { key: 'cn', title: hintTitle(t('monitoring.colCusumNeg'), `${t('monitoring.colHint_cusumNeg')} h = ${fmt(cfg.cusumH, 2)}`), label: t('monitoring.colCusumNeg'), value: (p) => p.cusumNeg, align: 'right', render: (p) => <span className={p.cusumNeg > cfg.cusumH ? 'text-danger font-semibold' : ''}>{fmt(p.cusumNeg, 2)}</span> },
     {
-      key: 'date', align: 'left',
-      title: <button type="button" className="flex items-center gap-1" title={desc ? t('monitoring.sortAsc') : t('monitoring.sortDesc')}
-        onClick={() => { setDesc(!desc); setOffset(0); }}>{t('monitoring.colDate')}{desc ? <ArrowDown className="w-3 h-3" /> : <ArrowUp className="w-3 h-3" />}</button>,
-      render: (p) => fmtDate(p.date),
-    },
-    ...(multiSex ? [{ key: 'sex', title: t('monitoring.colSex'), render: (p: DayRow) => <span title={sexText(p.sex)}>{sexIcon(p.sex)}</span> }] : []),
-    { key: 'n', title: t('monitoring.colN'), align: 'right', render: (p) => <span className={p.low ? 'text-muted' : ''} title={p.low ? t('monitoring.tooltipMinN') : undefined}>{p.n}</span> },
-    { key: 'median', title: t('monitoring.colMedian'), align: 'right', render: (p) => fmt(p.median, 3) },
-    { key: 'tm', title: t('monitoring.colTrimmed'), align: 'right', render: (p) => fmt(p.trimmedMean, 3) },
-    { key: 'ewma', title: t('monitoring.colEwma'), align: 'right', render: (p) => fmt(p.ewma, 3) },
-    { key: 'cp', title: t('monitoring.colCusumPos'), align: 'right', render: (p) => fmt(p.cusumPos, 2) },
-    { key: 'cn', title: t('monitoring.colCusumNeg'), align: 'right', render: (p) => fmt(p.cusumNeg, 2) },
-    {
-      key: 'alerts', title: t('monitoring.colAlerts'),
-      render: (p) => <div className="flex gap-1 flex-wrap">{p.alerts.map((a) => <span key={a.id} className={alertTag(a.alertType)}>{alertText(a.alertType)}</span>)}</div>,
+      key: 'alerts', title: t('monitoring.colAlerts'), value: (p) => p.alerts.map((a) => alertText(a.alertType)).join(', '), filterType: 'text',
+      render: (p) => <div className="flex gap-1 flex-wrap">{p.alerts.map((a) => <span key={a.id} className={sevTag(sevOf(a))}>{alertText(a.alertType)}</span>)}</div>,
     },
   ];
   const alertCols: Column<MonitoringAlert>[] = [
-    { key: 'date', title: t('monitoring.colDate'), render: (a) => fmtDate(a.statDate) },
-    ...(multiSex ? [{ key: 'sex', title: t('monitoring.colSex'), render: (a: MonitoringAlert) => (a.sex ? <span title={sexText(a.sex)}>{sexIcon(a.sex)}</span> : '—') }] : []),
-    { key: 'type', title: t('monitoring.colType'), render: (a) => <span className={alertTag(a.alertType)}>{alertText(a.alertType)}</span> },
+    { key: 'date', title: t('monitoring.colDate'), value: (a) => a.statDate.slice(0, 10), render: (a) => fmtDate(a.statDate) },
+    { key: 'severity', title: t('monitoring.colSeverity'), value: (a) => sevText(sevOf(a)), sortable: false, render: (a) => <span className={sevTag(sevOf(a))}>{sevText(sevOf(a))}</span> },
+    ...(multiSex ? [{ key: 'sex', title: t('monitoring.colSex'), value: (a: MonitoringAlert) => (a.sex ? sexText(a.sex) : ''), render: (a: MonitoringAlert) => (a.sex ? <span title={sexText(a.sex)}>{sexIcon(a.sex)}</span> : '—') }] : []),
+    { key: 'type', title: t('monitoring.colType'), value: (a) => alertText(a.alertType), render: (a) => <span className={alertTag(a.alertType)}>{alertText(a.alertType)}</span> },
     { key: 'value', title: t('monitoring.colValue'), align: 'right', render: (a) => fmt(a.value, 3) },
-    { key: 'thr', title: t('monitoring.colThreshold'), align: 'right', render: (a) => fmt(a.threshold, 3) },
-    { key: 'status', title: t('monitoring.colStatus'), render: (a) => (a.acknowledged ? <span className="tag-ok">{t('monitoring.alertAcked')}</span> : <span className="tag-high">{t('monitoring.statusActive')}</span>) },
+    { key: 'thr', title: t('monitoring.colThreshold'), align: 'right', value: (a) => a.threshold, render: (a) => fmt(a.threshold, 3) },
+    { key: 'status', title: t('monitoring.colStatus'), value: (a) => (a.acknowledged ? t('monitoring.alertAcked') : t('monitoring.statusActive')), render: (a) => (a.acknowledged ? <span className="tag-ok">{t('monitoring.alertAcked')}</span> : <span className="tag-high">{t('monitoring.statusActive')}</span>) },
     {
-      key: 'act', title: '', align: 'right',
+      key: 'act', title: '', align: 'right', hideable: false, sortable: false,
       render: (a) => (isAdmin && !a.acknowledged ? (
         <button className="btn-secondary btn-sm" disabled={ack.isPending} onClick={() => ack.mutate(a.id)}><Check className="icon-sm" />{t('monitoring.alertAck')}</button>
       ) : null),
     },
   ];
   const eventCols: Column<MonitoringEvent>[] = [
-    { key: 'date', title: t('monitoring.colDate'), render: (e) => fmtDate(e.eventDate) },
-    { key: 'type', title: t('monitoring.colType'), render: (e) => <span className="tag-info">{eventText(e.eventType)}</span> },
-    { key: 'lot', title: t('monitoring.colLot'), render: (e) => e.lot || '—' },
-    { key: 'desc', title: t('monitoring.eventDescription'), render: (e) => <span className="whitespace-normal">{e.description || '—'}</span> },
-    { key: 'src', title: t('monitoring.colSource'), render: (e) => t(`monitoring.source_${e.source ?? 'manual'}`) },
+    { key: 'date', title: t('monitoring.colDate'), value: (e) => e.eventDate.slice(0, 10), render: (e) => fmtDate(e.eventDate) },
+    { key: 'type', title: t('monitoring.colType'), value: (e) => eventText(e.eventType), render: (e) => <span className="tag-info">{eventText(e.eventType)}</span> },
+    { key: 'lot', title: t('monitoring.colLot'), value: (e) => e.lot || '', render: (e) => e.lot || '—' },
+    { key: 'desc', title: t('monitoring.eventDescription'), value: (e) => e.description || '', filterType: 'text', render: (e) => <span className="whitespace-normal">{e.description || '—'}</span> },
+    { key: 'src', title: t('monitoring.colSource'), value: (e) => t(`monitoring.source_${e.source ?? 'manual'}`), render: (e) => t(`monitoring.source_${e.source ?? 'manual'}`) },
     {
-      key: 'act', title: '', align: 'right',
+      key: 'act', title: '', align: 'right', hideable: false, sortable: false,
       render: (e) => ((isAdmin || (uid != null && e.createdBy === uid)) ? (
         <button className="btn-icon" title={t('monitoring.deleteEvent')} disabled={delEvent.isPending}
           onClick={() => { if (confirm(t('monitoring.confirmDeleteEvent'))) delEvent.mutate(e.id); }}><Trash2 className="icon-sm" /></button>
@@ -555,7 +587,7 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
     },
   ];
 
-  const openN = (openAlerts.data ?? []).length;
+  const openN = openReal.length;
   const loading = stats.isLoading;
   const noStats = !loading && allPoints.length === 0;
   const seriesGrid = multiSex ? 'grid gap-4 xl:grid-cols-2' : 'grid gap-4';
@@ -563,6 +595,9 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
     noStats ? <div className="text-center text-muted py-6">{t('monitoring.noStats')}</div> : (
       <div className={seriesGrid}>
         {series.map((s) => <ChartPanel key={s.sex} title={s.title} hint={hint}>{render(s)}</ChartPanel>)}
+        <span className={`flex items-center gap-1 text-[0.8571rem] text-muted ${multiSex ? 'xl:col-span-2' : ''}`}>
+          <span className="inline-block w-3 h-3 rounded-sm" style={{ background: '#98a2b3', opacity: 0.35 }} />{t('monitoring.weekendLegend')}
+        </span>
       </div>
     )
   );
@@ -595,112 +630,154 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
           <Field label={t('monitoring.dateFrom')}><input type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
           <Field label={t('monitoring.dateTo')}><input type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
           <ActionField>
-            <button className="btn" disabled={!from || !to || from > to} onClick={() => { setApplied({ age, from, to }); setOffset(0); }}>{t('monitoring.apply')}</button>
+            <button className="btn" disabled={!from || !to || from > to} onClick={() => setApplied({ age, from, to })}>{t('monitoring.apply')}</button>
           </ActionField>
         </div>
       </div>
 
-      {openN > 0 && (
-        <div className="flex items-center gap-3 flex-wrap rounded-[9px] px-4 py-3 bg-danger-soft text-danger">
-          <AlertTriangle className="icon-sm" />
-          <b>{t('monitoring.alertsActive', { n: openN })}</b>
-          <button className="btn-secondary btn-sm" onClick={() => setOpen((o) => ({ ...o, alerts: true }))}>{t('monitoring.show')}</button>
-          {isAdmin && (
-            <button className="btn-secondary btn-sm" disabled={ackAll.isPending} onClick={() => ackAll.mutate()}>
-              <CheckCheck className="icon-sm" />{t('monitoring.alertAckAll')}
+      <Tabs<TabKey> value={tab} onChange={setTab} className=""
+        items={[
+          { key: 'control', label: t('monitoring.tabControl'), badge: openN > 0 ? <span className={openCritical > 0 ? 'tag-high' : 'tag-low'}>{openN}</span> : undefined },
+          { key: 'events', label: t('monitoring.tabEvents'), badge: <span className="tag-muted">{(events.data ?? []).length}</span> },
+          { key: 'raw', label: t('monitoring.tabRaw') },
+        ]} />
+      <ErrorBox error={stats.error || alerts.error || events.error || ackMany.error || ack.error} />
+
+      {tab === 'control' && <>
+        {openN > 0 && (
+          <div className="flex items-center gap-3 flex-wrap rounded-[9px] px-4 py-3 bg-danger-soft text-danger">
+            <AlertTriangle className="icon-sm" />
+            <b>{t('monitoring.alertsActive', { n: openN })}</b>
+            {openCritical > 0 && <span className="tag-high">{sevText('critical')}: {openCritical}</span>}
+            <button className="btn-secondary btn-sm" onClick={() => setOpen((o) => ({ ...o, alerts: true }))}>{t('monitoring.show')}</button>
+            {isAdmin && (
+              <button className="btn-secondary btn-sm" title={t('monitoring.alertAckAllHint')} disabled={ackMany.isPending} onClick={() => ackMany.mutate(openReal)}>
+                <CheckCheck className="icon-sm" />{t('monitoring.alertAckAll')}
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <Kpi label={t('monitoring.baselineTarget')} value={hasBaseline ? fmt(mu, 3) : '—'} help={t('monitoring.tooltipBaseline')} />
+          <Kpi label={t('monitoring.baselineSigma')} value={hasBaseline ? fmt(sigma, 3) : '—'} />
+          <Kpi label={t('monitoring.minN')} value={cfg.minN} help={t('monitoring.tooltipMinN')} />
+          <Kpi label={t('monitoring.alertsTitle')} value={openN} tone={openN > 0 ? 'bad' : 'ok'} help={t('monitoring.alertAckAllHint')} />
+        </div>
+        {!hasBaseline && (
+          <div className="panel flex items-center gap-3 flex-wrap">
+            <span className="tag-low">{t('monitoring.baselineNotSet')}</span>
+            <span className="sub">{t('monitoring.collectingStatus', { n: Math.min(okDays, BASELINE_MIN_DAYS), min: BASELINE_MIN_DAYS })}</span>
+          </div>
+        )}
+
+        {/* 1. Тревоги */}
+        <Section title={t('monitoring.sectionAlerts')} count={shownAlerts.length} open={open.alerts} onToggle={() => toggle('alerts')}
+          actions={isAdmin && visibleOpen.length > 0 ? (
+            <button className="btn-secondary btn-sm" title={t('monitoring.alertAckVisibleHint')} disabled={ackMany.isPending} onClick={() => ackMany.mutate(visibleOpen)}>
+              <CheckCheck className="icon-sm" />{t('monitoring.alertAckVisible', { n: visibleOpen.length })}
             </button>
-          )}
-        </div>
-      )}
-      <ErrorBox error={stats.error || alerts.error || events.error || ackAll.error || ack.error} />
+          ) : undefined}>
+          <HelpBlock title={t('monitoring.alertsHelpTitle')} items={[
+            { label: t('monitoring.colSeverity'), text: t('monitoring.alertHelp_levels') },
+            ...ALERT_TYPES.map((k) => ({ label: alertText(k), text: t(`monitoring.alertHelp_${k}`) })),
+            { label: t('monitoring.alertHelpActionsLabel'), text: t('monitoring.alertHelp_actions') },
+          ]} />
+          <DataTable tableId="monitoring.alerts" columns={alertCols} rows={shownAlerts} rowKey={(a) => a.id} loading={alerts.isLoading}
+            empty={t('monitoring.noAlerts')} fill={false} maxHeight={360} onVisibleRowsChange={setVisibleAlerts}
+            toolbar={<>
+              <select className="input w-auto h-[32px]" value={level} aria-label={t('monitoring.levelFilter')} title={t('monitoring.levelFilter')}
+                onChange={(e) => setLevel(e.target.value as 'all' | AlertSeverity)}>
+                <option value="all">{t('monitoring.levelAll')}</option>
+                {SEVERITIES.filter((sv) => showInfo || sv !== 'info').map((sv) => <option key={sv} value={sv}>{sevText(sv)}</option>)}
+              </select>
+              <label className="check-control text-[0.9286rem]">
+                <input type="checkbox" checked={showInfo} onChange={(e) => { setShowInfo(e.target.checked); if (!e.target.checked && level === 'info') setLevel('all'); }} />
+                {t('monitoring.showInfoAlerts')}
+              </label>
+            </>} />
+        </Section>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Kpi label={t('monitoring.baselineTarget')} value={hasBaseline ? fmt(mu, 3) : '—'} help={t('monitoring.tooltipBaseline')} />
-        <Kpi label={t('monitoring.baselineSigma')} value={hasBaseline ? fmt(sigma, 3) : '—'} />
-        <Kpi label={t('monitoring.minN')} value={cfg.minN} help={t('monitoring.tooltipMinN')} />
-        <Kpi label={t('monitoring.alertsTitle')} value={openN} tone={openN > 0 ? 'bad' : 'ok'} />
-      </div>
-      {!hasBaseline && (
-        <div className="panel flex items-center gap-3 flex-wrap">
-          <span className="tag-low">{t('monitoring.baselineNotSet')}</span>
-          <span className="sub">{t('monitoring.collectingStatus', { n: Math.min(okDays, BASELINE_MIN_DAYS), min: BASELINE_MIN_DAYS })}</span>
-        </div>
-      )}
-
-      {/* 1. Тревоги */}
-      <Section title={t('monitoring.sectionAlerts')} count={periodAlerts.length} open={open.alerts} onToggle={() => toggle('alerts')}
-        actions={isAdmin && openN > 0 ? (
-          <button className="btn-secondary btn-sm" disabled={ackAll.isPending} onClick={() => ackAll.mutate()}><CheckCheck className="icon-sm" />{t('monitoring.alertAckAll')}</button>
-        ) : undefined}>
-        <DataTable columns={alertCols} rows={periodAlerts} rowKey={(a) => a.id} loading={alerts.isLoading} empty={t('monitoring.noAlerts')} fill={false} maxHeight={360} />
-      </Section>
-
-      {/* 2. Контрольная карта медианы */}
-      <Section title={t('monitoring.sectionMedian')} open={open.median} onToggle={() => toggle('median')} hint={t('monitoring.tooltipEwma')}>
-        <HelpBlock helpKey="monitoring.tooltipBaseline" />
-        {perSeries((s) => <MedianChart points={s.points} cfg={cfg} events={periodEvents} />)}
-        {hasBaseline && !noStats && (
-          <div className="flex gap-4 flex-wrap text-[0.8571rem] text-muted">
-            <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm" style={{ background: C.warn, opacity: 0.35 }} />{t('monitoring.legendWarning')}</span>
-            <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm" style={{ background: C.alert, opacity: 0.25 }} />{t('monitoring.legendAlert')}</span>
-            <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-full" style={{ background: C.low }} />{t('monitoring.tooltipMinN')}</span>
-          </div>
-        )}
-      </Section>
-
-      {/* 3. Диапазон */}
-      <Section title={t('monitoring.sectionRange')} open={open.range} onToggle={() => toggle('range')}>
-        {perSeries((s) => <RangeChart points={s.points} events={periodEvents} />)}
-      </Section>
-
-      {/* 4. CUSUM */}
-      <Section title={t('monitoring.sectionCusum')} open={open.cusum} onToggle={() => toggle('cusum')} hint={t('monitoring.tooltipCusum')}>
-        <span className="text-[0.8571rem] text-muted">{t('monitoring.cusumUnitsHint')}</span>
-        {perSeries((s) => <CusumChart points={s.points} cfg={cfg} events={periodEvents} />)}
-      </Section>
-
-      {/* 5. Количество результатов */}
-      <Section title={t('monitoring.sectionN')} open={open.n} onToggle={() => toggle('n')} hint={t('monitoring.tooltipMinN')}>
-        {perSeries((s) => <NChart points={s.points} cfg={cfg} />)}
-      </Section>
-
-      {/* 6. Результаты пациентов (сырые значения; загружаются при раскрытии) */}
-      <Section title={t('monitoring.rawValuesTitle')} open={open.raw} onToggle={() => toggle('raw')}>
-        <RawValuesBlock key={`${applied.from}-${applied.to}-${applied.age}`} cfg={cfg} from={applied.from} to={applied.to} age={applied.age} ageNames={ageNameMap} />
-      </Section>
-
-      {/* 7. Таблица по дням */}
-      <Section title={t('monitoring.statTableTitle')} count={tableRows.length} open={open.days} onToggle={() => toggle('days')}>
-        <DataTable columns={dayCols} rows={tableRows.slice(offset, offset + PAGE)} rowKey={(p) => `${p.date}-${p.sex}`} loading={loading}
-          empty={t('monitoring.noStats')} fill={false} maxHeight={520} />
-        <Pager total={tableRows.length} limit={PAGE} offset={offset} onChange={setOffset} />
-      </Section>
-
-      {/* 8. События */}
-      <Section title={t('monitoring.sectionEvents')} count={(events.data ?? []).length} open={open.events} onToggle={() => toggle('events')}
-        actions={<button className="btn-secondary btn-sm" onClick={() => setEvForm(!evForm)}><Plus className="icon-sm" />{t('monitoring.addEvent')}</button>}>
-        {evForm && (
-          <div className="card p-3 grid gap-2">
-            <div className="form-grid grid-cols-5">
-              <Field label={t('monitoring.eventDate')}><input type="date" className="input" value={evDate} onChange={(e) => setEvDate(e.target.value)} /></Field>
-              <Field label={t('monitoring.eventType')}>
-                <select className="input" value={evType} onChange={(e) => setEvType(e.target.value)}>
-                  {EVENT_TYPES.map((x) => <option key={x} value={x}>{eventText(x)}</option>)}
-                </select>
-              </Field>
-              <Field label={t('monitoring.eventLot')}><input className="input" value={evLot} maxLength={100} onChange={(e) => setEvLot(e.target.value)} /></Field>
-              <Field label={t('monitoring.eventDescription')}><input className="input" value={evDesc} maxLength={1000} onChange={(e) => setEvDesc(e.target.value)} /></Field>
-              <ActionField>
-                <button className="btn" disabled={!evDate || addEvent.isPending} onClick={() => addEvent.mutate()}><Plus className="icon-sm" />{t('common.add')}</button>
-              </ActionField>
+        {/* 2. Контрольная карта медианы */}
+        <Section title={t('monitoring.sectionMedian')} open={open.median} onToggle={() => toggle('median')} hint={t('monitoring.tooltipEwma')}>
+          <HelpBlock helpKey="monitoring.tooltipBaseline" />
+          {perSeries((s) => <MedianChart points={s.points} cfg={cfg} events={periodEvents} />)}
+          {hasBaseline && !noStats && (
+            <div className="flex gap-4 flex-wrap text-[0.8571rem] text-muted">
+              <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm" style={{ background: C.warn, opacity: 0.35 }} />{t('monitoring.legendWarning')}</span>
+              <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm" style={{ background: C.alert, opacity: 0.25 }} />{t('monitoring.legendAlert')}</span>
+              <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-full" style={{ background: C.low }} />{t('monitoring.tooltipMinN')}</span>
             </div>
-            <ErrorBox error={addEvent.error} />
+          )}
+        </Section>
+
+        {/* 3. Диапазон */}
+        <Section title={t('monitoring.sectionRange')} open={open.range} onToggle={() => toggle('range')}>
+          <HelpBlock title={t('monitoring.rangeHelpTitle')} items={(['iqr', 'p1090', 'shift', 'wide', 'narrow', 'compare'] as const).map((k) => ({
+            label: t(`monitoring.rangeHelpLabel_${k}`), text: t(`monitoring.rangeHelp_${k}`),
+          }))} />
+          {perSeries((s) => <RangeChart points={s.points} events={periodEvents} />)}
+        </Section>
+
+        {/* 4. CUSUM */}
+        <Section title={t('monitoring.sectionCusum')} open={open.cusum} onToggle={() => toggle('cusum')} hint={t('monitoring.tooltipCusum')}>
+          <HelpBlock title={t('monitoring.cusumHelpTitle')} items={(['what', 'pos_neg', 'k', 'h', 'reset', 'react'] as const).map((k) => ({
+            label: t(`monitoring.cusumHelpLabel_${k}`, { k: fmt(cfg.cusumK, 2), h: fmt(cfg.cusumH, 2) }), text: t(`monitoring.cusumHelp_${k}`),
+          }))} />
+          <span className="text-[0.8571rem] text-muted">{t('monitoring.cusumUnitsHint')}</span>
+          {perSeries((s) => <CusumChart points={s.points} cfg={cfg} events={periodEvents} />)}
+        </Section>
+
+        {/* 5. Количество результатов */}
+        <Section title={t('monitoring.sectionN')} open={open.n} onToggle={() => toggle('n')} hint={t('monitoring.tooltipMinN')}>
+          {perSeries((s) => <NChart points={s.points} cfg={cfg} />)}
+        </Section>
+
+        {/* 6. Таблица по дням */}
+        <Section title={t('monitoring.statTableTitle')} count={tableRows.length} open={open.days} onToggle={() => toggle('days')}>
+          <DataTable tableId="monitoring.days" columns={dayCols} rows={tableRows} rowKey={(p) => `${p.date}-${p.sex}`} loading={loading}
+            pageSize={PAGE} empty={t('monitoring.noStats')} fill={false} maxHeight={520} />
+        </Section>
+      </>}
+
+      {tab === 'events' && (
+        <div className="panel grid gap-3">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <h2 className="h2 m-0">{t('monitoring.eventsTitle')}</h2>
+            <button className="btn-secondary btn-sm" onClick={() => setEvForm(!evForm)}><Plus className="icon-sm" />{t('monitoring.addEvent')}</button>
           </div>
-        )}
-        <ErrorBox error={delEvent.error} />
-        <DataTable columns={eventCols} rows={[...(events.data ?? [])].reverse()} rowKey={(e) => e.id} loading={events.isLoading}
-          empty={t('monitoring.noEvents')} fill={false} maxHeight={360} />
-      </Section>
+          {evForm && (
+            <div className="card p-3 grid gap-2">
+              <div className="form-grid grid-cols-5">
+                <Field label={t('monitoring.eventDate')}><input type="date" className="input" value={evDate} onChange={(e) => setEvDate(e.target.value)} /></Field>
+                <Field label={t('monitoring.eventType')}>
+                  <select className="input" value={evType} onChange={(e) => setEvType(e.target.value)}>
+                    {EVENT_TYPES.map((x) => <option key={x} value={x}>{eventText(x)}</option>)}
+                  </select>
+                </Field>
+                <Field label={t('monitoring.eventLot')}><input className="input" value={evLot} maxLength={100} onChange={(e) => setEvLot(e.target.value)} /></Field>
+                <Field label={t('monitoring.eventDescription')}><input className="input" value={evDesc} maxLength={1000} onChange={(e) => setEvDesc(e.target.value)} /></Field>
+                <ActionField>
+                  <button className="btn" disabled={!evDate || addEvent.isPending} onClick={() => addEvent.mutate()}><Plus className="icon-sm" />{t('common.add')}</button>
+                </ActionField>
+              </div>
+              <ErrorBox error={addEvent.error} />
+            </div>
+          )}
+          <ErrorBox error={delEvent.error} />
+          <DataTable tableId="monitoring.events" columns={eventCols} rows={[...(events.data ?? [])].reverse()} rowKey={(e) => e.id} loading={events.isLoading}
+            empty={t('monitoring.noEvents')} fill={false} maxHeight={560} />
+        </div>
+      )}
+
+      {/* Результаты пациентов: запрос к серверу выполняется только при открытой вкладке */}
+      {tab === 'raw' && (
+        <div className="panel grid gap-3">
+          <h2 className="h2 m-0">{t('monitoring.rawValuesTitle')}</h2>
+          <RawValuesBlock key={`${applied.from}-${applied.to}-${applied.age}`} cfg={cfg} from={applied.from} to={applied.to} age={applied.age}
+            ageNames={ageNameMap} enabled={tab === 'raw'} />
+        </div>
+      )}
     </div>
   );
 }
@@ -737,7 +814,7 @@ export default function Monitoring() {
 
   const cols: Column<MonitoringConfig>[] = [
     {
-      key: 'name', title: t('monitoring.name'),
+      key: 'name', title: t('monitoring.name'), value: (c) => `${c.name || c.testCode} ${c.name ? c.testCode : ''}`.trim(), filterType: 'text',
       render: (c) => (
         <div className="grid">
           <b>{c.name || c.testCode}</b>
@@ -745,18 +822,18 @@ export default function Monitoring() {
         </div>
       ),
     },
-    { key: 'group', title: t('monitoring.group'), render: (c) => groupName(c.groupId) ?? <span className="text-muted">{t('monitoring.noGroup')}</span> },
-    { key: 'sex', title: t('monitoring.sex'), render: (c) => sexText(c.sex) },
-    { key: 'eq', title: t('monitoring.equipment'), render: (c) => eqName(c.equipmentId) },
+    { key: 'group', title: t('monitoring.group'), value: (c) => groupName(c.groupId) ?? t('monitoring.noGroup'), render: (c) => groupName(c.groupId) ?? <span className="text-muted">{t('monitoring.noGroup')}</span> },
+    { key: 'sex', title: t('monitoring.sex'), value: (c) => sexText(c.sex), render: (c) => sexText(c.sex) },
+    { key: 'eq', title: t('monitoring.equipment'), value: (c) => eqName(c.equipmentId), render: (c) => eqName(c.equipmentId) },
     {
-      key: 'bl', title: t('monitoring.baselineSection'),
+      key: 'bl', title: t('monitoring.baselineSection'), value: (c) => c.baselineTarget,
       render: (c) => (c.baselineTarget != null && c.baselineSigma != null
         ? `μ₀ ${fmt(c.baselineTarget, 3)} · σ ${fmt(c.baselineSigma, 3)}`
         : <span className="tag-muted">{t('monitoring.baselineNotSet')}</span>),
     },
-    { key: 'active', title: t('monitoring.active'), render: (c) => (c.active ? <span className="tag-ok">{t('monitoring.active')}</span> : <span className="tag-muted">{t('monitoring.inactive')}</span>) },
+    { key: 'active', title: t('monitoring.active'), value: (c) => c.active, render: (c) => (c.active ? <span className="tag-ok">{t('monitoring.active')}</span> : <span className="tag-muted">{t('monitoring.inactive')}</span>) },
     {
-      key: 'act', title: '', align: 'right',
+      key: 'act', title: '', align: 'right', hideable: false, sortable: false,
       render: (c) => (isAdmin ? (
         <button className="btn-icon" title={t('monitoring.editConfig')} onClick={(e) => { e.stopPropagation(); setModal({ cfg: c }); }}><Pencil className="icon-sm" /></button>
       ) : null),
@@ -818,7 +895,7 @@ export default function Monitoring() {
       </div>
       <div id="mon-configs" className="grid gap-2">
         <h2 className="h2">{t('monitoring.configsTitle')}</h2>
-        <DataTable columns={cols} rows={list} rowKey={(c) => c.id} loading={configs.isLoading} empty={t('monitoring.noConfigs')}
+        <DataTable tableId="monitoring.configs" columns={cols} rows={list} rowKey={(c) => c.id} loading={configs.isLoading} empty={t('monitoring.noConfigs')}
           onRowClick={(c) => select(c.id)} />
       </div>
       {modalEl}

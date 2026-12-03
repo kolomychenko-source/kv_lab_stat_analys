@@ -11,6 +11,7 @@ import { useAgeRanges, useTests } from '../lib/hooks';
 import Modal from '../components/Modal';
 import { GroupRow, ManualRefPanel, ManualRefs, useGroupRows } from './ReportManualRef';
 import { AgeRangePicker, SexSelect } from '../components/Pickers';
+import { weekendAreasTime, weekendBars, withWeekend } from '../components/Weekends';
 import { t } from '../i18n';
 import { fmt, fmtDate, fmtDateTime, fmtP, sexLabel } from '../lib/format';
 import DataTable, { Column } from '../components/DataTable';
@@ -240,6 +241,8 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
   const isOutlier = (y: number) => !!s && ((s.filterLow != null && y < s.filterLow) || (s.filterHigh != null && y > s.filterHigh));
   const byStatus = (st: string) => points.filter((p) => !isOutlier(p.y) && (st === 'other' ? !['high', 'low', 'normal'].includes(p.status) : p.status === st));
   const outliers = points.filter((p) => isOutlier(p.y));
+  const xMin = points.length ? Math.min(...points.map((p) => p.x)) : undefined;
+  const xMax = points.length ? Math.max(...points.map((p) => p.x)) : undefined;
   const dates = byDate.map((d) => d.date.slice(0, 10));
   const minDate = dates[0] ?? '';
   const maxDate = dates[dates.length - 1] ?? '';
@@ -333,13 +336,14 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
             )}
             {(dateFrom || dateTo || scX) && <ActionField><button className="btn-secondary" onClick={() => { setDateFrom(''); setDateTo(''); setScX(null); }}><RotateCcw className="icon-sm" />{t('report.resetRange')}</button></ActionField>}
           </div>
-          <div className="text-[0.8571rem] text-muted mb-2">{t('report.zoomHint')}</div>
+          <div className="text-[0.8571rem] text-muted mb-2">{t('report.zoomHint')} · {t('chart.weekendLegend')}</div>
           <YScaleControls value={scY} onChange={setScY} dataRange={scRange} />
           <RefLinesEditor lines={scLines} onChange={setScLines} />
           <div ref={scRef} style={{ height: 340 }}>
             <ResponsiveContainer>
               <ScatterChart margin={{ top: 10, right: 20, bottom: 10, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" />
+                {weekendAreasTime(scX?.[0] ?? xMin, scX?.[1] ?? xMax)}
                 <XAxis dataKey="x" type="number" domain={scX ?? ['dataMin', 'dataMax']} allowDataOverflow={!!scX} tickFormatter={(v) => new Date(v).toLocaleDateString('ru-RU')} />
                 <YAxis dataKey="y" type="number" domain={yDomain(scY)} allowDataOverflow={!scY.auto} />
                 <Tooltip formatter={(v: number, n: string) => (n === 'x' ? new Date(v).toLocaleDateString('ru-RU') : fmt(v))} />
@@ -361,12 +365,13 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
         </div>
         <div className="panel">
           <h2 className="h2 mb-2">{t('report.byDateChart')}</h2>
-          <div className="text-[0.8571rem] text-muted mb-2">{t('report.zoomHint')}</div>
+          <div className="text-[0.8571rem] text-muted mb-2">{t('report.zoomHint')} · {t('chart.weekendLegend')}</div>
           <YScaleControls value={barY} onChange={setBarY} dataRange={barRange} />
           <div ref={barRef} style={{ height: 340 }}>
             <ResponsiveContainer>
-              <BarChart data={byDate.map((d) => ({ ...d, label: fmtDate(d.date) }))}>
+              <BarChart data={withWeekend(byDate.map((d) => ({ ...d, label: fmtDate(d.date) })), (d) => d.date)}>
                 <CartesianGrid strokeDasharray="3 3" />
+                {weekendBars('label')}
                 <XAxis dataKey="label" />
                 <YAxis allowDecimals={false} domain={yDomain(barY)} allowDataOverflow={!barY.auto} />
                 <Tooltip />

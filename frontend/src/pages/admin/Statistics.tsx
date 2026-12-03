@@ -3,7 +3,9 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../lib/api';
 import type { AggRow, LoginEvent, LoginStatsResponse, LoginSummary, QueryEvent, QueryStatsResponse, QuerySummary } from '../../lib/types';
+import { weekendBars, withWeekend } from '../../components/Weekends';
 import { t } from '../../i18n';
+import Tabs from '../../components/Tabs';
 import DataTable, { Column } from '../../components/DataTable';
 import { ActionField, ErrorBox, Field, Kpi, PageHeader, Pager } from '../../components/ui';
 import { fmt as fmtNum } from '../../lib/format';
@@ -28,8 +30,9 @@ function DayChart({ data, keys }: { data: Record<string, unknown>[]; keys: { key
   if (!data.length) return <div className="text-muted text-[0.9286rem] py-10 text-center">{t('common.empty')}</div>;
   return (
     <ResponsiveContainer width="100%" height={240}>
-      <BarChart data={data} margin={{ top: 4, right: 8, bottom: 0, left: -12 }}>
+      <BarChart data={withWeekend(data, (r) => String(r.day ?? ''))} margin={{ top: 4, right: 8, bottom: 0, left: -12 }}>
         <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
+        {weekendBars('day')}
         <XAxis dataKey="day" tick={{ fontSize: 11 }} />
         <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
         <Tooltip />
@@ -203,14 +206,7 @@ export default function Statistics() {
   return (
     <>
       <PageHeader title={t('stats.header')} sub={t('stats.sub')} />
-      <div className="flex gap-1 border-b border-line mb-4">
-        {(['logins', 'queries'] as const).map((k) => (
-          <button key={k} type="button" onClick={() => setTab(k)}
-            className={`px-4 h-[38px] -mb-px border-b-2 text-[1rem] ${tab === k ? 'border-brand text-ink font-medium' : 'border-transparent text-muted hover:text-ink'}`}>
-            {t(`stats.tab.${k}`)}
-          </button>
-        ))}
-      </div>
+      <Tabs items={(['logins', 'queries'] as const).map((k) => ({ key: k, label: t(`stats.tab.${k}`) }))} value={tab} onChange={setTab} />
       {tab === 'logins' ? <Logins /> : <Queries />}
     </>
   );
