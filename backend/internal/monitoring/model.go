@@ -127,6 +127,11 @@ type Alert struct {
 	AckBy         *int64     `json:"ackBy"`
 	AckAt         *time.Time `json:"ackAt"`
 	CreatedAt     time.Time  `json:"createdAt"`
+	// Контроль качества того же прибора в тот же день (вычисляется на чтении): warning | reject; nil — нарушений нет
+	// или контроль не ставился. SeverityBase — исходный уровень, если он повышен из-за отбраковки контроля.
+	QCStatus     *string  `json:"qcStatus,omitempty"`
+	QCRules      []string `json:"qcRules,omitempty"`
+	SeverityBase string   `json:"severityBase,omitempty"`
 }
 
 // Event — событие лаборатории (отображается на графике).
@@ -145,6 +150,12 @@ type Event struct {
 	ExternalID     *string    `json:"externalId"`
 	CreatedBy      *int64     `json:"createdBy"`
 	CreatedAt      time.Time  `json:"createdAt"`
+	// Поля синтетических событий контроля качества (source = qc).
+	EquipmentName string   `json:"equipmentName,omitempty"`
+	QCStatus      *string  `json:"qcStatus,omitempty"`
+	QCRules       []string `json:"qcRules,omitempty"`
+	QCLevels      []int    `json:"qcLevels,omitempty"`
+	QCPrevLot     *string  `json:"qcPrevLot,omitempty"`
 }
 
 // Group — виртуальная группа конфигураций мониторинга.

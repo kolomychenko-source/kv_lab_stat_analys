@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -64,20 +63,10 @@ type Service struct {
 	reports *report.Service
 	loc     *time.Location
 
-	// Регламентное задание collect_monitoring: ежедневный сбор мониторинга PBRTQC за вчера.
-	monitoring  *monitoring.Service
-	collectHour func(ctx context.Context) int
-	lastCollect string // дата (YYYY-MM-DD) последнего запуска collect_monitoring
-	collecting  atomic.Bool
-}
-
-// JobCollectMonitoring — имя регламентного задания сбора мониторинга.
-const JobCollectMonitoring = "collect_monitoring"
-
-// SetMonitoring подключает задание collect_monitoring. hour возвращает час запуска (0–23,
-// по умолчанию 2:00 в часовом поясе сервиса); nil — всегда 2.
-func (s *Service) SetMonitoring(m *monitoring.Service, hour func(ctx context.Context) int) {
-	s.monitoring, s.collectHour = m, hour
+	// Регламентные задания загрузки данных ЛИС (раз в сутки после часа запуска из настроек).
+	monitoring *monitoring.Service
+	settings   func(ctx context.Context) (map[string]string, error)
+	daily      []*dailyJob
 }
 
 func New(db *pgxpool.Pool, rs *report.Service, loc *time.Location) *Service {
@@ -238,35 +227,8 @@ func (s *Service) Start(ctx context.Context) {
 	}()
 }
 
-// tickMonitoring запускает collect_monitoring раз в сутки после наступления часа запуска.
-// Сбор идемпотентен (точки перезаписываются), поэтому повтор после перезапуска сервиса безопасен.
-func (s *Service) tickMonitoring(ctx context.Context) {
-	if s.monitoring == nil || s.collecting.Load() {
-		return
-	}
-	now := time.Now().In(s.loc)
-	hour := 2
-	if s.collectHour != nil {
-		hour = s.collectHour(ctx)
-	}
-	today := now.Format("2006-01-02")
-	if now.Hour() < hour || s.lastCollect == today {
-		return
-	}
-	s.lastCollect = today
-	s.collecting.Store(true)
-	go func() {
-		defer s.collecting.Store(false)
-		start := time.Now()
-		applog.Info(monitoring.Module, "запуск регламентного задания", "job", JobCollectMonitoring)
-		if err := s.monitoring.CollectAll(ctx); err != nil {
-			applog.Error(monitoring.Module, "задание завершено с ошибками", "job", JobCollectMonitoring, "duration_ms", time.Since(start).Milliseconds(), "error", err.Error())
-		}
-	}()
-}
-
 func (s *Service) tick(ctx context.Context) {
-	s.tickMonitoring(ctx)
+	s.tickDaily(ctx)
 	rows, err := s.db.Query(ctx, `SELECT id, cron_expr FROM schedules WHERE is_active AND next_run_at IS NOT NULL AND next_run_at <= now()`)
 	if err != nil {
 		applog.Error("scheduler", "ошибка выборки расписаний", "err", err)

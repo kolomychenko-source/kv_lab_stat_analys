@@ -465,7 +465,12 @@ func (s *Server) monAlerts(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_severity")
 		return
 	}
+	// Уровень может быть повышен отбраковкой контроля (warning → critical), поэтому при фильтре «критические»
+	// выбираются и предупреждения, а точный фильтр применяется после сопоставления с контролем.
 	f.Severities = sev
+	if containsSev(sev, monitoring.SeverityCritical) && !containsSev(sev, monitoring.SeverityWarning) {
+		f.Severities = append(append([]string{}, sev...), monitoring.SeverityWarning)
+	}
 	eq, ok := equipmentQuery(q.Get("equipmentId"))
 	if !ok {
 		writeErr(w, http.StatusBadRequest, "bad_equipment")
@@ -477,7 +482,81 @@ func (s *Server) monAlerts(w http.ResponseWriter, r *http.Request) {
 		monErr(w, err)
 		return
 	}
+	s.applyQCToAlerts(r.Context(), list)
+	if len(sev) > 0 {
+		kept := list[:0]
+		for _, a := range list {
+			if containsSev(sev, a.Severity) {
+				kept = append(kept, a)
+			}
+		}
+		list = kept
+	}
 	writeJSON(w, http.StatusOK, list)
+}
+
+func containsSev(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// applyQCToAlerts сопоставляет тревоги приборных серий с контролем качества того же прибора в тот же день
+// (Этап 13.3). Ошибка чтения контроля не мешает выдаче тревог — пишется в журнал.
+func (s *Server) applyQCToAlerts(ctx context.Context, alerts []monitoring.Alert) {
+	if len(alerts) == 0 {
+		return
+	}
+	cfgs, err := s.Monitoring.Store().ListConfigs(ctx, false)
+	if err != nil {
+		applog.Warn(monitoring.Module, "контроль качества не сопоставлен с тревогами", "error", err.Error())
+		return
+	}
+	code := map[int]string{}
+	for _, c := range cfgs {
+		code[c.ID] = strings.TrimSpace(c.TestCode)
+	}
+	// период — от самой ранней до самой поздней тревоги по каждому тесту
+	span := map[string][2]string{}
+	for _, a := range alerts {
+		if a.EquipmentID == nil || code[a.ConfigID] == "" {
+			continue
+		}
+		k := strings.ToLower(code[a.ConfigID])
+		p, ok := span[k]
+		if !ok {
+			p = [2]string{a.StatDate, a.StatDate}
+		}
+		if a.StatDate < p[0] {
+			p[0] = a.StatDate
+		}
+		if a.StatDate > p[1] {
+			p[1] = a.StatDate
+		}
+		span[k] = p
+	}
+	if len(span) == 0 {
+		return
+	}
+	rules, err := s.qcRules(ctx)
+	if err != nil {
+		applog.Warn(monitoring.Module, "контроль качества не сопоставлен с тревогами", "error", err.Error())
+		return
+	}
+	links := map[string]*monitoring.QCLink{}
+	for k, p := range span {
+		l, err := s.Monitoring.QCLinkFor(ctx, k, p[0], p[1], rules)
+		if err != nil {
+			applog.Warn(monitoring.Module, "контроль качества не сопоставлен с тревогами", "test", k, "error", err.Error())
+			continue
+		}
+		links[k] = l
+	}
+	monitoring.ApplyQCToAlerts(alerts, func(cfgID int) *monitoring.QCLink { return links[strings.ToLower(code[cfgID])] })
+	monitoring.SortAlerts(alerts)
 }
 
 func (s *Server) monAck(w http.ResponseWriter, r *http.Request) {
@@ -530,7 +609,38 @@ func (s *Server) monEvents(w http.ResponseWriter, r *http.Request) {
 		monErr(w, err)
 		return
 	}
+	// Синтетические события контроля качества (Этап 13.3): дни с отбраковкой и смены серии контрольного материала.
+	// qc=0 — только события БД.
+	if q.Get("qc") != "0" {
+		list = monitoring.MergeEvents(list, s.qcEvents(r.Context(), f))
+	}
 	writeJSON(w, http.StatusOK, list)
+}
+
+// qcEvents — события контроля для фильтра событий (тест конфигурации или код теста; прибор — из конфигурации
+// или фильтра). Ошибка чтения контроля не мешает выдаче событий БД.
+func (s *Server) qcEvents(ctx context.Context, f monitoring.EventFilter) []monitoring.Event {
+	code, eq := f.TestCode, f.EquipmentID
+	if f.ConfigID > 0 {
+		cfg, err := s.Monitoring.Store().GetConfig(ctx, f.ConfigID)
+		if err != nil {
+			return nil
+		}
+		code, eq = cfg.TestCode, cfg.EquipmentID
+	}
+	if strings.TrimSpace(code) == "" {
+		return nil
+	}
+	rules, err := s.qcRules(ctx)
+	if err != nil {
+		return nil
+	}
+	l, err := s.Monitoring.QCLinkFor(ctx, code, f.From, f.To, rules)
+	if err != nil {
+		applog.Warn(monitoring.Module, "не удалось получить события контроля качества", "test", code, "error", err.Error())
+		return nil
+	}
+	return monitoring.QCEvents(l, code, eq)
 }
 
 // createEvent проверяет и сохраняет событие; при configId проверяет существование конфигурации.

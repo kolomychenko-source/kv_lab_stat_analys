@@ -79,15 +79,9 @@ func main() {
 		}
 		return monitoring.ClientAdapter{C: c, QCMethod: strings.TrimSpace(m["lis_qc_method"])}, nil
 	}, loc)
-	// Ежедневный сбор мониторинга выполняется планировщиком в час из настройки monitoring_collect_hour.
-	ss.SetMonitoring(mon, func(ctx context.Context) int {
-		m, _ := st.All(ctx)
-		h := settings.Int(m, "monitoring_collect_hour", 2)
-		if h < 0 || h > 23 {
-			h = 2
-		}
-		return h
-	})
+	// Регламентные задания загрузки данных ЛИС: collect_monitoring (час — monitoring_collect_hour) и
+	// collect_qc (час — qc_collect_hour).
+	ss.SetMonitoring(mon, st.All)
 	if cfg.SchedulerEnabled {
 		ss.Start(ctx)
 		applog.Info("scheduler", "планировщик регулярных отчётов запущен")
@@ -99,7 +93,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           (&httpapi.Server{DB: pool, Auth: as, Settings: st, Reports: rs, Schedules: ss, Maint: ms, Monitoring: mon, Version: cfg.AppVersion, Log: lg, StartedAt: time.Now(), TZ: cfg.Timezone}).Router(),
+		Handler:           (&httpapi.Server{DB: pool, Auth: as, Settings: st, Reports: rs, Schedules: ss, Maint: ms, Monitoring: mon, SchedulerEnabled: cfg.SchedulerEnabled, Version: cfg.AppVersion, Log: lg, StartedAt: time.Now(), TZ: cfg.Timezone}).Router(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {

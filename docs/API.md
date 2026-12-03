@@ -348,9 +348,21 @@
 
 ### GET /api/admin/maintenance
 Состояние регламентных заданий и сроки хранения:
-`{jobs:[{job, cron, enabled, nextRunAt, running, lastRunAt, lastStatus(ok|error|""), lastMessage, durationMs}], tz, pgStat, settings:{log_retention_days, login_stats_retention_days, query_stats_retention_days, pg_stat_reset_daily}}`.
+`{jobs:[{job, cron, hour?, enabled, nextRunAt, running, lastRunAt, lastStatus(ok|error|""), lastMessage, durationMs}], tz, pgStat, settings:{log_retention_days, login_stats_retention_days, query_stats_retention_days, pg_stat_reset_daily, monitoring_collect_hour, qc_collect_hour}}`.
 
-Задания (cron в часовом поясе `APP_TIMEZONE`):
+Первыми идут задания загрузки данных ЛИС (поле `hour` — час ежедневного запуска, `enabled=false` и `nextRunAt=null`, если
+планировщик выключен `SCHEDULER_ENABLED=false`; ручной запуск доступен всегда):
+
+| job | расписание | что делает |
+|---|---|---|
+| `collect_monitoring` | ежедневно в `monitoring_collect_hour`:00 | результаты пациентов за вчера по всем активным конфигурациям мониторинга |
+| `collect_qc` | ежедневно в `qc_collect_hour`:00 | точки контроля качества (`get_lis_qc_data`) за последние 7 дней по тестам мониторинга, все приборы |
+
+Часы (0–23, часовой пояс сервера, по умолчанию 2; `qc_collect_hour` — миграция 00016) меняются через `PUT /api/admin/settings`
+(неверное значение → 400 `bad_collect_hour`) и применяются без перезапуска. Задание запускается один раз в сутки на первом
+такте планировщика (раз в минуту) после наступления часа. Результат пишется в журнал с модулем `monitoring`.
+
+Задания обслуживания БД (cron в часовом поясе `APP_TIMEZONE`):
 
 | job | расписание | что делает |
 |---|---|---|
@@ -359,11 +371,11 @@
 | `reindex` | `30 2 * * 0` | `REINDEX TABLE CONCURRENTLY` для каждой таблицы (вне транзакции) |
 | `pg_stat_reset` | `30 3 * * *` | `SELECT pg_stat_statements_reset()`, только при `pg_stat_reset_daily=true` |
 
-Результат каждого задания пишется в журнал с модулем `db-maintenance`.
+Результат заданий обслуживания пишется в журнал с модулем `db-maintenance`.
 
 ### POST /api/admin/maintenance/run
-Тело `{"job": "cleanup_logs" | "vacuum_analyze" | "reindex" | "pg_stat_reset"}`. Запускает задание в фоне, ответ **202** `{job, status:"accepted"}`.
-Ошибки: 400 `unknown_job`, 409 `job_already_running`.
+Тело `{"job": "collect_monitoring" | "collect_qc" | "cleanup_logs" | "vacuum_analyze" | "reindex" | "pg_stat_reset"}`. Запускает задание в фоне, ответ **202** `{job, status:"accepted"}`.
+Ошибки: 400 `unknown_job`, 409 `job_already_running`, 503 `monitoring_unavailable` (для заданий загрузки, если мониторинг не настроен).
 
 ### GET /api/admin/db/stats
 Топ-20 запросов из `pg_stat_statements` по `mean_exec_time DESC` (только текущая БД):
@@ -395,7 +407,8 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 и агрегированная строка (`ageRangeId = null`) по всем выбранным группам. Повторный сбор за дату перезаписывает точку и тревоги.
 
 **Планировщик**: задание `collect_monitoring` ежедневно в час `monitoring_collect_hour` (по умолчанию 2, часовой пояс сервера)
-собирает данные за вчера по всем активным конфигурациям. Работает при включённом планировщике (`SCHEDULER_ENABLED`).
+собирает данные за вчера по всем активным конфигурациям; контроль качества — отдельное задание `collect_qc` (час
+`qc_collect_hour`). Работает при включённом планировщике (`SCHEDULER_ENABLED`); состояние и ручной запуск — `/api/admin/maintenance`.
 
 ### Конфигурации
 | Метод | Права | Описание |
@@ -487,6 +500,10 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
   Параметр `equipmentId` — см. выше.
   Элемент: `{id, configId, statDate, alertType, severity, sex, ageRangeId, equipmentId, equipmentName, value, threshold, message, acknowledged, ackBy, ackAt, createdAt}`;
   `alertType`: `cusum_pos`, `cusum_neg`, `ewma_high`, `ewma_low`, `trend_up`, `trend_down`, `low_n`.
+  Контроль качества (Этап 13.3, на чтении): у тревог приборных серий при нарушении контроля того же прибора в тот же
+  день — `qcStatus` (`warning|reject`) и `qcRules` (коды правил Вестгарда). Если контроль отбракован (`reject`),
+  `warning` повышается до `critical`, исходный уровень — в `severityBase`; `info` не повышается, сводная строка
+  (без прибора) не сопоставляется. Фильтр `severity` применяется после повышения.
   `severity` (уровень) вычисляется сервером при чтении (в БД не хранится):
   - `critical` — `cusum_pos`/`cusum_neg`; `ewma_high`/`ewma_low`, если |EWMA − μ₀| > 3σ или в тот же день
     (тот же пол и возрастная группа) сработал CUSUM в ту же сторону;
@@ -506,6 +523,10 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 - `GET /api/monitoring/events?configId=&testCode=&equipmentId=&from=&to=` — список. При `configId` возвращаются события
   конфигурации и события по её тесту (с учётом прибора конфигурации, если он задан).
   Элемент: `{id, configId, testCode, equipmentId, eventDate, eventAt, eventType, lot, description, source, externalSystem, externalId, createdBy, createdAt}`.
+  Дополнительно (если не передан `qc=0`) возвращаются синтетические события контроля качества `source=qc` с
+  отрицательными `id` (в БД не хранятся, не удаляются): `qc_violation` — день с отбраковкой контроля на приборе
+  (`qcStatus`, `qcRules`, `qcLevels`, `equipmentName`), `qc_lot_change` — смена серии контрольного материала (`lot` — новая
+  серия, `qcPrevLot` — прежняя, `qcLevels` — уровни; одноимённые серии различаются `#id` ЛИС).
 - `POST /api/monitoring/events` — ручное заведение (все авторизованные пользователи); ответ 201 — событие.
   ```json
   { "configId": 1, "eventDate": "2026-12-01", "eventType": "reagent_lot", "lot": "LOT-2412A", "description": "Новый лот реагента" }
@@ -559,8 +580,8 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 ## Контроль качества (/api/qc)
 
 Данные контроля качества из ЛИС (метод `lis_qc_method`, по умолчанию `get_lis_qc_data`). Хранятся в таблице `qc_points`
-(ключ — `pointId` из ЛИС, повторная загрузка обновляет точки без дублей). Сбор: ежедневно вместе с мониторингом — последние
-7 дней (включая сегодня) по каждому тесту из конфигураций мониторинга; при создании конфигурации — первичная загрузка за 30 дней.
+(ключ — `pointId` из ЛИС, повторная загрузка обновляет точки без дублей). Сбор: ежедневно регламентным заданием `collect_qc` (час
+`qc_collect_hour`) — последние 7 дней (включая сегодня) по каждому тесту из конфигураций мониторинга; при создании конфигурации — первичная загрузка за 30 дней.
 Каждый запрос к ЛИС пишется в статистику запросов (вид `qc_fetch`). Доступны только тесты из мониторинга.
 
 | Метод | Права | Описание |

@@ -30,29 +30,36 @@ export default function Maintenance() {
     onError: (e) => setMsg(errText(e)),
   });
 
-  const [form, setForm] = useState({ log: '', login: '', query: '', reset: false });
+  const [form, setForm] = useState({ log: '', login: '', query: '', reset: false, monHour: '2', qcHour: '2' });
   useEffect(() => {
     const s = st.data?.settings;
-    if (s) setForm({ log: String(s.log_retention_days), login: String(s.login_stats_retention_days), query: String(s.query_stats_retention_days), reset: s.pg_stat_reset_daily });
+    if (s) setForm({ log: String(s.log_retention_days), login: String(s.login_stats_retention_days), query: String(s.query_stats_retention_days), reset: s.pg_stat_reset_daily,
+      monHour: String(s.monitoring_collect_hour ?? 2), qcHour: String(s.qc_collect_hour ?? 2) });
   }, [st.data?.settings]);
-  const valid = [form.log, form.login, form.query].every((v) => /^\d+$/.test(v) && Number(v) > 0);
+  const hourOk = (v: string) => /^\d{1,2}$/.test(v) && Number(v) <= 23;
+  const valid = [form.log, form.login, form.query].every((v) => /^\d+$/.test(v) && Number(v) > 0) && hourOk(form.monHour) && hourOk(form.qcHour);
   const save = useMutation({
     mutationFn: async () => api.put('/admin/settings', {
       log_retention_days: form.log, login_stats_retention_days: form.login, query_stats_retention_days: form.query,
       pg_stat_reset_daily: form.reset ? 'true' : 'false',
+      monitoring_collect_hour: String(Number(form.monHour)), qc_collect_hour: String(Number(form.qcHour)),
     }),
     onSuccess: () => { setMsg(t('maintenance.saved')); qc.invalidateQueries({ queryKey: ['maintenance'] }); qc.invalidateQueries({ queryKey: ['settings'] }); },
     onError: (e) => setMsg(errText(e)),
   });
 
+  // задания загрузки данных ЛИС (hour задан) — ежедневно в настраиваемый час; остальные — фиксированное расписание
+  const schedText = (j: MaintenanceJob) => (j.hour != null
+    ? t('maintenance.scheduleDaily', { hour: String(j.hour).padStart(2, '0') })
+    : t(`maintenance.schedule.${j.job}`));
   const jobCols: Column<MaintenanceJob>[] = [
     { key: 'job', value: (j) => t(`maintenance.job.${j.job}`), title: t('maintenance.col.job'), render: (j) => (
       <div className="whitespace-normal min-w-[220px]">
         <div className="font-semibold">{t(`maintenance.job.${j.job}`)}</div>
         <div className="text-muted text-[0.8571rem]">{t(`maintenance.jobHint.${j.job}`)}</div>
       </div>) },
-    { key: 'schedule', value: (j) => t(`maintenance.schedule.${j.job}`), title: t('maintenance.col.schedule'), render: (j) => (
-      <span>{t(`maintenance.schedule.${j.job}`)}{!j.enabled && <span className="tag-muted ml-2">{t('maintenance.disabled')}</span>}</span>) },
+    { key: 'schedule', value: (j) => schedText(j), title: t('maintenance.col.schedule'), render: (j) => (
+      <span>{schedText(j)}{!j.enabled && <span className="tag-muted ml-2">{t('maintenance.disabled')}</span>}</span>) },
     { key: 'next', value: (j) => j.nextRunAt, title: t('maintenance.col.next'), render: (j) => (j.nextRunAt ? fmtTs(j.nextRunAt) : '—') },
     { key: 'last', value: (j) => j.lastRunAt, title: t('maintenance.col.last'), render: (j) => (j.lastRunAt ? fmtTs(j.lastRunAt) : t('maintenance.never')) },
     { key: 'status', value: (j) => (j.running ? t('maintenance.status.running') : j.lastStatus ? t(`maintenance.status.${j.lastStatus}`) : ''), title: t('maintenance.col.status'), render: (j) => (
@@ -119,6 +126,12 @@ export default function Maintenance() {
           </Field>
           <CheckField label={t('settings.key.pg_stat_reset_daily')} checked={form.reset} onChange={(v) => setForm({ ...form, reset: v })}
             hint={t('settings.hint.pg_stat_reset_daily')} />
+          <Field label={t('settings.key.monitoring_collect_hour')} hint={t('settings.hint.monitoring_collect_hour')}>
+            <input className="input" type="number" min={0} max={23} value={form.monHour} onChange={(e) => setForm({ ...form, monHour: e.target.value })} />
+          </Field>
+          <Field label={t('settings.key.qc_collect_hour')} hint={t('settings.hint.qc_collect_hour')}>
+            <input className="input" type="number" min={0} max={23} value={form.qcHour} onChange={(e) => setForm({ ...form, qcHour: e.target.value })} />
+          </Field>
         </div>
         <div className="mt-4">
           <button type="button" className="btn" disabled={!valid || save.isPending} onClick={() => save.mutate()}>

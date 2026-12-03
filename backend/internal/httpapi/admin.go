@@ -4,12 +4,14 @@ import (
 	"context"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/applog"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/auth"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/report"
+	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/scheduler"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/settings"
 )
 
@@ -34,6 +36,15 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	delete(in, "log_export_token")
 	// Правила Вестгарда меняются только через PUT /api/qc/rules (с проверкой).
 	delete(in, "qc_westgard_rules")
+	// Час запуска заданий загрузки данных ЛИС — целое 0–23.
+	for _, k := range scheduler.HourSettings {
+		if v, ok := in[k]; ok {
+			if h, err := strconv.Atoi(strings.TrimSpace(v)); err != nil || h < 0 || h > 23 {
+				writeErr(w, http.StatusBadRequest, "bad_collect_hour")
+				return
+			}
+		}
+	}
 	if err := s.Settings.Update(r.Context(), in); err != nil {
 		if strings.HasPrefix(err.Error(), "unknown_setting") {
 			writeErr(w, http.StatusBadRequest, "unknown_setting")

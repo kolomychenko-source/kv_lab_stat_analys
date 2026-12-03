@@ -75,16 +75,16 @@ func (s *Service) Yesterday() time.Time {
 	return time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, s.loc).AddDate(0, 0, -1)
 }
 
-// CollectAll запускает CollectForDate для всех активных конфигураций за вчерашнюю дату.
-// Вызывается планировщиком. Ошибка одной конфигурации не прерывает остальные.
-func (s *Service) CollectAll(ctx context.Context) error {
+// CollectAll запускает CollectForDate для всех активных конфигураций за вчерашнюю дату (результаты пациентов).
+// Вызывается регламентным заданием collect_monitoring; контроль качества загружается отдельным заданием collect_qc.
+// Ошибка одной конфигурации не прерывает остальные. Возвращает число успешных конфигураций и всего.
+func (s *Service) CollectAll(ctx context.Context) (ok, total int, err error) {
 	cfgs, err := s.store.ListConfigs(ctx, true)
 	if err != nil {
-		return err
+		return 0, 0, err
 	}
 	date := s.Yesterday()
 	var errs []error
-	ok := 0
 	for _, c := range cfgs {
 		if err := s.CollectForDate(ctx, c, date); err != nil {
 			errs = append(errs, fmt.Errorf("конфигурация %d (%s): %w", c.ID, c.TestCode, err))
@@ -94,11 +94,7 @@ func (s *Service) CollectAll(ctx context.Context) error {
 		ok++
 	}
 	applog.Info(Module, "суточный сбор мониторинга завершён", "date", date.Format("2006-01-02"), "configs", len(cfgs), "ok", ok, "failed", len(errs))
-	// Вместе с результатами — дозагрузка контроля качества (get_lis_qc_data) по тестам мониторинга.
-	if _, err := s.CollectQCDaily(ctx); err != nil {
-		errs = append(errs, fmt.Errorf("контроль качества: %w", err))
-	}
-	return errors.Join(errs...)
+	return ok, len(cfgs), errors.Join(errs...)
 }
 
 // CollectRange собирает статистику за период по возрастанию дат (EWMA/CUSUM строятся цепочкой).

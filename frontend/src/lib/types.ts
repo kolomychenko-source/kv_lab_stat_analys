@@ -101,10 +101,13 @@ export interface MaintenanceJob {
   job: 'cleanup_logs' | 'vacuum_analyze' | 'reindex' | 'pg_stat_reset' | string;
   cron: string; enabled: boolean; nextRunAt: string | null; running: boolean;
   lastRunAt: string | null; lastStatus: '' | 'ok' | 'error' | string; lastMessage: string; durationMs: number;
+  /** Час ежедневного запуска (задания загрузки данных ЛИС: collect_monitoring, collect_qc). */
+  hour?: number;
 }
 export interface MaintenanceStatus {
   jobs: MaintenanceJob[]; tz: string; pgStat: boolean;
-  settings: { log_retention_days: number; login_stats_retention_days: number; query_stats_retention_days: number; pg_stat_reset_daily: boolean };
+  settings: { log_retention_days: number; login_stats_retention_days: number; query_stats_retention_days: number; pg_stat_reset_daily: boolean;
+    monitoring_collect_hour?: number; qc_collect_hour?: number };
 }
 export interface SlowQuery { query: string; calls: number; mean_exec_time: number; total_exec_time: number; stddev_exec_time: number; rows: number }
 export interface DbStatsResponse { available: boolean; items: SlowQuery[] }
@@ -251,6 +254,11 @@ export interface MonitoringAlert {
   equipmentId?: number | null;
   equipmentName?: string;
   createdAt: string;
+  /** Контроль качества того же прибора в тот же день: warning | reject (нет поля — нарушений нет / не ставился). */
+  qcStatus?: 'warning' | 'reject' | string;
+  qcRules?: string[];
+  /** Исходный уровень, если он повышен из-за отбраковки контроля. */
+  severityBase?: AlertSeverity | string;
 }
 
 /** Базовая линия серии (пол × возрастная группа × анализатор). */
@@ -310,6 +318,12 @@ export interface MonitoringEvent {
   source?: string;
   createdBy: number | null;
   createdAt: string;
+  /** Поля синтетических событий контроля качества (source = 'qc', id < 0). */
+  equipmentName?: string;
+  qcStatus?: string;
+  qcRules?: string[];
+  qcLevels?: number[];
+  qcPrevLot?: string | null;
 }
 
 // ---------- Контроль качества (get_lis_qc_data) ----------

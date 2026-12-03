@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactElement } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, LineChart, ReferenceArea, ReferenceLine,
@@ -91,11 +91,23 @@ const xAxisProps = {
 
 /** Вертикальные маркеры событий на оси X. */
 function eventLines(events: MonitoringEvent[]) {
-  return events.map((e) => (
-    <ReferenceLine key={`ev-${e.id}`} x={dayMs(e.eventDate)} stroke={C.event} strokeDasharray="4 3"
-      label={{ value: `▼ ${eventText(e.eventType)}`, position: 'insideTopLeft', fontSize: 10, fill: C.event }} />
-  ));
+  return events.map((e) => {
+    const col = e.eventType === 'qc_violation' ? C.alert : C.event; // отбраковка контроля — красным
+    return (
+      <ReferenceLine key={`ev-${e.id}`} x={dayMs(e.eventDate)} stroke={col} strokeDasharray="4 3"
+        label={{ value: `▼ ${eventText(e.eventType)}`, position: 'insideTopLeft', fontSize: 10, fill: col }} />
+    );
+  });
 }
+/** Синтетическое событие из данных контроля качества (не хранится в БД, не удаляется). */
+const isQcEvent = (e: MonitoringEvent) => e.source === 'qc' || e.id < 0;
+/** Описание события контроля: уровни, правила, смена серии. */
+function qcEventText(e: MonitoringEvent) {
+  const lv = (e.qcLevels ?? []).join(', ');
+  if (e.eventType === 'qc_lot_change') return t('monitoring.qcLotChangeText', { level: lv, prev: e.qcPrevLot || '—', lot: e.lot || '—' });
+  return t('monitoring.qcViolationText', { levels: lv || '—', rules: (e.qcRules ?? []).join(', ') || '—' });
+}
+const qcTag = (s: string | null | undefined) => (s === 'reject' ? 'tag-high' : 'tag-low');
 
 function PointTooltip({ active, payload }: { active?: boolean; payload?: { payload: Point }[] }) {
   if (!active || !payload?.length) return null;
@@ -887,11 +899,31 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
       render: (p) => <div className="flex gap-1 flex-wrap">{p.alerts.map((a) => <span key={a.id} className={sevTag(sevOf(a))}>{alertText(a.alertType)}</span>)}</div>,
     },
   ];
+  // Ссылка в раздел «Контроль качества»: тест конфигурации, прибор, неделя до даты
+  const qcLink = (eq: number | null | undefined, day: string) => {
+    const d = day.slice(0, 10);
+    const from = new Date(`${d}T00:00:00`); from.setDate(from.getDate() - 7);
+    const q = new URLSearchParams({ test: cfg.testCode, from: isoDate(from), to: d });
+    if (eq != null) q.set('eq', String(eq));
+    return `/qc?${q}`;
+  };
   const alertCols: Column<MonitoringAlert>[] = [
     { key: 'date', title: t('monitoring.colDate'), value: (a) => a.statDate.slice(0, 10), render: (a) => fmtDate(a.statDate) },
     { key: 'severity', title: t('monitoring.colSeverity'), value: (a) => sevText(sevOf(a)), sortable: false, render: (a) => <span className={sevTag(sevOf(a))}>{sevText(sevOf(a))}</span> },
     ...(multiSex ? [{ key: 'sex', title: t('monitoring.colSex'), value: (a: MonitoringAlert) => (a.sex ? sexText(a.sex) : ''), render: (a: MonitoringAlert) => (a.sex ? <span title={sexText(a.sex)}>{sexIcon(a.sex)}</span> : '—') }] : []),
     { key: 'type', title: t('monitoring.colType'), value: (a) => alertText(a.alertType), render: (a) => <span className={alertTag(a.alertType)}>{alertText(a.alertType)}</span> },
+    {
+      key: 'qc', title: hintTitle(t('monitoring.colQc'), t('monitoring.colHint_qc')), label: t('monitoring.colQc'),
+      value: (a) => (a.qcStatus ? `${t(`qc.status_${a.qcStatus}`)} ${(a.qcRules ?? []).join(', ')}` : ''),
+      render: (a) => (a.qcStatus ? (
+        <div className="whitespace-normal">
+          <Link to={qcLink(a.equipmentId, a.statDate)} className={qcTag(a.qcStatus)} title={t('monitoring.qcOpen')}>
+            {t(`qc.status_${a.qcStatus}`)}{a.qcRules?.length ? `: ${a.qcRules.join(', ')}` : ''}
+          </Link>
+          {a.severityBase && <div className="text-muted text-[0.8571rem]">{t('monitoring.qcEscalated', { base: sevText(a.severityBase as AlertSeverity) })}</div>}
+        </div>
+      ) : <span className="text-muted">—</span>),
+    },
     { key: 'value', title: t('monitoring.colValue'), align: 'right', render: (a) => fmt(a.value, 3) },
     { key: 'thr', title: t('monitoring.colThreshold'), align: 'right', value: (a) => a.threshold, render: (a) => fmt(a.threshold, 3) },
     { key: 'status', title: t('monitoring.colStatus'), value: (a) => (a.acknowledged ? t('monitoring.alertAcked') : t('monitoring.statusActive')), render: (a) => (a.acknowledged ? <span className="tag-ok">{t('monitoring.alertAcked')}</span> : <span className="tag-high">{t('monitoring.statusActive')}</span>) },
@@ -904,14 +936,19 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
   ];
   const eventCols: Column<MonitoringEvent>[] = [
     { key: 'date', title: t('monitoring.colDate'), value: (e) => e.eventDate.slice(0, 10), render: (e) => fmtDate(e.eventDate) },
-    { key: 'type', title: t('monitoring.colType'), value: (e) => eventText(e.eventType), render: (e) => <span className="tag-info">{eventText(e.eventType)}</span> },
+    { key: 'type', title: t('monitoring.colType'), value: (e) => eventText(e.eventType), render: (e) => <span className={e.eventType === 'qc_violation' ? 'tag-high' : 'tag-info'}>{eventText(e.eventType)}</span> },
     { key: 'eq', title: t('monitoring.equipment'), value: (e) => (e.equipmentId != null ? eqLabel(e.equipmentId) : t('monitoring.eventNoEquipment')), render: (e) => (e.equipmentId != null ? eqLabel(e.equipmentId) : <span className="text-muted">{t('monitoring.eventNoEquipment')}</span>) },
     { key: 'lot', title: t('monitoring.colLot'), value: (e) => e.lot || '', render: (e) => e.lot || '—' },
-    { key: 'desc', title: t('monitoring.eventDescription'), value: (e) => e.description || '', filterType: 'text', render: (e) => <span className="whitespace-normal">{e.description || '—'}</span> },
+    {
+      key: 'desc', title: t('monitoring.eventDescription'), value: (e) => (isQcEvent(e) ? qcEventText(e) : e.description || ''), filterType: 'text',
+      render: (e) => (isQcEvent(e)
+        ? <Link to={qcLink(e.equipmentId, e.eventDate)} className="whitespace-normal inline-block min-w-[240px] text-primary-strong hover:underline" title={t('monitoring.qcOpen')}>{qcEventText(e)}</Link>
+        : <span className="whitespace-normal">{e.description || '—'}</span>),
+    },
     { key: 'src', title: t('monitoring.colSource'), value: (e) => t(`monitoring.source_${e.source ?? 'manual'}`), render: (e) => t(`monitoring.source_${e.source ?? 'manual'}`) },
     {
       key: 'act', title: '', align: 'right', hideable: false, sortable: false,
-      render: (e) => ((isAdmin || (uid != null && e.createdBy === uid)) ? (
+      render: (e) => (!isQcEvent(e) && (isAdmin || (uid != null && e.createdBy === uid)) ? (
         <button className="btn-icon" title={t('monitoring.deleteEvent')} disabled={delEvent.isPending}
           onClick={() => { if (confirm(t('monitoring.confirmDeleteEvent'))) delEvent.mutate(e.id); }}><Trash2 className="icon-sm" /></button>
       ) : null),

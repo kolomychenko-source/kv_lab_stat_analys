@@ -35,7 +35,8 @@ kv_lab_stat_analys/
 │       ├── maintenance/
 │       │   └── maintenance.go      # Регламентные задания: очистка, VACUUM ANALYZE, REINDEX, pg_stat_statements
 │       ├── scheduler/
-│       │   └── scheduler.go        # Cron (robfig/cron v3), тикер 1 мин, запуск отчётов
+│       │   ├── scheduler.go        # Cron (robfig/cron v3), тикер 1 мин, запуск отчётов
+│       │   └── daily.go            # Ежедневные задания загрузки ЛИС: collect_monitoring, collect_qc (час из настроек)
 │       ├── secret/
 │       │   └── secret.go           # AES-GCM шифрование секретов (API-ключ ЛИС, пароль LDAP)
 │       ├── settings/
@@ -233,5 +234,8 @@ backend/
   internal/monitoring/westgard.go    правила Вестгарда: набор по умолчанию, нормализация, оценка точек, сводка со статусом
   frontend/src/pages/QualityControl.tsx   раздел «Контроль качества»: сводка, Леви-Дженнингс, нарушения
   frontend/src/pages/admin/QcRulesSection.tsx  Настройки → «Контроль качества»: правила Вестгарда
+  migrations/00016_qc_collect_hour.sql  настройка qc_collect_hour (час задания collect_qc)
+  internal/monitoring/qc_link.go     Этап 13.3: итог КК по прибору × дню, смены серии, повышение тревог, события qc_*
+  internal/scheduler/daily.go        регламентные задания collect_monitoring / collect_qc, статус для «Обслуживание БД»
 mock-lis/qc.go                       имитация get_lis_qc_data: 2 уровня, смена лота каждые 28 дней, сдвиг прибора «BS800.»
 ```

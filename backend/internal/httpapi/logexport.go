@@ -218,6 +218,8 @@ var settingDescriptions = map[string]string{
 	"lis_equipment_method":          "Метод справочника приборов",
 	"lis_qc_method":                 "Метод данных контроля качества",
 	"qc_westgard_rules":             "Правила Вестгарда (JSON)",
+	"qc_collect_hour":               "Час ежедневной загрузки контроля качества",
+	"monitoring_collect_hour":       "Час ежедневного сбора результатов мониторинга",
 	"lis_timeout_sec":               "Таймаут запроса к ЛИС, с",
 	"lis_test_code":                 "Код теста для проверки соединения",
 	"ldap_enabled":                  "Вход через LDAP/AD включён",

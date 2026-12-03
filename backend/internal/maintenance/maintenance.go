@@ -58,6 +58,8 @@ type JobStatus struct {
 	LastStatus string     `json:"lastStatus"`
 	LastMsg    string     `json:"lastMessage"`
 	DurationMs int64      `json:"durationMs"`
+	// Hour — час ежедневного запуска (только для заданий загрузки данных ЛИС; расписание задаётся настройкой).
+	Hour *int `json:"hour,omitempty"`
 }
 
 var parser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
@@ -377,9 +379,9 @@ func SlowQueries(ctx context.Context, db *pgxpool.Pool, limit int) (list []SlowQ
 		return nil, false, err
 	}
 	rows, err := db.Query(ctx, `SELECT query, calls, mean_exec_time, total_exec_time, stddev_exec_time, rows
-		FROM pg_stat_statements
-		WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
-		ORDER BY mean_exec_time DESC LIMIT $1`, limit)
+                FROM pg_stat_statements
+                WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+                ORDER BY mean_exec_time DESC LIMIT $1`, limit)
 	if err != nil {
 		// например, «pg_stat_statements must be loaded via shared_preload_libraries»
 		return nil, false, nil

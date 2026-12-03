@@ -26,17 +26,19 @@ import (
 )
 
 type Server struct {
-	DB         *pgxpool.Pool
-	Auth       *auth.Service
-	Settings   *settings.Store
-	Reports    *report.Service
-	Schedules  *scheduler.Service
-	Maint      *maintenance.Service
-	Monitoring *monitoring.Service // мониторинг PBRTQC (может быть nil)
-	Version    string
-	Log        *applog.Logger
-	StartedAt  time.Time
-	TZ         string // часовой пояс для группировки статистики по дням
+	DB        *pgxpool.Pool
+	Auth      *auth.Service
+	Settings  *settings.Store
+	Reports   *report.Service
+	Schedules *scheduler.Service
+	Maint     *maintenance.Service
+	// SchedulerEnabled — планировщик (расписания отчётов и задания загрузки данных ЛИС) запущен.
+	SchedulerEnabled bool
+	Monitoring       *monitoring.Service // мониторинг PBRTQC (может быть nil)
+	Version          string
+	Log              *applog.Logger
+	StartedAt        time.Time
+	TZ               string // часовой пояс для группировки статистики по дням
 
 	handler http.Handler
 }

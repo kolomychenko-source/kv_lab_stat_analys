@@ -6,6 +6,7 @@ import (
 
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/applog"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/maintenance"
+	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/scheduler"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/settings"
 )
 
@@ -32,8 +33,14 @@ func (s *Server) maintenanceStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	ret := maintenance.RetentionFrom(cfg)
 	pgOK, _ := maintenance.PgStatAvailable(r.Context(), s.DB)
+	// Задания загрузки данных ЛИС (результаты пациентов и контроль качества) — первыми.
+	jobs := []maintenance.JobStatus{}
+	if s.Schedules != nil {
+		jobs = append(jobs, s.Schedules.DailyStatus(r.Context(), s.SchedulerEnabled)...)
+	}
+	jobs = append(jobs, s.Maint.Status(r.Context())...)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"jobs":   s.Maint.Status(r.Context()),
+		"jobs":   jobs,
 		"tz":     s.TZ,
 		"pgStat": pgOK,
 		"settings": map[string]any{
@@ -41,6 +48,8 @@ func (s *Server) maintenanceStatus(w http.ResponseWriter, r *http.Request) {
 			"login_stats_retention_days": ret.Logins,
 			"query_stats_retention_days": ret.Queries,
 			"pg_stat_reset_daily":        settings.Bool(cfg, "pg_stat_reset_daily"),
+			"monitoring_collect_hour":    scheduler.CollectHour(cfg, scheduler.JobCollectMonitoring),
+			"qc_collect_hour":            scheduler.CollectHour(cfg, scheduler.JobCollectQC),
 		},
 	})
 }
@@ -58,10 +67,20 @@ func (s *Server) runMaintenance(w http.ResponseWriter, r *http.Request) {
 	if c := claims(r); c != nil {
 		by = c.Subject
 	}
-	switch err := s.Maint.RunAsync(in.Job, by); {
-	case errors.Is(err, maintenance.ErrUnknownJob):
+	var err error
+	if s.Schedules != nil && s.Schedules.IsDailyJob(in.Job) {
+		if s.Monitoring == nil {
+			writeErr(w, http.StatusServiceUnavailable, "monitoring_unavailable")
+			return
+		}
+		err = s.Schedules.RunDaily(in.Job, by)
+	} else {
+		err = s.Maint.RunAsync(in.Job, by)
+	}
+	switch {
+	case errors.Is(err, maintenance.ErrUnknownJob), errors.Is(err, scheduler.ErrUnknownJob):
 		writeErr(w, http.StatusBadRequest, "unknown_job")
-	case errors.Is(err, maintenance.ErrAlreadyRunning):
+	case errors.Is(err, maintenance.ErrAlreadyRunning), errors.Is(err, scheduler.ErrAlreadyRunning):
 		writeErr(w, http.StatusConflict, "job_already_running")
 	case err != nil:
 		writeErr(w, http.StatusInternalServerError, "internal_error")
