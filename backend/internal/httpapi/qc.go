@@ -11,6 +11,7 @@ import (
 
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/applog"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/monitoring"
+	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/stats"
 )
 
 // qcRouter — маршруты /api/qc (контроль качества по данным ЛИС get_lis_qc_data); монтируется внутри requireAuth.
@@ -245,4 +246,74 @@ func (s *Server) qcInitialLoad(uid int64, code string) {
 			applog.Warn(monitoring.Module, "не удалось загрузить контроль качества для нового теста мониторинга", "test", code, "error", err.Error())
 		}
 	}()
+}
+
+// reportQC — блок «Контроль качества» отчёта за период (Этап 13.4): GET /api/reports/{id}/qc?item_id=&threshold_pct=.
+// Период и прибор — из отчёта; смещения пациентов по приборам — из выбранного пункта (по умолчанию первый).
+// Тест не из мониторинга — monitored=false (контроль собирается только по тестам мониторинга).
+func (s *Server) reportQC(w http.ResponseWriter, r *http.Request) {
+	if !s.monReady(w) {
+		return
+	}
+	id, ok := idParam(r, "id")
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "bad_id")
+		return
+	}
+	q := r.URL.Query()
+	thr := 0.0
+	if v := q.Get("threshold_pct"); v != "" {
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil || f <= 0 || f > 100 {
+			writeErr(w, http.StatusBadRequest, "bad_threshold")
+			return
+		}
+		thr = f
+	}
+	var itemID int64
+	if v := q.Get("item_id"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n <= 0 {
+			writeErr(w, http.StatusBadRequest, "bad_id")
+			return
+		}
+		itemID = n
+	}
+	rep, err := s.Reports.Get(r.Context(), id, true)
+	if err != nil {
+		dbErr(w, err)
+		return
+	}
+	var eq *int64
+	if rep.Equipment != nil && rep.Equipment.ID > 0 {
+		e := rep.Equipment.ID
+		eq = &e
+	}
+	var patients []monitoring.PatientEquipment
+	for i, it := range rep.Items {
+		if (itemID == 0 && i > 0) || (itemID != 0 && it.ID != itemID) {
+			continue
+		}
+		var st struct {
+			ByEquipment []stats.EquipmentSummary `json:"byEquipment"`
+		}
+		if len(it.Stats) > 0 {
+			_ = json.Unmarshal(it.Stats, &st)
+		}
+		for _, e := range st.ByEquipment {
+			patients = append(patients, monitoring.PatientEquipment{EquipmentID: e.EquipmentID, Label: e.Label,
+				N: e.N, Median: e.Median, MedianDiffPct: e.MedianDiffPct})
+		}
+	}
+	rules, err := s.qcRules(r.Context())
+	if err != nil {
+		dbErr(w, err)
+		return
+	}
+	res, err := s.Monitoring.ReportQC(r.Context(), rep.TestCode, rep.DateFrom, rep.DateTo, eq, patients, thr, rules)
+	if err != nil {
+		monErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }

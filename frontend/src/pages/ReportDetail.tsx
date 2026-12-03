@@ -6,7 +6,8 @@ import {
 } from 'recharts';
 import { api } from '../lib/api';
 import { equipmentKey, equipmentLabel } from '../lib/types';
-import type { AgeGroupStat, DaySummary, EquipmentSummary, Report, ReportItem, Summary } from '../lib/types';
+import type { AgeGroupStat, DaySummary, EquipmentSummary, QcDay, QcStatus, Report, ReportItem, ReportQc, Summary } from '../lib/types';
+import { QC_COLORS, qcDayMap, ReportQcPanel } from './ReportQc';
 import { useAgeRanges, useTests } from '../lib/hooks';
 import Modal from '../components/Modal';
 import { GroupRow, ManualRefPanel, ManualRefs, useGroupRows } from './ReportManualRef';
@@ -16,7 +17,7 @@ import { t } from '../i18n';
 import { fmt, fmtDate, fmtDateTime, fmtP, sexLabel } from '../lib/format';
 import DataTable, { Column } from '../components/DataTable';
 import Flags from '../components/Flags';
-import { ActionField, ErrorBox, Field, HelpBlock, Kpi, PageHeader, StatusTag } from '../components/ui';
+import { ActionField, CheckField, ErrorBox, Field, HelpBlock, Kpi, PageHeader, StatusTag } from '../components/ui';
 import {
   dataRangeOf, defaultYScale, OutlierFields, OutlierOpts, RefLine, RefLinesEditor, renderRefLines, usePan, useWheelZoom, XDomain, YScale, YScaleControls, yDomain,
 } from '../components/ChartControls';
@@ -38,16 +39,21 @@ interface DailyPoint extends DaySummary {
   medianIncl: number | null; // медиана неисключённого дня (линия/точки)
   medianExcl: number | null; // медиана исключённого по мин. N дня (серые точки)
   ewma: number | null;
+  qcStatus: QcStatus | null; // худший статус контроля дня по приборам (Этап 13.4)
+  qcItems: QcDay[];
+  qcY: number | null; // позиция маркера контроля на служебной оси
 }
 
 /** buildDaily — данные дневного графика: EWMA (λ=0.2) считается только по неисключённым дням. */
-function buildDaily(byDate: DaySummary[] | null | undefined): DailyPoint[] {
+function buildDaily(byDate: DaySummary[] | null | undefined, qcDays?: QcDay[]): DailyPoint[] {
   let ewma: number | null = null;
+  const qc = qcDayMap(qcDays);
   return (byDate ?? []).map((d) => {
     if (!d.excluded) ewma = ewma == null ? d.median : DAILY_EWMA_LAMBDA * d.median + (1 - DAILY_EWMA_LAMBDA) * ewma;
+    const q = qc.get(d.date.slice(0, 10));
     return {
       ...d, label: fmtDate(d.date), medianIncl: d.excluded ? null : d.median, medianExcl: d.excluded ? d.median : null,
-      ewma: d.excluded ? null : ewma,
+      ewma: d.excluded ? null : ewma, qcStatus: q?.status ?? null, qcItems: q?.items ?? [], qcY: q ? 0.03 : null,
     };
   });
 }
@@ -63,12 +69,26 @@ function DailyTooltip({ active, payload }: { active?: boolean; payload?: { paylo
       <span>{t('report.movingMedian')}: {fmt(d.movingMedian)}</span>
       <span>{t('report.ewmaDaily')}: {fmt(d.ewma)}</span>
       <span>{t('report.min')} / {t('report.max')}: {fmt(d.min)} / {fmt(d.max)}</span>
+      {d.qcItems.map((q) => (
+        <span key={q.equipmentId} style={{ color: QC_COLORS[q.status] }}>
+          {t('reportQc.dayQc')} · {q.equipmentName}: {t(`qc.status_${q.status}`)}{q.rules.length > 0 && ` (${q.rules.join(', ')})`}
+        </span>
+      ))}
     </div>
   );
 }
 
-function DailyTrend({ s }: { s: Summary }) {
-  const data = useMemo(() => buildDaily(s.byDate), [s.byDate]);
+/** Маркер статуса контроля дня (на служебной оси внизу графика). */
+function QcDayDot(props: { cx?: number; cy?: number; payload?: DailyPoint }) {
+  const { cx, cy, payload: p } = props;
+  if (cx == null || cy == null || !p?.qcStatus) return null;
+  return <rect x={cx - 5} y={cy - 5} width={10} height={10} rx={2} fill={QC_COLORS[p.qcStatus] ?? '#98a2b3'} stroke="var(--color-surface)" />;
+}
+
+function DailyTrend({ s, qcDays }: { s: Summary; qcDays?: QcDay[] }) {
+  const [showQc, setShowQc] = useState(true);
+  const hasQc = (qcDays?.length ?? 0) > 0;
+  const data = useMemo(() => buildDaily(s.byDate, showQc ? qcDays : undefined), [s.byDate, qcDays, showQc]);
   const [y, setY] = useState<YScale>(defaultYScale);
   const [lines, setLines] = useState<RefLine[]>([]);
   const range = useMemo(() => dataRangeOf(data.flatMap((d) => [d.median, d.movingMedian, d.ewma])), [data]);
@@ -87,12 +107,19 @@ function DailyTrend({ s }: { s: Summary }) {
       <div className="mt-2" />
       <YScaleControls value={y} onChange={setY} dataRange={range} />
       <RefLinesEditor lines={lines} onChange={setLines} />
+      {hasQc && (
+        <div className="flex flex-wrap gap-3 items-center mb-1 text-[0.8571rem] text-muted">
+          <CheckField bare label={t('reportQc.overlay')} checked={showQc} onChange={setShowQc} />
+          {showQc && <span>{t('reportQc.overlayLegend')}</span>}
+        </div>
+      )}
       <div ref={chartRef} style={{ height: 360 }}>
         <ResponsiveContainer>
           <ComposedChart data={data} margin={{ top: 10, right: 20, bottom: 0, left: 0 }}>
             <CartesianGrid strokeDasharray="3 3" />
             <XAxis dataKey="label" fontSize={11} />
             <YAxis fontSize={11} domain={yDomain(y)} allowDataOverflow={!y.auto} />
+            {showQc && hasQc && <YAxis yAxisId="qc" hide domain={[0, 1]} />}
             <ZAxis dataKey="n" range={[25, 220]} name="N" />
             <Tooltip content={<DailyTooltip />} />
             <Legend />
@@ -105,6 +132,7 @@ function DailyTrend({ s }: { s: Summary }) {
             {excluded > 0 && <Scatter dataKey="medianExcl" name={t('report.excluded')} fill="#98a2b3" isAnimationActive={false} />}
             <Line dataKey="movingMedian" name={t('report.movingMedian')} stroke="#dc6803" strokeDasharray="6 4" dot={false} connectNulls isAnimationActive={false} />
             <Line dataKey="ewma" name={t('report.ewmaDaily')} stroke="#12b76a" strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />
+            {showQc && hasQc && <Scatter yAxisId="qc" dataKey="qcY" name={t('reportQc.dayQc')} fill={QC_COLORS.ok} shape={<QcDayDot />} legendType="square" isAnimationActive={false} />}
             <Brush dataKey="label" height={25} stroke="#1570ef" />
           </ComposedChart>
         </ResponsiveContainer>
@@ -216,7 +244,8 @@ function AgeGroupsChart({ groups, manual }: { groups: AgeGroupStat[]; /** Руч
   );
 }
 
-function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
+function ItemView({ report, item }: { report: Report; item: ReportItem }) {
+  const reportId = report.id;
   // stats может быть null (позиция в очереди/выполняется) или неполным объектом — защищаемся от отсутствующих массивов.
   const s = item.stats;
   const byDate = s?.byDate ?? [];
@@ -224,6 +253,12 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
     queryKey: ['report-item', reportId, item.id],
     queryFn: async () => (await api.get<ReportItem>(`/reports/${reportId}/items/${item.id}`)).data,
     enabled: item.status === 'done',
+  });
+  const [qcThr, setQcThr] = useState('2');
+  const qcq = useQuery({
+    queryKey: ['report-qc', reportId, item.id, qcThr],
+    queryFn: async () => (await api.get<ReportQc>(`/reports/${reportId}/qc`, { params: { item_id: item.id, threshold_pct: qcThr } })).data,
+    enabled: item.status === 'done' && report.status === 'done',
   });
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -392,7 +427,9 @@ function ItemView({ reportId, item }: { reportId: number; item: ReportItem }) {
           <DataTable tableId="report.equipment" columns={eqCols} rows={eqList} rowKey={(e) => e.key} fill={false} maxHeight={320} />
         </div>
       )}
-      {byDate.length >= 3 && <DailyTrend s={s} />}
+      {byDate.length >= 3 && <DailyTrend s={s} qcDays={qcq.data?.days} />}
+      <ReportQcPanel r={report} data={qcq.data} error={qcq.error} loading={qcq.isLoading} itemName={item.ageRangeName || t('report.allAges')}
+        threshold={qcThr} onThreshold={(v) => { const n = Number(v); if (n > 0 && n <= 100) setQcThr(String(n)); }} />
       <DataTable tableId="report.days" columns={dayCols} rows={byDate} rowKey={(d) => d.date} fill={false} maxHeight={360} />
     </div>
   );
@@ -493,7 +530,7 @@ export default function ReportDetail() {
               </button>
             ))}
           </div>
-          {item && <ItemView key={item.id} reportId={r.id} item={item} />}
+          {item && <ItemView key={item.id} report={r} item={item} />}
         </>
       )}
     </>

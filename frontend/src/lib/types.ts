@@ -401,3 +401,57 @@ export interface QcRulesResponse {
   rules: WestgardRule[];
   defaults: WestgardRule[];
 }
+
+// ---------- Контроль качества в отчёте за период (Этап 13.4) ----------
+
+export interface QcDay {
+  equipmentId: number;
+  equipmentName: string;
+  day: string;
+  status: QcStatus;
+  rules: string[];
+  levels: number[];
+  n: number;
+}
+
+export interface QcLotChange {
+  equipmentId: number;
+  equipmentName: string;
+  day: string;
+  levelRank: number;
+  seriesId: number;
+  seriesName: string;
+  prevSeriesId: number;
+  prevSeriesName: string;
+}
+
+export type QcVerdict = 'confirmed' | 'patient_only' | 'qc_only' | 'opposite' | 'none' | 'no_qc' | 'no_patients' | 'single';
+
+export interface QcCompareRow {
+  equipmentId: number;
+  equipmentName: string;
+  qcN: number;
+  qcBiasPct: number | null;
+  qcMeanZ: number | null;
+  qcRelPct: number | null;
+  qcStatus: QcStatus;
+  patientN: number;
+  patientMedian: number | null;
+  patientRelPct: number | null;
+  verdict: QcVerdict;
+}
+
+export interface ReportQc {
+  testCode: string;
+  monitored: boolean;
+  from: string;
+  to: string;
+  equipmentId: number | null;
+  thresholdPct: number;
+  points: number;
+  removedN: number;
+  summary: QcSummaryRow[];
+  days: QcDay[];
+  lotChanges: QcLotChange[];
+  comparison: QcCompareRow[];
+}
