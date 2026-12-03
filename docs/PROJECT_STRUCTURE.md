@@ -219,3 +219,15 @@ frontend/src/
   pages/MonitoringBaselineModal.tsx  расчёт базовой линии со страницы карты: период по умолчанию, предупреждение «нет данных после периода»
   pages/MonitoringChartLimits.tsx  панель границ «мин–макс» (М/Ж) для графиков сравнения анализаторов и карты медианы, линии на графике
 ```
+
+## Контроль качества (Этап 13)
+
+```
+backend/
+  migrations/00014_qc_points.sql     таблица qc_points (точки КК из ЛИС), настройка lis_qc_method, вид запроса qc_fetch
+  internal/lis/qc.go                 метод get_lis_qc_data: FetchQC, разбор ответа (строки/числа), QCPoint
+  internal/monitoring/qc.go          сбор КК (ежедневно 7 дней, первичный 30 дней), проверка QCMethod, сводка прибор × уровень
+  internal/monitoring/qc_store.go    UPSERT/выборка qc_points, список тестов КК (только тесты мониторинга)
+  internal/httpapi/qc.go             /api/qc: tests, points, summary, collect (admin)
+mock-lis/qc.go                       имитация get_lis_qc_data: 2 уровня, смена лота каждые 28 дней, сдвиг прибора «BS800.»
+```

@@ -86,7 +86,21 @@ func (s *Server) testLIS(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "lis_connection_failed", "details": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "count": n, "elapsedMs": time.Since(start).Milliseconds()})
+	out := map[string]any{"ok": true, "count": n, "elapsedMs": time.Since(start).Milliseconds()}
+	// Дополнительно проверяем метод данных контроля качества (тот же адрес и ключ) по тестовому коду за последние 7 дней;
+	// его ошибка не делает основную проверку неуспешной, а показывается отдельной строкой.
+	if code := strings.TrimSpace(m["lis_test_code"]); code != "" {
+		to := time.Now()
+		pts, err := cl.FetchQC(ctx, strings.TrimSpace(m["lis_qc_method"]), code, to.AddDate(0, 0, -7), to)
+		out["qcChecked"] = true
+		out["qcOk"] = err == nil
+		out["qcCount"] = len(pts)
+		if err != nil {
+			applog.Warn("lis", "проверка метода контроля качества ЛИС не прошла", "err", err)
+			out["qcError"] = err.Error()
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // testLDAP — проверка подключения и сервисной привязки к LDAP.

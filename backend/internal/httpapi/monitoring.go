@@ -76,7 +76,7 @@ func monErr(w http.ResponseWriter, err error) {
 	case "baseline_insufficient_data", "baseline_zero_sigma":
 		writeErr(w, http.StatusUnprocessableEntity, m)
 		return
-	case "lis_url_not_set":
+	case "lis_url_not_set", "qc_not_supported":
 		writeErr(w, http.StatusBadRequest, m)
 		return
 	}
@@ -160,6 +160,7 @@ func (s *Server) monCreateConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, "создана конфигурация мониторинга", "id", id, "test", in.TestCode)
+	s.qcInitialLoad(uid, in.TestCode)
 	c, err := s.Monitoring.Store().GetConfig(r.Context(), id)
 	if err != nil {
 		monErr(w, err)

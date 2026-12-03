@@ -22,6 +22,7 @@ const SECTIONS: { id: string; defs: Def[]; check?: 'lis' | 'ldap' }[] = [
       { key: 'lis_api_method', kind: 'text', mono: true },
       { key: 'lis_tests_method', kind: 'text', mono: true },
       { key: 'lis_equipment_method', kind: 'text', mono: true },
+      { key: 'lis_qc_method', kind: 'text', mono: true },
       { key: 'lis_timeout_sec', kind: 'number' },
       { key: 'lis_test_code', kind: 'text', mono: true },
     ],

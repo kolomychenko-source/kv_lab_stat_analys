@@ -29,8 +29,12 @@ type LISClient interface {
 // LISFactory создаёт клиент ЛИС по текущим настройкам (адрес/ключ могут меняться во время работы).
 type LISFactory func(ctx context.Context) (LISClient, error)
 
-// ClientAdapter приводит *lis.Client к интерфейсу LISClient.
-type ClientAdapter struct{ C *lis.Client }
+// ClientAdapter приводит *lis.Client к интерфейсам LISClient и QCSource.
+type ClientAdapter struct {
+	C *lis.Client
+	// QCMethod — метод данных контроля (настройка lis_qc_method; пусто — get_lis_qc_data).
+	QCMethod string
+}
 
 func (a ClientAdapter) GetTestStatsBySexAge(ctx context.Context, q lis.Query) (*lis.Response, error) {
 	r, _, err := a.C.Fetch(ctx, q)
@@ -90,6 +94,10 @@ func (s *Service) CollectAll(ctx context.Context) error {
 		ok++
 	}
 	applog.Info(Module, "суточный сбор мониторинга завершён", "date", date.Format("2006-01-02"), "configs", len(cfgs), "ok", ok, "failed", len(errs))
+	// Вместе с результатами — дозагрузка контроля качества (get_lis_qc_data) по тестам мониторинга.
+	if _, err := s.CollectQCDaily(ctx); err != nil {
+		errs = append(errs, fmt.Errorf("контроль качества: %w", err))
+	}
 	return errors.Join(errs...)
 }
 

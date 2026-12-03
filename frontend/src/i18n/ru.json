@@ -1287,5 +1287,13 @@
   "monitoring.dayChartNoAge": "Без возрастной группы",
   "monitoring.dayChartMedian": "Медиана за день",
   "monitoring.dayChartCount": "Результатов: {n}, дней с данными: {days}",
-  "monitoring.dayChartEmpty": "Нет результатов за период"
+  "monitoring.dayChartEmpty": "Нет результатов за период",
+  "settings.key.lis_qc_method": "Метод данных контроля качества",
+  "settings.hint.lis_qc_method": "По умолчанию get_lis_qc_data. Загружается ежедневно вместе с результатами по тестам мониторинга",
+  "settings.checkQcOk": "Метод контроля качества: точек за 7 дней — {n}",
+  "settings.checkQcFail": "Метод контроля качества недоступен",
+  "queryKind.qc_fetch": "Загрузка контроля качества",
+  "error.test_not_monitored": "Тест не входит в мониторинг",
+  "error.qc_not_supported": "Источник ЛИС не поддерживает данные контроля качества",
+  "error.bad_level": "Некорректный уровень контроля"
 }

@@ -1,6 +1,6 @@
 # mock-lis — тестовый API ЛИС
 
-Имитирует `GET /api/v1/query` ЛИС: методы `get_lis_tests`, `get_lis_equipment` (справочник приборов, `OnlyActive`, `Search`) и `get_lis_test_stats_by_sex_age` (с необязательным `EquipmentId` — числовой id прибора из справочника)
+Имитирует `GET /api/v1/query` ЛИС: методы `get_lis_tests`, `get_lis_equipment` (справочник приборов, `OnlyActive`, `Search`), `get_lis_test_stats_by_sex_age` (с необязательным `EquipmentId` — числовой id прибора из справочника) и `get_lis_qc_data` (контроль качества: `TestCode`, `DateFrom`, `DateTo` обязательны, `EquipmentId` необязателен; 2 уровня, 1–2 постановки в день)
 (формат ответа — как в реальной ЛИС). Данные детерминированные (одинаковы при повторных запросах),
 в каждой 4-й ISO-неделе (номер недели кратен 4) значения смещены вверх на ~12 %, чтобы был виден анализ сдвигов.
 

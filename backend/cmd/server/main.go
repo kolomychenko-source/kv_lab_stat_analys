@@ -77,7 +77,7 @@ func main() {
 		if err != nil {
 			return nil, err
 		}
-		return monitoring.ClientAdapter{C: c}, nil
+		return monitoring.ClientAdapter{C: c, QCMethod: strings.TrimSpace(m["lis_qc_method"])}, nil
 	}, loc)
 	// Ежедневный сбор мониторинга выполняется планировщиком в час из настройки monitoring_collect_hour.
 	ss.SetMonitoring(mon, func(ctx context.Context) int {

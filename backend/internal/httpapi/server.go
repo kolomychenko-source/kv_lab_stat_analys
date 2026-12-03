@@ -97,6 +97,7 @@ func (s *Server) Router() http.Handler {
 		r.Delete("/api/ri/studies/{id}", s.deleteRIStudy)
 
 		r.Mount("/api/monitoring", s.monitoringRouter())
+		r.Mount("/api/qc", s.qcRouter())
 
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireAdmin)

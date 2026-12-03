@@ -3,6 +3,7 @@
 //	GET /api/v1/query?method=get_lis_tests&Search=<часть кода или названия>
 //	GET /api/v1/query?method=get_lis_equipment&OnlyActive=1&Search=<часть названия или кода>
 //	GET /api/v1/query?method=get_lis_test_stats_by_sex_age&TestCode=..&AgeFrom=..&AgeTo=..&DateFrom=dd.MM.yyyy&DateTo=dd.MM.yyyy[&Sex=1|2][&EquipmentId=<id прибора>]
+//	GET /api/v1/query?method=get_lis_qc_data&TestCode=..&DateFrom=dd.MM.yyyy&DateTo=dd.MM.yyyy[&EquipmentId=<id прибора>]
 //
 // Данные детерминированные: для каждого теста и дня генерируется один и тот же набор пациентов,
 // поэтому разные возрастные диапазоны — срезы одной выборки. В неделях с номером, кратным 4,
@@ -370,6 +371,15 @@ func handler(apiKey string) http.Handler {
 			code := q.Get("TestCode")
 			// Формат реального KVAPI: {"result_type":"raw_json","data":{...}}
 			writeJSON(w, 200, map[string]any{"result_type": "raw_json", "data": buildStats(findTest(code), code, sex, ageFrom, ageTo, from, to, strings.TrimSpace(q.Get("EquipmentId")))})
+		case "get_lis_qc_data":
+			from, ok1 := parseQCDate(q.Get("DateFrom"))
+			to, ok2 := parseQCDate(q.Get("DateTo"))
+			code := strings.TrimSpace(q.Get("TestCode"))
+			if !ok1 || !ok2 || code == "" || to.Before(from) || to.Sub(from) > 400*24*time.Hour {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad parameters"})
+				return
+			}
+			writeJSON(w, 200, map[string]any{"result_type": "raw_json", "data": buildQC(findTest(code), from, to, strings.TrimSpace(q.Get("EquipmentId")))})
 		default:
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown method"})
 		}

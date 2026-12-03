@@ -1,0 +1,182 @@
+package monitoring
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/lis"
+)
+
+// UpsertQCPoints сохраняет точки контроля теста (ключ — QCPointId). День измерения считается в часовом поясе loc.
+// Код теста берётся из запроса, если ЛИС не вернула TestCode.
+func (s *Store) UpsertQCPoints(ctx context.Context, code string, pts []lis.QCPoint, loc *time.Location) (int, error) {
+	if len(pts) == 0 {
+		return 0, nil
+	}
+	if loc == nil {
+		loc = time.UTC
+	}
+	b := &pgx.Batch{}
+	for _, p := range pts {
+		tc := strings.TrimSpace(p.TestCode)
+		if tc == "" {
+			tc = code
+		}
+		var testID *int64
+		if p.TestID != 0 {
+			id := p.TestID
+			testID = &id
+		}
+		b.Queue(`INSERT INTO qc_points (point_id, series_id, series_name, series_start, series_end, point_index, level_rank,
+			qc_method, equipment_id, equipment_name, test_code, test_id, test_name, measure_date, measure_day, value,
+			target_mean, target_sd, target_cv, z_score, deviation_pct, removed)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::date,$16,$17,$18,$19,$20,$21,$22)
+			ON CONFLICT (point_id) DO UPDATE SET series_id=EXCLUDED.series_id, series_name=EXCLUDED.series_name,
+			series_start=EXCLUDED.series_start, series_end=EXCLUDED.series_end, point_index=EXCLUDED.point_index,
+			level_rank=EXCLUDED.level_rank, qc_method=EXCLUDED.qc_method, equipment_id=EXCLUDED.equipment_id,
+			equipment_name=EXCLUDED.equipment_name, test_code=EXCLUDED.test_code, test_id=EXCLUDED.test_id,
+			test_name=EXCLUDED.test_name, measure_date=EXCLUDED.measure_date, measure_day=EXCLUDED.measure_day,
+			value=EXCLUDED.value, target_mean=EXCLUDED.target_mean, target_sd=EXCLUDED.target_sd,
+			target_cv=EXCLUDED.target_cv, z_score=EXCLUDED.z_score, deviation_pct=EXCLUDED.deviation_pct,
+			removed=EXCLUDED.removed, updated_at=now()`,
+			p.PointID, p.SeriesID, p.SeriesName, p.SeriesStart, p.SeriesEnd, p.PointIndex, p.LevelRank,
+			p.QCMethod, p.EquipmentID, p.EquipmentName, tc, testID, p.TestName, p.MeasureDate,
+			p.MeasureDate.In(loc).Format("2006-01-02"), p.Value, p.TargetMean, p.TargetSD, p.TargetCV, p.ZScore,
+			p.DeviationPct, p.Removed)
+	}
+	br := s.db.SendBatch(ctx, b)
+	defer br.Close()
+	for range pts {
+		if _, err := br.Exec(); err != nil {
+			return 0, err
+		}
+	}
+	return len(pts), nil
+}
+
+// QCFilter — выборка точек контроля.
+type QCFilter struct {
+	TestCode    string
+	From, To    string // YYYY-MM-DD (день измерения), включительно
+	EquipmentID *int64
+	LevelRank   *int
+	Limit       int
+}
+
+// ListQCPoints — точки контроля по фильтру в хронологическом порядке (включая исключённые оператором).
+func (s *Store) ListQCPoints(ctx context.Context, f QCFilter) ([]QCPoint, error) {
+	where := []string{"lower(test_code) = lower($1)"}
+	args := []any{f.TestCode}
+	add := func(cond string, v any) {
+		args = append(args, v)
+		where = append(where, fmt.Sprintf(cond, len(args)))
+	}
+	if f.From != "" {
+		add("measure_day >= $%d::date", f.From)
+	}
+	if f.To != "" {
+		add("measure_day <= $%d::date", f.To)
+	}
+	if f.EquipmentID != nil {
+		add("equipment_id = $%d", *f.EquipmentID)
+	}
+	if f.LevelRank != nil {
+		add("level_rank = $%d", *f.LevelRank)
+	}
+	limit := f.Limit
+	if limit <= 0 || limit > MaxQCPoints {
+		limit = MaxQCPoints
+	}
+	rows, err := s.db.Query(ctx, `SELECT point_id, series_id, series_name, series_start, series_end, point_index, level_rank,
+		qc_method, equipment_id, equipment_name, test_code, COALESCE(test_id, 0), test_name, measure_date,
+		to_char(measure_day, 'YYYY-MM-DD'), value, target_mean, target_sd, target_cv, z_score, deviation_pct, removed
+		FROM qc_points WHERE `+strings.Join(where, " AND ")+
+		fmt.Sprintf(` ORDER BY measure_date, level_rank, point_id LIMIT %d`, limit), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []QCPoint{}
+	for rows.Next() {
+		var p QCPoint
+		if err := rows.Scan(&p.PointID, &p.SeriesID, &p.SeriesName, &p.SeriesStart, &p.SeriesEnd, &p.PointIndex, &p.LevelRank,
+			&p.QCMethod, &p.EquipmentID, &p.EquipmentName, &p.TestCode, &p.TestID, &p.TestName, &p.MeasureDate,
+			&p.MeasureDay, &p.Value, &p.TargetMean, &p.TargetSD, &p.TargetCV, &p.ZScore, &p.DeviationPct, &p.Removed); err != nil {
+			return nil, err
+		}
+		p.MeasureDate = p.MeasureDate.UTC()
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// QCTestStats — число точек и последний день измерения по кодам тестов (ключ — код в нижнем регистре).
+func (s *Store) QCTestStats(ctx context.Context) (map[string]struct {
+	Points int
+	Last   string
+}, error) {
+	rows, err := s.db.Query(ctx, `SELECT lower(test_code), count(*), to_char(max(measure_day), 'YYYY-MM-DD') FROM qc_points GROUP BY 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]struct {
+		Points int
+		Last   string
+	}{}
+	for rows.Next() {
+		var code, last string
+		var n int
+		if err := rows.Scan(&code, &n, &last); err != nil {
+			return nil, err
+		}
+		out[code] = struct {
+			Points int
+			Last   string
+		}{n, last}
+	}
+	return out, rows.Err()
+}
+
+// QCTests — тесты мониторинга (только они показываются в разделе «Контроль качества») со сводкой загруженного контроля.
+func (s *Service) QCTests(ctx context.Context) ([]QCTest, error) {
+	cfgs, err := s.store.ListConfigs(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	st, err := s.store.QCTestStats(ctx)
+	if err != nil {
+		return nil, err
+	}
+	idx := map[string]int{}
+	out := []QCTest{}
+	for _, c := range cfgs {
+		code := strings.TrimSpace(c.TestCode)
+		if code == "" {
+			continue
+		}
+		k := strings.ToLower(code)
+		i, ok := idx[k]
+		if !ok {
+			i = len(out)
+			idx[k] = i
+			name := c.Name
+			if name == "" {
+				name = code
+			}
+			t := QCTest{TestCode: code, Name: name, ConfigIDs: []int{}, GroupID: c.GroupID}
+			if v, ok := st[k]; ok {
+				t.Points = v.Points
+				last := v.Last
+				t.LastMeasure = &last
+			}
+			out = append(out, t)
+		}
+		out[i].ConfigIDs = append(out[i].ConfigIDs, c.ID)
+	}
+	return out, nil
+}

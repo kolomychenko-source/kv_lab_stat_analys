@@ -77,6 +77,9 @@ export function CheckButton({ run, label }: { run: () => Promise<CheckResult>; l
           {res.details ? ` — ${res.details}` : ''}
         </span>
       )}
+      {res && res.ok && res.qcChecked && (res.qcOk
+        ? <span className="tag-ok">{t('settings.checkQcOk', { n: res.qcCount ?? 0 })}</span>
+        : <span className="text-[0.9286rem] text-danger">{t('settings.checkQcFail')}{res.qcError ? ` — ${res.qcError}` : ''}</span>)}
       {err != null && <span className="text-[0.9286rem] text-danger">{errText(err)}</span>}
     </div>
   );

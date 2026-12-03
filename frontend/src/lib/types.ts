@@ -64,7 +64,11 @@ export interface Schedule {
   isActive: boolean; nextRunAt: string | null; lastRunAt: string | null; lastStatus: string; lastReportId: number | null; createdAt: string;
 }
 export interface SettingItem { key: string; value: string; isSecret: boolean; isSet: boolean }
-export interface CheckResult { ok: boolean; error?: string; details?: string; elapsedMs?: number; count?: number }
+export interface CheckResult {
+  ok: boolean; error?: string; details?: string; elapsedMs?: number; count?: number;
+  /** Проверка метода контроля качества ЛИС (только для проверки ЛИС). */
+  qcChecked?: boolean; qcOk?: boolean; qcCount?: number; qcError?: string;
+}
 export interface LisTest { lisId: number; code: string; name: string; unit: string; removed: boolean; inCatalog: boolean }
 export interface ImportResult { inserted: number; updated: number; skipped: number }
 

@@ -278,6 +278,8 @@
 | `lis_api_key` | Ключ API ЛИС (секрет) |
 | `lis_api_method` | Метод получения статистики (по умолчанию `get_lis_test_stats_by_sex_age`) |
 | `lis_tests_method` | Метод поиска тестов (по умолчанию `get_lis_tests`) |
+| `lis_equipment_method` | Метод справочника приборов (по умолчанию `get_lis_equipment`) |
+| `lis_qc_method` | Метод данных контроля качества (по умолчанию `get_lis_qc_data`); блок «API ЛИС» в Настройках |
 | `lis_timeout_sec` | Таймаут запроса к ЛИС в секундах |
 | `ldap_enabled` | Включить аутентификацию через LDAP |
 | `ldap_host`, `ldap_port`, `ldap_use_tls` | Параметры подключения к LDAP |
@@ -294,7 +296,9 @@
 ### POST /api/admin/settings/test-lis
 Проверить соединение с API ЛИС.
 
-**Ответ 200:** `{ "ok": true/false, "elapsedMs": N, "count": N, "error": "..." }`
+**Ответ 200:** `{ "ok": true/false, "elapsedMs": N, "count": N, "error": "...", "qcChecked": bool, "qcOk": bool, "qcCount": N, "qcError": "..." }`
+
+Если задан `lis_test_code`, дополнительно проверяется метод `lis_qc_method` за последние 7 дней (`qc*`). Ошибка метода КК не делает основную проверку неуспешной.
 
 ### POST /api/admin/settings/test-ldap
 Проверить соединение с LDAP.
@@ -552,6 +556,27 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 | `lis_url_not_set` | 400 | Не задан адрес API ЛИС |
 | `lis_request_failed` | 502 | Ошибка обращения к ЛИС (`details` — текст ошибки) |
 
+## Контроль качества (/api/qc)
+
+Данные контроля качества из ЛИС (метод `lis_qc_method`, по умолчанию `get_lis_qc_data`). Хранятся в таблице `qc_points`
+(ключ — `pointId` из ЛИС, повторная загрузка обновляет точки без дублей). Сбор: ежедневно вместе с мониторингом — последние
+7 дней (включая сегодня) по каждому тесту из конфигураций мониторинга; при создании конфигурации — первичная загрузка за 30 дней.
+Каждый запрос к ЛИС пишется в статистику запросов (вид `qc_fetch`). Доступны только тесты из мониторинга.
+
+| Метод | Права | Описание |
+|---|---|---|
+| GET /api/qc/tests | все | Тесты мониторинга: `[{testCode, name, configIds, groupId, points, lastMeasure}]` |
+| GET /api/qc/points | все | Точки контроля в хронологическом порядке, включая исключённые (`removed=true`) |
+| GET /api/qc/summary | все | Сводка прибор × уровень: `[{equipmentId, equipmentName, levelRank, n, removedN, mean, sd, cv, targetMean, targetSd, biasPct, meanZ, lastMeasure, seriesIds}]`; исключённые точки учитываются только в `removedN` |
+| POST /api/qc/collect | admin | Загрузка за период в фоне: `{"from":"2026-11-01","to":"2026-12-03","testCode":"10-D"}` (`testCode` необязателен — все тесты мониторинга). Ответ 202 |
+
+Параметры `points`/`summary`: `test_code` (обязателен), `from`, `to` (yyyy-MM-dd), `equipment_id`, `level` (1..n).
+Точка: `{pointId, seriesId, seriesName, seriesStart, seriesEnd, pointIndex, levelRank, qcMethod, equipmentId, equipmentName,
+testCode, testId, testName, measureDate, measureDay, value, targetMean, targetSd, targetCv, zScore, deviationPct, removed}`.
+
+Ошибки: 400 `test_code_required`, `bad_date`, `bad_period`, `period_too_long`, `bad_equipment`, `bad_level`, `bad_json`;
+404 `test_not_monitored` — тест не входит в мониторинг; 400 `qc_not_supported`.
+
 ## Экспорт журнала для КВАНИТОРИГ
 
 ### Управление (только admin)
@@ -593,6 +618,9 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 | `bad_min_daily_n` | 400 | Некорректный minDailyN |
 | `bad_age_groups` / `age_groups_overlap` | 400 | Некорректные или пересекающиеся возрастные группы исследования РИ |
 | `bad_test_code` | 400 | Не указан код теста |
+| `test_not_monitored` | 404 | Тест не входит в мониторинг (раздел КК) |
+| `bad_level` | 400 | Некорректный уровень контроля |
+| `qc_not_supported` | 400 | Источник данных не поддерживает контроль качества |
 | `internal_error` | 500 | Внутренняя ошибка сервера |
 
 ## Методы API ЛИС
@@ -603,6 +631,16 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 Справочник приборов. **URL:** `GET /api/v1/query?method=get_lis_equipment&OnlyActive=1&Search=`
 
 **Ответ:** массив `[{id (int64), code, name, model, producer, removed (0/1), disabled (0/1)}]`; принимаются также обёртки `{"result_type":"raw_json","data":[...]}` и `[{"result":"<json-строка>"}]`, текстовый префикс перед JSON.
+
+### get_lis_qc_data
+Данные контроля качества по тесту. **URL:** `GET /api/v1/query?method=get_lis_qc_data&TestCode=10-D&DateFrom=01.11.2026&DateTo=03.12.2026`
+
+`TestCode` обязателен. Формат дат `dd.MM.yyyy` принят по аналогии с другими методами (на реальном KVAPI не подтверждён; mock-lis принимает также `yyyy-MM-dd`).
+
+**Ответ:** `{"result_type":"raw_json","data":[...]}` (принимаются те же обёртки, что у других методов). Элемент:
+`QCPointId, QCTestSeriesId, QCTestSeriesName, SeriesStart, SeriesEnd, PointIndex, LevelRank, QCMethod, EquipmentId, EquipmentName,
+TestCode, TestId, TestName, MeasureDate, MeasuredValue, TargetMean, TargetSD, TargetCV, ZScore, DeviationFromTargetPct, IsRemoved`. ID могут
+приходить строками, числа — строками или числами. Расхождение `QCMethod` с числом уровней пишется в журнал предупреждением.
 
 ### get_lis_test_stats_by_sex_age
 Возвращает статистику результатов пациентов по тесту, полу и возрасту.
