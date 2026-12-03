@@ -6,7 +6,8 @@ import {
   ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis,
 } from 'recharts';
 import {
-  AlertTriangle, ArrowLeft, Check, CheckCheck, ChevronDown, ChevronRight, FolderTree, Info, Pencil, Plus, Settings2, Trash2,
+  AlertTriangle, ArrowLeft, Check, CheckCheck, ChevronDown, ChevronRight, Filter, FolderTree, Info, PanelRightClose, PanelRightOpen, Pencil, Plus,
+  Settings2, Trash2, X,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import type {
@@ -52,6 +53,26 @@ const hintTitle = (label: string, hint: string) => (
   <span className="inline-flex items-center gap-1">{label}<span title={hint} className="text-muted cursor-help"><Info className="w-3 h-3" /></span></span>
 );
 const alertTag = (a: string) => (a === 'low_n' ? 'tag-muted' : a.endsWith('_neg') || a.endsWith('_low') || a.endsWith('_down') ? 'tag-low' : 'tag-high');
+
+/** Фильтр строк таблицы по датам (внутри применённого периода) — для панели над DataTable. */
+interface DateRange { from: string; to: string }
+const NO_RANGE: DateRange = { from: '', to: '' };
+const inRange = (d: string, r: DateRange) => (!r.from || d >= r.from) && (!r.to || d <= r.to);
+function TableDateFilter({ value, onChange, min, max }: { value: DateRange; onChange: (r: DateRange) => void; min: string; max: string }) {
+  return (
+    <span className="inline-flex items-center gap-1 flex-wrap" title={t('monitoring.tableDatesHint')}>
+      <span className="text-[0.8571rem] text-muted">{t('monitoring.tableDates')}:</span>
+      <input type="date" className="input w-auto h-[32px]" aria-label={t('monitoring.tableDateFrom')} title={t('monitoring.tableDateFrom')}
+        value={value.from} min={min} max={value.to || max} onChange={(e) => onChange({ ...value, from: e.target.value })} />
+      <span className="text-muted">—</span>
+      <input type="date" className="input w-auto h-[32px]" aria-label={t('monitoring.tableDateTo')} title={t('monitoring.tableDateTo')}
+        value={value.to} min={value.from || min} max={max} onChange={(e) => onChange({ ...value, to: e.target.value })} />
+      {(value.from || value.to) && (
+        <button type="button" className="btn-icon" title={t('common.reset')} aria-label={t('common.reset')} onClick={() => onChange(NO_RANGE)}><X className="icon-sm" /></button>
+      )}
+    </span>
+  );
+}
 
 /** Точка графика: суточная статистика + вычисленные поля. */
 interface Point {
@@ -360,6 +381,8 @@ function RawValuesBlock({ cfg, from, to, age, ageNames, equipmentId, eqLabel, en
     })).data ?? [],
   });
   const rows = raw.data ?? [];
+  const [range, setRange] = useState<DateRange>(NO_RANGE);
+  const tableRows = useMemo(() => (range.from || range.to ? rows.filter((r) => inRange(r.statDate.slice(0, 10), range)) : rows), [rows, range]);
   const bySex = useMemo(() => ['M', 'F'].map((sx) => ({ sex: sx, rows: rows.filter((r) => r.sex === sx) })).filter((g) => g.rows.length > 0), [rows]);
   const cols: Column<MonitoringRawValue>[] = [
     { key: 'date', title: t('monitoring.colDate'), value: (r) => r.statDate.slice(0, 10), render: (r) => fmtDate(r.statDate) },
@@ -392,8 +415,9 @@ function RawValuesBlock({ cfg, from, to, age, ageNames, equipmentId, eqLabel, en
             ))}
           </div>
           {rows.length >= RAW_LIMIT && <span className="tag-low w-fit">{t('monitoring.rawTruncated', { n: RAW_LIMIT })}</span>}
-          <DataTable tableId="monitoring.raw" columns={cols} rows={rows} rowKey={(r) => r.id} loading={raw.isLoading} pageSize={RAW_PAGE}
-            empty={t('monitoring.rawValuesEmpty')} fill={false} maxHeight={520} />
+          <DataTable tableId="monitoring.raw" columns={cols} rows={tableRows} rowKey={(r) => r.id} loading={raw.isLoading} pageSize={RAW_PAGE}
+            empty={t('monitoring.rawValuesEmpty')} fill={false} maxHeight={520}
+            toolbar={<TableDateFilter value={range} onChange={setRange} min={from} max={to} />} />
         </>
       )}
     </div>
@@ -450,6 +474,8 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
   const [from, setFrom] = useState(daysAgo(60));
   const [to, setTo] = useState(daysAgo(0));
   const [applied, setApplied] = useState({ age: 'all', from: daysAgo(60), to: daysAgo(0) });
+  const pending = age !== applied.age || from !== applied.from || to !== applied.to;
+  const [filtersCollapsed, setFiltersCollapsed] = useUiPref<boolean>('monitoring.filtersCollapsed', false);
 
   // Пол в запрос не передаём: для «оба пола» сервер хранит отдельные ряды M и F, делим на клиенте
   const stats = useQuery({
@@ -574,7 +600,9 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
   });
 
   // Таблица по дням: по умолчанию новые сверху; сортировка, фильтры и страницы — в DataTable
-  const tableRows = useMemo(() => [...allPoints].sort((p, q) => q.x - p.x || p.sex.localeCompare(q.sex)), [allPoints]);
+  const [dayRange, setDayRange] = useState<DateRange>(NO_RANGE);
+  const tableRows = useMemo(() => allPoints.filter((p) => inRange(p.date, dayRange))
+    .sort((p, q) => q.x - p.x || p.sex.localeCompare(q.sex)), [allPoints, dayRange]);
   const [open, setOpen] = useState(SECTIONS_DEFAULT);
   const toggle = (k: SectionKey) => setOpen((o) => ({ ...o, [k]: !o[k] }));
 
@@ -715,55 +743,8 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
     )
   );
 
-  return (
-    <div className="grid gap-4">
-      <PageHeader
-        title={cfg.name || cfg.testCode}
-        sub={<>
-          {cfg.name && <span className="font-mono text-[0.8571rem] mr-2">{cfg.testCode}</span>}
-          {`${t('monitoring.sex')}: ${sexText(cfg.sex)} · ${t('monitoring.ageRanges')}: ${ageNames} · ${t('monitoring.equipment')}: ${eqName}`}
-          {groupName ? ` · ${t('monitoring.group')}: ${groupName}` : ''}
-          {cfg.active ? '' : ` · ${t('monitoring.inactive')}`}
-        </>}
-        actions={<>
-          <button className="btn-secondary" onClick={onBack}><ArrowLeft className="icon-sm" />{t('monitoring.back')}</button>
-          {isAdmin && <button className="btn-secondary" onClick={onEdit}><Pencil className="icon-sm" />{t('monitoring.editConfig')}</button>}
-        </>}
-      />
-
-      <div className="panel">
-        <div className={`form-grid ${showEqSelect ? 'grid-cols-6' : 'grid-cols-5'}`}>
-          <Field label={t('monitoring.sex')}><input className="input" disabled value={sexText(cfg.sex)} /></Field>
-          {showEqSelect && (
-            <Field label={t('monitoring.equipment')} hint={t('monitoring.equipSelectHint')}>
-              <select className="input" value={eqEff} onChange={(e) => setEqSel(Number(e.target.value))}>
-                {devices.map((d) => <option key={d.id} value={d.id}>{eqLabel(d.id, d.name)}</option>)}
-                {hasCombined && <option value={0}>{t('monitoring.equipCombinedOption')}</option>}
-              </select>
-            </Field>
-          )}
-          <Field label={t('monitoring.ageRangeFilter')}>
-            <select className="input" value={age} onChange={(e) => setAge(e.target.value)}>
-              <option value="all">{t('monitoring.ageRangeAggregate')}</option>
-              {filterRanges.map((r) => <option key={r.id} value={String(r.id)}>{r.name}</option>)}
-            </select>
-          </Field>
-          <Field label={t('monitoring.dateFrom')}><input type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
-          <Field label={t('monitoring.dateTo')}><input type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
-          <ActionField>
-            <button className="btn" disabled={!from || !to || from > to} onClick={() => setApplied({ age, from, to })}>{t('monitoring.apply')}</button>
-          </ActionField>
-        </div>
-      </div>
-
-      <Tabs<TabKey> value={tab} onChange={setTab} className=""
-        items={[
-          { key: 'control', label: t('monitoring.tabControl'), badge: openN > 0 ? <span className={openCritical > 0 ? 'tag-high' : 'tag-low'}>{openN}</span> : undefined },
-          { key: 'events', label: t('monitoring.tabEvents'), badge: <span className="tag-muted">{(events.data ?? []).length}</span> },
-          { key: 'raw', label: t('monitoring.tabRaw') },
-        ]} />
-      <ErrorBox error={stats.error || alerts.error || events.error || ackMany.error || ack.error} />
-
+  const mainContent = (
+    <>
       {tab === 'control' && <>
         {openN > 0 && (
           <div className="flex items-center gap-3 flex-wrap rounded-[9px] px-4 py-3 bg-danger-soft text-danger">
@@ -903,7 +884,8 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
         {/* 6. Таблица по дням */}
         <Section title={t('monitoring.statTableTitle')} count={tableRows.length} open={open.days} onToggle={() => toggle('days')}>
           <DataTable tableId="monitoring.days" columns={dayCols} rows={tableRows} rowKey={(p) => `${p.date}-${p.sex}`} loading={loading}
-            pageSize={PAGE} empty={t('monitoring.noStats')} fill={false} maxHeight={520} />
+            pageSize={PAGE} empty={t('monitoring.noStats')} fill={false} maxHeight={520}
+            toolbar={<TableDateFilter value={dayRange} onChange={setDayRange} min={applied.from} max={applied.to} />} />
         </Section>
       </>}
 
@@ -953,6 +935,79 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
             ageNames={ageNameMap} equipmentId={eqKey ?? undefined} eqLabel={eqLabel} enabled={tab === 'raw'} />
         </div>
       )}
+    </>
+  );
+
+  return (
+    <div className="grid gap-4">
+      <PageHeader
+        title={cfg.name || cfg.testCode}
+        sub={<>
+          {cfg.name && <span className="font-mono text-[0.8571rem] mr-2">{cfg.testCode}</span>}
+          {`${t('monitoring.sex')}: ${sexText(cfg.sex)} · ${t('monitoring.ageRanges')}: ${ageNames} · ${t('monitoring.equipment')}: ${eqName}`}
+          {groupName ? ` · ${t('monitoring.group')}: ${groupName}` : ''}
+          {cfg.active ? '' : ` · ${t('monitoring.inactive')}`}
+        </>}
+        actions={<>
+          <button className="btn-secondary" onClick={onBack}><ArrowLeft className="icon-sm" />{t('monitoring.back')}</button>
+          {isAdmin && <button className="btn-secondary" onClick={onEdit}><Pencil className="icon-sm" />{t('monitoring.editConfig')}</button>}
+        </>}
+      />
+
+      <div className="flex flex-col lg:flex-row gap-4 items-stretch lg:items-start">
+      <div className="flex-1 min-w-0 grid gap-4 content-start">
+      <Tabs<TabKey> value={tab} onChange={setTab} className=""
+        items={[
+          { key: 'control', label: t('monitoring.tabControl'), badge: openN > 0 ? <span className={openCritical > 0 ? 'tag-high' : 'tag-low'}>{openN}</span> : undefined },
+          { key: 'events', label: t('monitoring.tabEvents'), badge: <span className="tag-muted">{(events.data ?? []).length}</span> },
+          { key: 'raw', label: t('monitoring.tabRaw') },
+        ]} />
+      <ErrorBox error={stats.error || alerts.error || events.error || ackMany.error || ack.error} />
+      {mainContent}
+      </div>
+
+      {/* Панель фильтров справа: прилипает при прокрутке, сворачивается (состояние — в профиле пользователя) */}
+      {filtersCollapsed ? (
+        <aside className="order-first lg:order-none lg:sticky lg:top-0 shrink-0">
+          <button type="button" className="btn-secondary lg:flex-col lg:h-auto lg:py-3 lg:px-2 w-full lg:w-auto" title={t('monitoring.filtersExpand')}
+            aria-label={t('monitoring.filtersExpand')} onClick={() => setFiltersCollapsed(false)}>
+            <PanelRightOpen className="icon-sm" />
+            <Filter className="icon-sm" />
+            {pending && <span className="inline-block w-2 h-2 rounded-full bg-danger" title={t('monitoring.filtersPending')} />}
+          </button>
+        </aside>
+      ) : (
+        <aside className="panel order-first lg:order-none lg:sticky lg:top-0 shrink-0 w-full lg:w-[260px] lg:max-h-[calc(100vh-90px)] lg:overflow-y-auto">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <span className="h2 m-0 inline-flex items-center gap-2"><Filter className="icon-sm" />{t('monitoring.filtersTitle')}</span>
+            <button type="button" className="btn-icon" title={t('monitoring.filtersCollapse')} aria-label={t('monitoring.filtersCollapse')}
+              onClick={() => setFiltersCollapsed(true)}><PanelRightClose className="icon-sm" /></button>
+          </div>
+        <div className="grid gap-3">
+          <Field label={t('monitoring.sex')}><input className="input" disabled value={sexText(cfg.sex)} /></Field>
+          {showEqSelect && (
+            <Field label={t('monitoring.equipment')} hint={t('monitoring.equipSelectHint')}>
+              <select className="input" value={eqEff} onChange={(e) => setEqSel(Number(e.target.value))}>
+                {devices.map((d) => <option key={d.id} value={d.id}>{eqLabel(d.id, d.name)}</option>)}
+                {hasCombined && <option value={0}>{t('monitoring.equipCombinedOption')}</option>}
+              </select>
+            </Field>
+          )}
+          <Field label={t('monitoring.ageRangeFilter')}>
+            <select className="input" value={age} onChange={(e) => setAge(e.target.value)}>
+              <option value="all">{t('monitoring.ageRangeAggregate')}</option>
+              {filterRanges.map((r) => <option key={r.id} value={String(r.id)}>{r.name}</option>)}
+            </select>
+          </Field>
+          <Field label={t('monitoring.dateFrom')}><input type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+          <Field label={t('monitoring.dateTo')}><input type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+          {pending && <span className="text-[0.8571rem] text-warning">{t('monitoring.filtersPending')}</span>}
+          <button className="btn w-full justify-center" disabled={!from || !to || from > to}
+            onClick={() => { setApplied({ age, from, to }); setDayRange(NO_RANGE); }}>{t('monitoring.apply')}</button>
+        </div>
+        </aside>
+      )}
+      </div>
     </div>
   );
 }

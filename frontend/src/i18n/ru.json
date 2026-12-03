@@ -1236,5 +1236,13 @@
   "monitoring.baselineStatus_insufficient": "мало данных ({days} дн. с N ≥ min N, нужно ≥ 5)",
   "monitoring.baselineStatus_zero_sigma": "нулевой разброс (σ = 0)",
   "monitoring.baselineStatus_ok": "рассчитана",
-  "monitoring.baselineNeedRecalc": "Данных достаточно (в периоде отображения). Пересчитайте базовую линию в настройках конфигурации, выбрав период стабильной работы анализатора: в периоде расчёта у серии должно быть ≥ 5 дней с N ≥ min N."
+  "monitoring.baselineNeedRecalc": "Данных достаточно (в периоде отображения). Пересчитайте базовую линию в настройках конфигурации, выбрав период стабильной работы анализатора: в периоде расчёта у серии должно быть ≥ 5 дней с N ≥ min N.",
+  "monitoring.filtersTitle": "Фильтры",
+  "monitoring.filtersCollapse": "Свернуть панель фильтров",
+  "monitoring.filtersExpand": "Показать панель фильтров",
+  "monitoring.filtersPending": "Есть неприменённые изменения",
+  "monitoring.tableDates": "Даты в таблице",
+  "monitoring.tableDatesHint": "Фильтр строк таблицы внутри выбранного периода. Графики и расчёты не меняются.",
+  "monitoring.tableDateFrom": "Дата в таблице: с",
+  "monitoring.tableDateTo": "Дата в таблице: по"
 }
