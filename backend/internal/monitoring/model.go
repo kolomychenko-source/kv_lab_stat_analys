@@ -255,4 +255,20 @@ type BaselineResult struct {
 	Saved      int                    `json:"saved"`
 	Recomputed int                    `json:"recomputed"`
 	Series     []BaselineSeriesResult `json:"series"`
+	// LastDataDate — последняя дата собранной суточной статистики конфигурации ("" — данных нет).
+	LastDataDate string `json:"lastDataDate"`
+	// Warning — предупреждение: WarnNoDataAfterPeriod, если после конца периода нет собранных дней
+	// (CUSUM/EWMA будут накапливаться только по новым дням).
+	Warning string `json:"warning,omitempty"`
+}
+
+// WarnNoDataAfterPeriod — после периода базовой линии нет собранных суточных данных.
+const WarnNoDataAfterPeriod = "no_data_after_period"
+
+// afterPeriodWarning возвращает WarnNoDataAfterPeriod, если последняя собранная дата не позже конца периода.
+func afterPeriodWarning(lastDataDate, to string) string {
+	if lastDataDate == "" || lastDataDate <= to {
+		return WarnNoDataAfterPeriod
+	}
+	return ""
 }

@@ -434,9 +434,13 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
   ```json
   {"configId":1, "from":"2026-10-01", "to":"2026-10-31", "saved":6, "recomputed":6,
    "series":[{"sex":"M","ageRangeId":null,"equipmentId":67097919,"equipmentName":"Mindray BS800",
-              "days":28,"target":5.41,"sigma":0.08,"status":"ok"}]}
+              "days":28,"target":5.41,"sigma":0.08,"status":"ok"}],
+   "lastDataDate":"2026-12-02"}
   ```
   `status`: `ok` — сохранена; `insufficient` — меньше 5 суток с `n ≥ minN`; `zero_sigma` — σ = 0. 422, если не сохранена ни одна серия.
+  `lastDataDate` — последняя дата собранной суточной статистики конфигурации (`""` — данных нет). `warning: "no_data_after_period"`
+  (поле есть только при предупреждении) — после `to` собранных дней нет: CUSUM/EWMA будут накапливаться только по новым дням.
+  CUSUM сохранённых серий по дату `to` включительно обнуляется (внутри базового периода CUSUM не накапливается).
 - `GET /api/monitoring/configs/{id}/series` (все) — серии с данными: `[{sex, ageRangeId, equipmentId, equipmentName, firstDate,
   lastDate, points, totalN, baseline}]`; `baseline` — `null` или `{configId, sex, ageRangeId, equipmentId, equipmentName,
   baselineStart, baselineEnd, target, sigma, days, updatedAt}`.

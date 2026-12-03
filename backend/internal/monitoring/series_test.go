@@ -155,3 +155,17 @@ func TestChainRecompute(t *testing.T) {
 		prev = append([]DailyStat{r.Stat}, prev...)
 	}
 }
+
+func TestAfterPeriodWarning(t *testing.T) {
+	cases := []struct{ last, to, want string }{
+		{"", "2026-11-30", WarnNoDataAfterPeriod},
+		{"2026-11-30", "2026-11-30", WarnNoDataAfterPeriod},
+		{"2026-11-01", "2026-11-30", WarnNoDataAfterPeriod},
+		{"2026-12-01", "2026-11-30", ""},
+	}
+	for _, c := range cases {
+		if got := afterPeriodWarning(c.last, c.to); got != c.want {
+			t.Errorf("afterPeriodWarning(%q,%q)=%q, want %q", c.last, c.to, got, c.want)
+		}
+	}
+}

@@ -6,7 +6,7 @@ import {
   ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis,
 } from 'recharts';
 import {
-  AlertTriangle, ArrowLeft, Check, CheckCheck, ChevronDown, ChevronRight, Filter, Info, PanelRightClose, PanelRightOpen, Pencil, Plus,
+  AlertTriangle, ArrowLeft, Calculator, Check, CheckCheck, ChevronDown, ChevronRight, Filter, Info, PanelRightClose, PanelRightOpen, Pencil, Plus,
   Trash2, X,
 } from 'lucide-react';
 import { api } from '../lib/api';
@@ -25,6 +25,7 @@ import { useUiPref } from '../lib/prefs';
 import { dataRangeOf, defaultYScale, usePan, useWheelZoom, YScale, YScaleControls, yDomain } from '../components/ChartControls';
 import { useLisEquipment } from '../components/EquipmentPicker';
 import MonitoringConfigModal, { useMonitoringGroups } from './MonitoringConfig';
+import MonitoringBaselineModal from './MonitoringBaselineModal';
 import MonitoringTree, { nodeOf, type TreeNode } from './MonitoringTree';
 
 // Цвета графиков
@@ -232,9 +233,36 @@ function RangeChart({ points, events }: { points: Point[]; events: MonitoringEve
   );
 }
 
-function CusumChart({ points, cfg, events }: { points: Point[]; cfg: MonitoringConfig; events: MonitoringEvent[] }) {
+/**
+ * Подсказка над картой серии, когда CUSUM/EWMA-тревоги не могут копиться: нет базовой линии (μ₀, σ) или
+ * в отображаемых данных нет дней после конца базового периода. Кнопка открывает расчёт базовой линии.
+ */
+function BaselineNotice({ baseline, points, onCreate }: { baseline: MonitoringSeriesBaseline | null; points: Point[]; onCreate?: () => void }) {
+  const last = points[points.length - 1]?.date;
+  const noBaseline = !baseline || !(baseline.sigma > 0);
+  const end = baseline?.baselineEnd?.slice(0, 10) ?? '';
+  const noAfter = !noBaseline && !!last && end >= last;
+  if (!noBaseline && !noAfter) return null;
+  return (
+    <div className="grid gap-2 rounded-[9px] px-3 py-2 bg-subtle text-[0.8571rem]">
+      <span className="tag-low w-fit">{noBaseline ? t('monitoring.baselineNotSet') : t('monitoring.cusumNoAfterTag')}</span>
+      <span className="sub">{noBaseline ? t('monitoring.cusumNoBaselineText') : t('monitoring.cusumNoAfterText', { date: fmtDate(end) })}</span>
+      {onCreate ? (
+        <button type="button" className="btn-secondary btn-sm w-fit" onClick={onCreate}>
+          <Calculator className="icon-sm" />{noBaseline ? t('monitoring.baselineCreate') : t('monitoring.baselineChangePeriod')}
+        </button>
+      ) : <span className="text-muted">{t('monitoring.baselineAskAdmin')}</span>}
+    </div>
+  );
+}
+
+function CusumChart({ points, cfg, events, baseline }: { points: Point[]; cfg: MonitoringConfig; events: MonitoringEvent[]; baseline: MonitoringSeriesBaseline | null }) {
   // CUSUM на сервере считается по z-оценкам (в единицах σ) — порог ±h без пересчёта
   const data = useMemo(() => points.map((p) => ({ ...p, cusumNegPlot: -p.cusumNeg })), [points]);
+  // Базовый период: внутри него CUSUM не накапливается (это эталон), отсчёт — со следующего дня
+  const x0 = points[0]?.x, x1 = points[points.length - 1]?.x;
+  const bl = baseline && x0 != null && x1 != null
+    ? { a: Math.max(dayMs(baseline.baselineStart), x0), b: Math.min(dayMs(baseline.baselineEnd), x1) } : null;
   return (
     <div style={{ height: 280 }}>
       <ResponsiveContainer>
@@ -249,6 +277,8 @@ function CusumChart({ points, cfg, events }: { points: Point[]; cfg: MonitoringC
           <ReferenceLine y={cfg.cusumH} stroke={C.alert} strokeDasharray="6 4" label={{ value: `${t('monitoring.legendCusumThreshold')} +${fmt(cfg.cusumH, 1)}`, position: 'insideTopRight', fontSize: 10, fill: C.alert }} />
           <ReferenceLine y={-cfg.cusumH} stroke={C.alert} strokeDasharray="6 4" label={{ value: `−${fmt(cfg.cusumH, 1)}`, position: 'insideBottomRight', fontSize: 10, fill: C.alert }} />
           <ReferenceLine y={0} stroke={C.target} />
+          {bl && bl.a <= bl.b && <ReferenceArea x1={bl.a} x2={bl.b} fill={C.event} fillOpacity={0.08} ifOverflow="hidden"
+            label={{ value: t('monitoring.baselinePeriodArea'), position: 'insideTopLeft', fontSize: 10, fill: C.event }} />}
           {eventLines(events)}
           <Line dataKey="cusumPos" name={t('monitoring.legendCusumPos')} stroke={C.pos} strokeWidth={1.5} dot={false} isAnimationActive={false} />
           <Line dataKey="cusumNegPlot" name={t('monitoring.legendCusumNeg')} stroke={C.neg} strokeWidth={1.5} dot={false} isAnimationActive={false} />
@@ -435,6 +465,30 @@ const SECTIONS_DEFAULT: Record<SectionKey, boolean> = {
 /** Цвета линий анализаторов на графике сравнения. */
 const EQ_COLORS = ['#1570ef', '#f79009', '#12b76a', '#d92d20', '#7847c7', '#0e9384', '#c11574', '#6172f3'];
 
+/** Подсказка графика сравнения: по каждому анализатору — суточная медиана и N за этот день. */
+function CompareTooltip({ active, payload, label, minN }: {
+  active?: boolean; label?: number; minN: number;
+  payload?: { dataKey?: unknown; name?: string; value?: number | null; color?: string; payload: Record<string, number | null> }[];
+}) {
+  if (!active || !payload?.length) return null;
+  const row = payload[0].payload;
+  return (
+    <div className="card px-3 py-2 text-[0.8571rem] grid gap-0.5">
+      <b>{fmtDate(msDay(Number(label)))}</b>
+      <span className="text-muted">{t('monitoring.compareTooltipTitle')}</span>
+      {payload.map((p) => {
+        const n = row[`${String(p.dataKey)}__n`];
+        return (
+          <span key={String(p.dataKey)} style={{ color: p.color }}>
+            {p.name}: <b>{fmt(p.value ?? null, 3)}</b>
+            {n != null && <span className="text-muted"> · N = {n}{n < minN ? ` (< ${minN})` : ''}</span>}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 /** Строка сравнения анализаторов (одна серия: пол × анализатор в выбранной возрастной группе). */
 interface CompareRow {
   key: string; sex: string; eq: number | null; days: number; n: number; median: number | null; dev: number | null;
@@ -604,6 +658,8 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
   const tableRows = useMemo(() => allPoints.filter((p) => inRange(p.date, dayRange))
     .sort((p, q) => q.x - p.x || p.sex.localeCompare(q.sex)), [allPoints, dayRange]);
   const [open, setOpen] = useState(SECTIONS_DEFAULT);
+  const [blModal, setBlModal] = useState(false);
+  const openBl = isAdmin ? () => setBlModal(true) : undefined;
   const toggle = (k: SectionKey) => setOpen((o) => ({ ...o, [k]: !o[k] }));
 
   const eqName = cfg.equipmentId ? eqLabel(cfg.equipmentId) : t('monitoring.allEquipment');
@@ -635,6 +691,7 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
         const d = dayMs(p.statDate.slice(0, 10));
         const o = byDay.get(d) ?? { x: d };
         o[x.key] = p.n >= cfg.minN ? p.median : null;
+        o[`${x.key}__n`] = p.n;
         byDay.set(d, o);
       }));
       return { sex: sx, items, ref, chart: [...byDay.values()].sort((a, b) => (a.x as number) - (b.x as number)) };
@@ -779,8 +836,9 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
         {!hasBaseline && (
           <div className="panel flex items-center gap-3 flex-wrap">
             <span className="tag-low">{t('monitoring.baselineNotSet')}</span>
-            <span className="sub">{okDays >= BASELINE_MIN_DAYS ? t('monitoring.baselineNeedRecalc')
+            <span className="sub flex-1 min-w-[200px]">{okDays >= BASELINE_MIN_DAYS ? t('monitoring.baselineNeedRecalc')
               : t('monitoring.collectingStatus', { n: okDays, min: BASELINE_MIN_DAYS })}</span>
+            {openBl && <button type="button" className="btn-secondary btn-sm" onClick={openBl}><Calculator className="icon-sm" />{t('monitoring.baselineCreate')}</button>}
           </div>
         )}
 
@@ -821,15 +879,17 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
             {compare.length === 0 ? <div className="text-center text-muted py-6">{t('monitoring.noStats')}</div> : (
               <div className={compareMultiSex ? 'grid gap-4 xl:grid-cols-2' : 'grid gap-4'}>
                 {compare.map((g) => (
-                  <ChartPanel key={g.sex} title={compareMultiSex ? sexTitle(g.sex) : undefined} hint={t('monitoring.compareChartHint')}>
+                  <ChartPanel key={g.sex} title={`${compareMultiSex ? `${sexTitle(g.sex)} · ` : ''}${t('monitoring.compareChartTitle')}`} hint={t('monitoring.compareChartHint')}>
+                    <span className="text-[0.8571rem] text-muted">{t('monitoring.compareChartCaption', { minN: cfg.minN })}</span>
                     <div style={{ height: 300 }}>
                       <ResponsiveContainer>
                         <LineChart data={g.chart} margin={{ top: 10, right: 20, bottom: 0, left: 0 }}>
                           <CartesianGrid strokeDasharray="3 3" />
                           {weekendAreasTime(g.chart[0]?.x as number | undefined, g.chart[g.chart.length - 1]?.x as number | undefined)}
                           <XAxis {...xAxisProps} />
-                          <YAxis fontSize={11} domain={['auto', 'auto']} tickFormatter={(v: number) => fmt(v, 2)} />
-                          <Tooltip labelFormatter={(v) => fmtDate(msDay(Number(v)))} formatter={(v) => fmt(Number(v), 3)} />
+                          <YAxis fontSize={11} domain={['auto', 'auto']} tickFormatter={(v: number) => fmt(v, 2)}
+                            label={{ value: t('monitoring.compareAxisMedian'), angle: -90, position: 'insideLeft', fontSize: 11, dy: 50 }} />
+                          <Tooltip content={<CompareTooltip minN={cfg.minN} />} />
                           <Legend />
                           {eventLines(periodEvents)}
                           {g.items.map((x, i) => (
@@ -877,7 +937,10 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
             label: t(`monitoring.cusumHelpLabel_${k}`, { k: fmt(cfg.cusumK, 2), h: fmt(cfg.cusumH, 2) }), text: t(`monitoring.cusumHelp_${k}`),
           }))} />
           <span className="text-[0.8571rem] text-muted">{t('monitoring.cusumUnitsHint')}</span>
-          {perSeries((s) => <CusumChart points={s.points} cfg={cfg} events={periodEvents} />)}
+          {perSeries((s) => <>
+            <BaselineNotice baseline={s.baseline} points={s.points} onCreate={openBl} />
+            <CusumChart points={s.points} cfg={cfg} events={periodEvents} baseline={s.baseline} />
+          </>)}
         </Section>
 
         {/* 5. Количество результатов */}
@@ -1012,6 +1075,7 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
         </aside>
       )}
       </div>
+      {blModal && <MonitoringBaselineModal cfg={cfg} series={seriesQ.data ?? []} onClose={() => setBlModal(false)} />}
     </div>
   );
 }

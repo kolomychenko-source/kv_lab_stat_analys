@@ -280,6 +280,10 @@ export interface MonitoringBaselineResult {
     sex: string; ageRangeId: number | null; equipmentId: number | null; equipmentName: string;
     days: number; target: number | null; sigma: number | null; status: BaselineStatus;
   }[];
+  /** Последняя дата собранной суточной статистики ('' — данных нет). */
+  lastDataDate: string;
+  /** no_data_after_period — после конца периода нет собранных дней (CUSUM/EWMA копятся только по новым дням). */
+  warning?: 'no_data_after_period';
 }
 
 export interface MonitoringEvent {

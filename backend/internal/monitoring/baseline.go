@@ -133,6 +133,7 @@ func computeBaselines(cfg Config, groups map[string]*baselineAcc, from, to time.
 // MinBaselineDays суток). Сохраняются серии со статусом ok; серии без достаточных данных сохраняют
 // прежнюю базовую линию. Затем цепочка EWMA/CUSUM и тревоги после конца периода пересчитываются
 // из сохранённой суточной статистики (без запросов к ЛИС). Добавляется событие baseline_reset.
+// Если после конца периода собранных дней нет, в результате возвращается предупреждение WarnNoDataAfterPeriod.
 func (s *Service) RecalcBaseline(ctx context.Context, cfgID int, from, to time.Time) (*BaselineResult, error) {
 	if to.Before(from) {
 		return nil, errors.New("bad_period")
@@ -178,8 +179,13 @@ func (s *Service) RecalcBaseline(ctx context.Context, cfgID int, from, to time.T
 		EventDate: to.Format("2006-01-02"), Description: baselineSummary(from, to, results, len(save))}, nil)
 	applog.Info(Module, "базовые линии пересчитаны", "config", cfg.ID, "series", len(results), "saved", len(save),
 		"recomputed", recomputed)
-	return &BaselineResult{ConfigID: cfg.ID, From: from.Format("2006-01-02"), To: to.Format("2006-01-02"),
-		Saved: len(save), Recomputed: recomputed, Series: results}, nil
+	last, err := s.store.LastStatDate(ctx, cfg.ID)
+	if err != nil {
+		return nil, err
+	}
+	ts := to.Format("2006-01-02")
+	return &BaselineResult{ConfigID: cfg.ID, From: from.Format("2006-01-02"), To: ts,
+		Saved: len(save), Recomputed: recomputed, Series: results, LastDataDate: last, Warning: afterPeriodWarning(last, ts)}, nil
 }
 
 // baselineSummary — описание события: агрегированные серии (все возрасты) по приборам и полу.
@@ -206,13 +212,17 @@ func baselineSummary(from, to time.Time, res []BaselineSeriesResult, saved int) 
 }
 
 // RecomputeFromStored пересчитывает EWMA, CUSUM и тревоги серий с новой базовой линией по сохранённой суточной
-// статистике после конца периода базовой линии. Возвращает число пересчитанных точек.
+// статистике после конца периода базовой линии; CUSUM внутри периода и до него обнуляется (устаревшие значения
+// от прежней базовой линии). Возвращает число пересчитанных точек.
 func (s *Service) RecomputeFromStored(ctx context.Context, cfg Config, baselines []SeriesBaseline) (int, error) {
 	n := 0
 	devDates := map[string]map[string]bool{} // пол → даты с точками отдельных приборов
 	for _, b := range baselines {
 		b := b
 		k := b.Key()
+		if err := s.store.ResetCUSUMUntil(ctx, cfg.ID, k, b.End); err != nil {
+			return n, err
+		}
 		stats, err := s.store.SeriesStatsFrom(ctx, cfg.ID, k, b.End)
 		if err != nil {
 			return n, err

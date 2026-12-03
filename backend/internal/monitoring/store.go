@@ -276,6 +276,16 @@ func (s *Store) SeriesStatsFrom(ctx context.Context, cfgID int, k SeriesKey, aft
 		ORDER BY stat_date`, cfgID, k.Sex, k.AgeRangeID, k.EquipmentID, after)
 }
 
+// ResetCUSUMUntil обнуляет CUSUM серии по дату конца базового периода включительно: внутри базового периода
+// (и до него) CUSUM не накапливается, а значения, посчитанные от прежней базовой линии, устарели.
+func (s *Store) ResetCUSUMUntil(ctx context.Context, cfgID int, k SeriesKey, end string) error {
+	_, err := s.db.Exec(ctx, `UPDATE monitoring_daily_stats SET cusum_pos=0, cusum_neg=0
+		WHERE config_id=$1 AND sex=$2 AND COALESCE(age_range_id,-1)=COALESCE($3::bigint,-1)
+		AND COALESCE(equipment_id,-1)=COALESCE($4::bigint,-1) AND stat_date <= $5::date
+		AND (cusum_pos<>0 OR cusum_neg<>0)`, cfgID, k.Sex, k.AgeRangeID, k.EquipmentID, end)
+	return err
+}
+
 func (s *Store) queryStats(ctx context.Context, q string, args ...any) ([]DailyStat, error) {
 	rows, err := s.db.Query(ctx, q, args...)
 	if err != nil {
@@ -313,6 +323,14 @@ func (s *Store) RecentEquipment(ctx context.Context, cfgID int, sex, since, befo
 		out[id] = name
 	}
 	return out, rows.Err()
+}
+
+// LastStatDate — последняя дата суточной статистики конфигурации ("" — данных нет).
+func (s *Store) LastStatDate(ctx context.Context, cfgID int) (string, error) {
+	var d string
+	err := s.db.QueryRow(ctx, `SELECT COALESCE(to_char(max(stat_date),'YYYY-MM-DD'),'') FROM monitoring_daily_stats
+		WHERE config_id=$1`, cfgID).Scan(&d)
+	return d, err
 }
 
 // DeviceDates — даты (> after), на которые у пола есть точки отдельных приборов.
