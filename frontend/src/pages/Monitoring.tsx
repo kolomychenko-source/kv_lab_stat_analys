@@ -402,7 +402,128 @@ function RawScatter({ rows, title }: { rows: MonitoringRawValue[]; title?: strin
   );
 }
 
-/** Секция «Результаты пациентов»: scatter возраст × значение по полу и таблица с пагинацией. */
+/** Точка графика «результаты по дням»: x — день (мс) со смещением внутри суток, чтобы точки одного дня не сливались. */
+type DayRawPoint = MonitoringRawValue & { x: number };
+const DAY_MS = 86_400_000;
+/** Детерминированное смещение точки в пределах ±0,3 суток (по id — без «прыжков» при перерисовке). */
+const jitter = (id: number) => ((((id * 2654435761) >>> 0) % 1000) / 1000 - 0.5) * 0.6 * DAY_MS;
+
+/** Scatter «день × результат» одного пола в одной возрастной группе + линия суточной медианы. */
+function RawDayScatter({ rows, title, from, to }: { rows: MonitoringRawValue[]; title: string; from: string; to: string }) {
+  const [y, setY] = useState<YScale>(defaultYScale);
+  const ref = useRef<HTMLDivElement>(null);
+  const points = useMemo<DayRawPoint[]>(() => {
+    const src = rows.length <= SCATTER_MAX ? rows
+      : Array.from({ length: SCATTER_MAX }, (_, i) => rows[Math.floor(i * (rows.length / SCATTER_MAX))]);
+    return src.map((r) => ({ ...r, x: dayMs(r.statDate) + jitter(r.id) }));
+  }, [rows]);
+  // Суточная медиана — по всем результатам дня (не по выборке)
+  const medians = useMemo(() => {
+    const byDay = new Map<string, number[]>();
+    rows.forEach((r) => {
+      const d = r.statDate.slice(0, 10);
+      const arr = byDay.get(d);
+      if (arr) arr.push(r.value); else byDay.set(d, [r.value]);
+    });
+    return [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b))
+      .map(([d, xs]) => ({ x: dayMs(d), date: d, median: median(xs), n: xs.length }));
+  }, [rows]);
+  const lo = useMemo(() => refMedian(rows, 'refLow'), [rows]);
+  const hi = useMemo(() => refMedian(rows, 'refHigh'), [rows]);
+  const range = useMemo(() => dataRangeOf([...rows.map((r) => r.value), lo, hi]), [rows, lo, hi]);
+  useWheelZoom(ref, y, setY, range);
+  usePan(ref, y, setY, range);
+  const x0 = dayMs(from) - DAY_MS / 2, x1 = dayMs(to) + DAY_MS / 2;
+  // Метки оси X: ~8 равных шагов по целым дням периода
+  const ticks = useMemo(() => {
+    const a = dayMs(from), b = dayMs(to);
+    const step = Math.max(1, Math.ceil((b - a) / DAY_MS / 8)) * DAY_MS;
+    const out: number[] = [];
+    for (let v = a; v <= b + 1; v += step) out.push(dayMs(msDay(v)));
+    return out;
+  }, [from, to]);
+  return (
+    <ChartPanel title={title}>
+      <YScaleControls value={y} onChange={setY} dataRange={range} />
+      <div ref={ref} style={{ height: 300 }}>
+        <ResponsiveContainer>
+          <ScatterChart margin={{ top: 18, right: 20, bottom: 0, left: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" />
+            {weekendAreasTime(dayMs(from), dayMs(to))}
+            <XAxis dataKey="x" type="number" scale="time" domain={[x0, x1]} allowDataOverflow name={t('monitoring.colDate')} ticks={ticks}
+              tickFormatter={(v: number) => fmtDate(msDay(v))} fontSize={11} minTickGap={24} />
+            <YAxis dataKey="value" type="number" name={t('monitoring.scatterValue')} fontSize={11} domain={yDomain(y)} allowDataOverflow={!y.auto} />
+            <Tooltip content={<DayRawTooltip />} cursor={{ strokeDasharray: '3 3' }} />
+            {lo != null && <ReferenceLine y={lo} stroke={NORM_COLOR.low} strokeDasharray="6 4" ifOverflow="extendDomain"
+              label={{ value: `${t('monitoring.scatterRefLow')} ${fmt(lo, 3)}`, position: 'insideBottomRight', fontSize: 10, fill: NORM_COLOR.low }} />}
+            {hi != null && <ReferenceLine y={hi} stroke={NORM_COLOR.high} strokeDasharray="6 4" ifOverflow="extendDomain"
+              label={{ value: `${t('monitoring.scatterRefHigh')} ${fmt(hi, 3)}`, position: 'insideTopRight', fontSize: 10, fill: NORM_COLOR.high }} />}
+            <Scatter data={points} isAnimationActive={false} shape="circle">
+              {points.map((r) => <Cell key={r.id} fill={NORM_COLOR[normKey(r.normStatus)]} fillOpacity={0.6} />)}
+            </Scatter>
+            <Scatter data={medians.map((m) => ({ ...m, value: m.median }))} name={t('monitoring.dayChartMedian')} isAnimationActive={false}
+              fill={C.target} line={{ stroke: C.target, strokeWidth: 1.5 }} shape="diamond" />
+          </ScatterChart>
+        </ResponsiveContainer>
+      </div>
+      <span className="text-[0.8571rem] text-muted">
+        {t('monitoring.dayChartCount', { n: rows.length, days: medians.length })}
+        {points.length < rows.length && ` · ${t('monitoring.scatterSampled', { n: points.length, total: rows.length })}`}
+      </span>
+    </ChartPanel>
+  );
+}
+
+/** Подсказка: для точки пациента — карточка результата, для точки медианы — день, медиана и N. */
+function DayRawTooltip({ active, payload }: { active?: boolean; payload?: { payload: DayRawPoint | { date: string; median: number | null; n: number } }[] }) {
+  if (!active || !payload?.length) return null;
+  const p = payload[0].payload;
+  if ('id' in p) return <RawTooltip active payload={[{ payload: p }]} />;
+  return (
+    <div className="card px-3 py-2 text-[0.8571rem] grid gap-0.5">
+      <b>{fmtDate(p.date)}</b>
+      <span>{t('monitoring.dayChartMedian')}: {fmt(p.median, 3)}</span>
+      <span>{t('monitoring.tooltipN', { n: p.n })}</span>
+    </div>
+  );
+}
+
+/** Графики «результаты по дням»: по каждой возрастной группе — два графика (мужчины и женщины). */
+function RawByAgeDays({ rows, from, to, ageNames, sexes }: {
+  rows: MonitoringRawValue[]; from: string; to: string; ageNames: Map<number, string>; sexes: string[];
+}) {
+  const groups = useMemo(() => {
+    const ids = [...new Set(rows.map((r) => r.ageRangeId ?? null))];
+    // Порядок — как в справочнике возрастных групп; результаты без группы — в конце
+    const order = [...ageNames.keys()];
+    ids.sort((a, b) => (a == null ? 1 : b == null ? -1 : (order.indexOf(a) + 1 || 1e9) - (order.indexOf(b) + 1 || 1e9)));
+    return ids.map((id) => ({
+      id,
+      name: id == null ? t('monitoring.dayChartNoAge') : ageNames.get(id) ?? `id ${id}`,
+      sexes: sexes.map((sx) => ({ sex: sx, rows: rows.filter((r) => (r.ageRangeId ?? null) === id && r.sex === sx) })),
+    }));
+  }, [rows, ageNames, sexes]);
+  return (
+    <div className="grid gap-4">
+      {groups.map((g) => (
+        <div key={g.id ?? 'none'} className="grid gap-2 rounded-[9px] border border-line p-3">
+          <h3 className="font-semibold m-0">{t('monitoring.dayChartAgeGroup', { name: g.name })}</h3>
+          <div className={`grid gap-4 ${g.sexes.length > 1 ? 'xl:grid-cols-2' : ''}`}>
+            {g.sexes.map((s) => (s.rows.length ? (
+              <RawDayScatter key={s.sex} rows={s.rows} from={from} to={to} title={sexTitle(s.sex)} />
+            ) : (
+              <ChartPanel key={s.sex} title={sexTitle(s.sex)}>
+                <div className="text-center text-muted py-6">{t('monitoring.dayChartEmpty')}</div>
+              </ChartPanel>
+            )))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Секция «Результаты пациентов»: scatter возраст × значение по полу, графики по дням для возрастных групп и таблица. */
 function RawValuesBlock({ cfg, from, to, age, ageNames, equipmentId, eqLabel, enabled = true }: {
   cfg: MonitoringConfig; from: string; to: string; age: string; ageNames: Map<number, string>;
   /** Анализатор; undefined — результаты всех анализаторов. */
@@ -449,6 +570,11 @@ function RawValuesBlock({ cfg, from, to, age, ageNames, equipmentId, eqLabel, en
               <RawScatter key={g.sex} rows={g.rows} title={t(g.sex === 'M' ? 'monitoring.chartScatterM' : 'monitoring.chartScatterF')} />
             ))}
           </div>
+          <div className="flex items-center gap-2 mt-2">
+            <h3 className="font-semibold m-0">{t('monitoring.dayChartsTitle')}</h3>
+            <span title={t('monitoring.dayChartsHint')} className="text-muted cursor-help"><Info className="icon-sm" /></span>
+          </div>
+          <RawByAgeDays rows={rows} from={from} to={to} ageNames={ageNames} sexes={cfg.sex === 'both' ? ['M', 'F'] : [cfg.sex]} />
           {rows.length >= RAW_LIMIT && <span className="tag-low w-fit">{t('monitoring.rawTruncated', { n: RAW_LIMIT })}</span>}
           <DataTable tableId="monitoring.raw" columns={cols} rows={tableRows} rowKey={(r) => r.id} loading={raw.isLoading} pageSize={RAW_PAGE}
             empty={t('monitoring.rawValuesEmpty')} fill={false} maxHeight={520}
