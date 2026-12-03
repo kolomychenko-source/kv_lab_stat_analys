@@ -75,6 +75,52 @@ func (s *Store) DeleteGroup(ctx context.Context, id int) error {
 	return err
 }
 
+// SetConfigGroup переносит конфигурацию в группу (groupID == nil — «без группы»).
+// Несуществующая конфигурация или группа → ErrNotFound.
+func (s *Store) SetConfigGroup(ctx context.Context, cfgID int, groupID *int) error {
+	ct, err := s.db.Exec(ctx, `UPDATE monitoring_configs SET group_id=$2, updated_at=now()
+                WHERE id=$1 AND ($2::int IS NULL OR EXISTS (SELECT 1 FROM monitoring_groups WHERE id=$2))`, cfgID, groupID)
+	if err == nil && ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
+// ReorderGroups задаёт порядок групп: sort_order = позиция×10 в переданном списке.
+// Группы, не попавшие в список, сохраняют прежний порядок и идут после.
+func (s *Store) ReorderGroups(ctx context.Context, ids []int) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	seen := make(map[int]bool, len(ids))
+	for _, id := range ids {
+		if id <= 0 || seen[id] {
+			return errors.New("bad_group_order")
+		}
+		seen[id] = true
+	}
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	for i, id := range ids {
+		ct, err := tx.Exec(ctx, `UPDATE monitoring_groups SET sort_order=$2 WHERE id=$1`, id, (i+1)*10)
+		if err != nil {
+			return err
+		}
+		if ct.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+	}
+	// остальные группы — после упорядоченных, с сохранением их относительного порядка
+	if _, err := tx.Exec(ctx, `UPDATE monitoring_groups SET sort_order = sort_order + $2 WHERE NOT (id = ANY($1))`,
+		ids, (len(ids)+1)*10); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
 // ---------- сырые значения пациентов ----------
 
 // UpsertRawValues сохраняет срез значений за дату и пол (сначала удаляет старые за ту же дату и пол).
@@ -154,7 +200,7 @@ func (s *Store) ListRawValues(ctx context.Context, cfgID int, from, to, sex stri
 		where = append(where, c)
 	}
 	rows, err := s.db.Query(ctx, `SELECT id, config_id, to_char(stat_date,'YYYY-MM-DD'), sex, age, age_range_id, value::float8,
-		ref_low::float8, ref_high::float8, norm_status, equipment_id, equipment_name FROM monitoring_raw_values WHERE `+strings.Join(where, " AND ")+
+                ref_low::float8, ref_high::float8, norm_status, equipment_id, equipment_name FROM monitoring_raw_values WHERE `+strings.Join(where, " AND ")+
 		fmt.Sprintf(` ORDER BY stat_date DESC, sex, age, id LIMIT %d`, MaxRawRows), args...)
 	if err != nil {
 		return nil, err

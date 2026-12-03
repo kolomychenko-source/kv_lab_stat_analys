@@ -248,3 +248,82 @@ func TestEquipmentSeriesIntegration(t *testing.T) {
 		t.Fatalf("пустая точка прибора A: %+v", l)
 	}
 }
+
+// TestGroupTreeIntegration — перенос конфигурации между группами и порядок групп (дерево на /monitoring).
+func TestGroupTreeIntegration(t *testing.T) {
+	url := os.Getenv("MONITORING_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("MONITORING_TEST_DATABASE_URL не задан")
+	}
+	ctx := context.Background()
+	if err := db.Migrate(url); err != nil {
+		t.Fatalf("миграции: %v", err)
+	}
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	st := New(pool, nil, time.UTC).Store()
+
+	in := ConfigInput{TestCode: "IT-TREE", Sex: "M"}
+	if err := in.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	cid, err := st.CreateConfig(ctx, in, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.DeleteConfig(ctx, cid) }()
+	var gids []int
+	for _, n := range []string{"IT-дерево-A", "IT-дерево-B", "IT-дерево-C"} {
+		g, err := st.CreateGroup(ctx, GroupInput{Name: n, SortOrder: new(int)}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gids = append(gids, g)
+		defer func(id int) { _ = st.DeleteGroup(ctx, id) }(g)
+	}
+
+	if err := st.SetConfigGroup(ctx, cid, &gids[1]); err != nil {
+		t.Fatalf("SetConfigGroup: %v", err)
+	}
+	if c, _ := st.GetConfig(ctx, cid); c.GroupID == nil || *c.GroupID != gids[1] {
+		t.Fatalf("группа не назначена: %+v", c.GroupID)
+	}
+	bad := 999999
+	if err := st.SetConfigGroup(ctx, cid, &bad); err != ErrNotFound {
+		t.Fatalf("несуществующая группа: ждали ErrNotFound, получили %v", err)
+	}
+	if err := st.SetConfigGroup(ctx, cid, nil); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := st.GetConfig(ctx, cid); c.GroupID != nil {
+		t.Fatalf("ждали «без группы», получили %v", *c.GroupID)
+	}
+
+	order := []int{gids[2], gids[0], gids[1]}
+	if err := st.ReorderGroups(ctx, order); err != nil {
+		t.Fatalf("ReorderGroups: %v", err)
+	}
+	list, err := st.ListGroups(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []int
+	for _, g := range list {
+		for _, id := range gids {
+			if g.ID == id {
+				got = append(got, id)
+			}
+		}
+	}
+	for i := range order {
+		if got[i] != order[i] {
+			t.Fatalf("порядок групп %v, ждали %v", got, order)
+		}
+	}
+	if err := st.ReorderGroups(ctx, []int{gids[0], gids[0]}); err == nil || err.Error() != "bad_group_order" {
+		t.Fatalf("дубль id: ждали bad_group_order, получили %v", err)
+	}
+}

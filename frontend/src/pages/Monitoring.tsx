@@ -6,8 +6,8 @@ import {
   ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis,
 } from 'recharts';
 import {
-  AlertTriangle, ArrowLeft, Check, CheckCheck, ChevronDown, ChevronRight, Filter, FolderTree, Info, PanelRightClose, PanelRightOpen, Pencil, Plus,
-  Settings2, Trash2, X,
+  AlertTriangle, ArrowLeft, Check, CheckCheck, ChevronDown, ChevronRight, Filter, Info, PanelRightClose, PanelRightOpen, Pencil, Plus,
+  Trash2, X,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import type {
@@ -25,7 +25,7 @@ import { useUiPref } from '../lib/prefs';
 import { dataRangeOf, defaultYScale, usePan, useWheelZoom, YScale, YScaleControls, yDomain } from '../components/ChartControls';
 import { useLisEquipment } from '../components/EquipmentPicker';
 import MonitoringConfigModal, { useMonitoringGroups } from './MonitoringConfig';
-import MonitoringGroupsModal from './MonitoringGroupsModal';
+import MonitoringTree, { nodeOf, type TreeNode } from './MonitoringTree';
 
 // Цвета графиков
 const C = {
@@ -1014,10 +1014,7 @@ function ConfigView({ cfg, onBack, onEdit }: { cfg: MonitoringConfig; onBack: ()
 
 // ---------------------------------------------------------------------------------------------
 
-/** Фильтр списка по группе: все, конкретная группа или «без группы». */
-type GroupFilter = 'all' | 'none' | number;
-
-/** Страница «Мониторинг» (PBRTQC): список конфигураций и графики выбранной. */
+/** Страница «Мониторинг» (PBRTQC): дерево групп/тестов, таблица конфигураций и графики выбранной. */
 export default function Monitoring() {
   const isAdmin = useIsAdmin();
   const [params, setParams] = useSearchParams();
@@ -1028,20 +1025,17 @@ export default function Monitoring() {
     queryFn: async () => (await api.get<MonitoringConfig[]>('/monitoring/configs')).data,
   });
   const [modal, setModal] = useState<{ cfg: MonitoringConfig | null } | null>(null);
-  const [groupsModal, setGroupsModal] = useState(false);
-  const [gf, setGf] = useState<GroupFilter>('all');
+  const [node, setNode] = useState<TreeNode>('all');
 
   const selId = Number(params.get('id')) || null;
   const all = configs.data ?? [];
   const groupList = groups.data ?? [];
   const groupName = (id?: number | null) => (id ? groupList.find((g) => g.id === id)?.name : undefined);
-  const list = all.filter((c) => gf === 'all' || (gf === 'none' ? !c.groupId || !groupName(c.groupId) : c.groupId === gf));
-  const hasUngrouped = all.some((c) => !c.groupId || !groupName(c.groupId));
+  const list = node === 'all' ? all : all.filter((c) => nodeOf(c, groupList) === node);
   const selected = selId ? all.find((c) => c.id === selId) ?? null : null;
   const select = (id: number | null) => setParams(id ? { id: String(id) } : {});
   const eqName = (id: number | null) => (id ? equipment.data?.find((e) => e.id === id)?.name ?? `id ${id}` : t('monitoring.allEquipment'));
-  const label = (c: MonitoringConfig) => `${c.name || c.testCode}${c.name ? ` [${c.testCode}]` : ''} · ${sexText(c.sex)}${c.equipmentId ? ` · ${eqName(c.equipmentId)}` : ''}`;
-
+  const subLabel = (c: MonitoringConfig) => `${sexText(c.sex)}${c.equipmentId ? ` · ${eqName(c.equipmentId)}` : ''}`;
   const cols: Column<MonitoringConfig>[] = [
     {
       key: 'name', title: t('monitoring.name'), value: (c) => `${c.name || c.testCode} ${c.name ? c.testCode : ''}`.trim(), filterType: 'text',
@@ -1067,7 +1061,6 @@ export default function Monitoring() {
   const modalEl = (
     <>
       {modal && <MonitoringConfigModal config={modal.cfg} onClose={() => setModal(null)} onSaved={(c) => setModal({ cfg: c })} />}
-      {groupsModal && <MonitoringGroupsModal onClose={() => setGroupsModal(false)} />}
     </>
   );
 
@@ -1080,47 +1073,22 @@ export default function Monitoring() {
     );
   }
 
-  const tab = (key: GroupFilter, text: string) => (
-    <button key={String(key)} type="button" className={gf === key ? 'btn btn-sm' : 'btn-secondary btn-sm'} onClick={() => setGf(key)}>{text}</button>
-  );
+  const tableTitle = node === 'all' ? t('monitoring.treeTableAll') : node === 'none' ? t('monitoring.noGroup') : t('monitoring.treeTableGroup', { name: groupName(node) });
 
   return (
     <div className="grid gap-4">
       <PageHeader title={t('monitoring.title')} sub={t('monitoring.sub')}
-        actions={isAdmin ? <>
-          <button className="btn-secondary" onClick={() => setGroupsModal(true)}><FolderTree className="icon-sm" />{t('monitoring.manageGroups')}</button>
-          <button className="btn" onClick={() => setModal({ cfg: null })}><Plus className="icon-sm" />{t('monitoring.addConfig')}</button>
-        </> : undefined} />
+        actions={isAdmin ? <button className="btn" onClick={() => setModal({ cfg: null })}><Plus className="icon-sm" />{t('monitoring.addConfig')}</button> : undefined} />
       <ErrorBox error={configs.error || groups.error} />
-      <div className="panel grid gap-3">
-        {groupList.length > 0 && (
-          <div className="flex gap-2 flex-wrap items-center">
-            <span className="field-label m-0">{t('monitoring.groups')}:</span>
-            {tab('all', t('monitoring.allGroups'))}
-            {groupList.map((g) => tab(g.id, g.name))}
-            {hasUngrouped && tab('none', t('monitoring.noGroup'))}
-          </div>
-        )}
-        <div className="form-grid grid-cols-3">
-          <Field label={t('monitoring.selectConfig')} className="col-span-2">
-            <select className="input" value="" onChange={(e) => select(Number(e.target.value) || null)} disabled={!list.length}>
-              <option value="">{list.length ? t('monitoring.selectConfig') : t('monitoring.noConfigs')}</option>
-              {list.map((c) => <option key={c.id} value={c.id}>{label(c)}</option>)}
-            </select>
-          </Field>
-          {isAdmin && (
-            <ActionField>
-              <button className="btn-secondary" onClick={() => document.getElementById('mon-configs')?.scrollIntoView({ behavior: 'smooth' })}>
-                <Settings2 className="icon-sm" />{t('monitoring.manageConfigs')}
-              </button>
-            </ActionField>
-          )}
+      <div className="grid gap-4 lg:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)] items-start">
+        <div className="lg:sticky lg:top-0">
+          <MonitoringTree configs={all} groups={groupList} isAdmin={isAdmin} node={node} onNode={setNode} onOpen={select} sub={subLabel} />
         </div>
-      </div>
-      <div id="mon-configs" className="grid gap-2">
-        <h2 className="h2">{t('monitoring.configsTitle')}</h2>
-        <DataTable tableId="monitoring.configs" columns={cols} rows={list} rowKey={(c) => c.id} loading={configs.isLoading} empty={t('monitoring.noConfigs')}
-          onRowClick={(c) => select(c.id)} />
+        <div className="grid gap-2 min-w-0">
+          <h2 className="h2">{tableTitle}</h2>
+          <DataTable tableId="monitoring.configs" columns={cols} rows={list} rowKey={(c) => c.id} loading={configs.isLoading} empty={t('monitoring.noConfigs')}
+            onRowClick={(c) => select(c.id)} />
+        </div>
       </div>
       {modalEl}
     </div>

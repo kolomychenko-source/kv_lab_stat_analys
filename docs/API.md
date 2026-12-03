@@ -400,6 +400,7 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 | GET /api/monitoring/configs/{id} | все | Одна конфигурация |
 | POST /api/monitoring/configs | admin | Создать; ответ 201 — конфигурация |
 | PUT /api/monitoring/configs/{id} | admin | Обновить (полная замена полей) |
+| PUT /api/monitoring/configs/{id}/group | admin | Перенести в группу (дерево на `/monitoring`): `{"groupId": 3}` или `{"groupId": null}` — «без группы». Ответ — конфигурация. Нет конфигурации или группы — 404 |
 | DELETE /api/monitoring/configs/{id} | admin | Удалить вместе со всеми данными (суточная статистика, тревоги, события, сырые значения — каскадно); `{ok:true}` |
 
 Тело POST/PUT:
@@ -460,6 +461,7 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 | POST /api/monitoring/groups | admin | `{"name":"Биохимия","sortOrder":10}`; ответ 201; дубликат имени — 409 |
 | PUT /api/monitoring/groups/{id} | admin | Обновить |
 | DELETE /api/monitoring/groups/{id} | admin | Удалить; у конфигураций группа сбрасывается (`ON DELETE SET NULL`) |
+| PUT /api/monitoring/groups/order | admin | Порядок групп (перетаскивание в дереве): `{"ids":[2,1,3]}` → `sortOrder` = позиция×10; группы вне списка — после. Ответ — список групп. Дубли/некорректные id — 400 `bad_group_order`, несуществующая — 404 |
 
 ### Результаты пациентов (сырые значения)
 `GET /api/monitoring/raw?configId=1&from=2026-11-01&to=2026-11-30&sex=F&ageRangeId=2`

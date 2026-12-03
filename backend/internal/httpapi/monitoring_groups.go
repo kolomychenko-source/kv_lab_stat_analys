@@ -143,3 +143,69 @@ func (s *Server) monRaw(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, list)
 }
+
+// monSetConfigGroup — перенос конфигурации в группу (перетаскивание в дереве): {"groupId": n|null}.
+func (s *Server) monSetConfigGroup(w http.ResponseWriter, r *http.Request) {
+	id, ok := intParam(r, "id")
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "bad_id")
+		return
+	}
+	if !s.monReady(w) {
+		return
+	}
+	var in struct {
+		GroupID *int `json:"groupId"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad_json")
+		return
+	}
+	if in.GroupID != nil && *in.GroupID <= 0 {
+		in.GroupID = nil
+	}
+	if err := s.Monitoring.Store().SetConfigGroup(r.Context(), id, in.GroupID); err != nil {
+		monErr(w, err)
+		return
+	}
+	gid := 0 // 0 — «без группы»
+	if in.GroupID != nil {
+		gid = *in.GroupID
+	}
+	s.audit(r, "конфигурация мониторинга перенесена в группу", "id", id, "groupId", gid)
+	c, err := s.Monitoring.Store().GetConfig(r.Context(), id)
+	if err != nil {
+		monErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
+}
+
+// monReorderGroups — порядок групп (перетаскивание в дереве): {"ids": [3,1,2]}.
+func (s *Server) monReorderGroups(w http.ResponseWriter, r *http.Request) {
+	if !s.monReady(w) {
+		return
+	}
+	var in struct {
+		IDs []int `json:"ids"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad_json")
+		return
+	}
+	if len(in.IDs) > 1000 {
+		writeErr(w, http.StatusBadRequest, "bad_group_order")
+		return
+	}
+	if err := s.Monitoring.Store().ReorderGroups(r.Context(), in.IDs); err != nil {
+		monErr(w, err)
+		return
+	}
+	s.audit(r, "изменён порядок групп мониторинга", "count", len(in.IDs))
+	list, err := s.Monitoring.Store().ListGroups(r.Context())
+	if err != nil {
+		monErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
