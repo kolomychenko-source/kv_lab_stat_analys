@@ -87,15 +87,16 @@ func ApplySeverity(alerts []Alert, target, sigma *float64) {
 	}
 }
 
-// severitySQL — то же правило в SQL (алиас a — monitoring_alerts, c — monitoring_configs).
-// μ0/σ берутся из текущей базовой линии конфигурации.
+// severitySQL — то же правило в SQL (алиас a — monitoring_alerts, bl — monitoring_baselines серии тревоги).
+// μ0/σ берутся из текущей базовой линии серии.
 const severitySQL = `CASE
 	WHEN a.alert_type IN ('cusum_pos','cusum_neg') THEN 'critical'
 	WHEN a.alert_type = 'low_n' THEN 'info'
 	WHEN a.alert_type IN ('ewma_high','ewma_low') AND (
-		(c.baseline_sigma > 0 AND a.value IS NOT NULL AND abs(a.value - c.baseline_target) > 3 * c.baseline_sigma)
+		(bl.sigma > 0 AND a.value IS NOT NULL AND abs(a.value - bl.target) > 3 * bl.sigma)
 		OR EXISTS (SELECT 1 FROM monitoring_alerts b WHERE b.config_id = a.config_id AND b.stat_date = a.stat_date
 			AND b.sex IS NOT DISTINCT FROM a.sex AND b.age_range_id IS NOT DISTINCT FROM a.age_range_id
+			AND b.equipment_id IS NOT DISTINCT FROM a.equipment_id
 			AND b.alert_type = CASE a.alert_type WHEN 'ewma_high' THEN 'cusum_pos' ELSE 'cusum_neg' END)
 	) THEN 'critical'
 	ELSE 'warning' END`

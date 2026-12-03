@@ -107,33 +107,45 @@ func TestDetectAlerts(t *testing.T) {
 }
 
 func TestComputePoint(t *testing.T) {
-	target, sigma := 100.0, 2.0
-	end := "2026-11-20"
-	cfg := Config{ID: 1, Sex: SexBoth, EWMALambda: 0.2, CUSUMk: 0.5, CUSUMh: 5, MinN: 3,
-		BaselineTarget: &target, BaselineSigma: &sigma, BaselineEnd: &end}
+	cfg := Config{ID: 1, Sex: SexBoth, EWMALambda: 0.2, CUSUMk: 0.5, CUSUMh: 5, MinN: 3}
+	bl := &SeriesBaseline{Target: 100, Sigma: 2, End: "2026-11-20"}
+	k := SeriesKey{Sex: SexMale}
 	prevE := 100.0
 	prev := []DailyStat{{StatDate: "2026-11-30", N: 10, Median: &prevE, EWMA: &prevE, CUSUMPos: 4, CUSUMNeg: 0}}
-	r := ComputePoint(cfg, "2026-12-01", SexBoth, nil, []float64{104, 104, 104}, prev)
+	r := ComputePoint(cfg, "2026-12-01", k, []float64{104, 104, 104}, prev, bl, false)
 	if r.Stat.N != 3 || !near(*r.Stat.EWMA, 100.8) || !near(r.Stat.CUSUMPos, 5.5) {
 		t.Fatalf("точка: %+v", r.Stat)
 	}
 	if len(r.Alerts) != 1 || r.Alerts[0].AlertType != AlertCUSUMPos {
 		t.Fatalf("ожидалась тревога CUSUM+: %+v", r.Alerts)
 	}
+	// Справочная (сводная по приборам) серия: статистика и CUSUM есть, тревог нет.
+	r = ComputePoint(cfg, "2026-12-01", k, []float64{104, 104, 104}, prev, bl, true)
+	if !near(r.Stat.CUSUMPos, 5.5) || len(r.Alerts) != 0 {
+		t.Fatalf("справочная серия: %+v %+v", r.Stat, r.Alerts)
+	}
+	// Без базовой линии серии — только EWMA, без CUSUM и тревог.
+	r = ComputePoint(cfg, "2026-12-01", k, []float64{104, 104, 104}, prev, nil, false)
+	if r.Stat.CUSUMPos != 0 || len(r.Alerts) != 0 || !near(*r.Stat.EWMA, 100.8) {
+		t.Fatalf("без базовой линии: %+v %+v", r.Stat, r.Alerts)
+	}
 	// Предыдущая точка в периоде базовой линии — CUSUM начинается с нуля.
 	prev[0].StatDate = "2026-11-15"
-	r = ComputePoint(cfg, "2026-12-01", SexBoth, nil, []float64{104, 104, 104}, prev)
+	r = ComputePoint(cfg, "2026-12-01", k, []float64{104, 104, 104}, prev, bl, false)
 	if !near(r.Stat.CUSUMPos, 1.5) || len(r.Alerts) != 0 {
 		t.Fatalf("сброс CUSUM: %+v %+v", r.Stat, r.Alerts)
 	}
 	// Мало данных: перенос EWMA/CUSUM, тревога low_n только для агрегированной строки.
 	prev[0].StatDate = "2026-11-30"
-	r = ComputePoint(cfg, "2026-12-01", SexBoth, nil, []float64{150}, prev)
+	r = ComputePoint(cfg, "2026-12-01", k, []float64{150}, prev, bl, false)
 	if r.Stat.N != 1 || *r.Stat.EWMA != 100 || r.Stat.CUSUMPos != 4 || len(r.Alerts) != 1 || r.Alerts[0].AlertType != AlertLowN {
 		t.Fatalf("low_n: %+v %+v", r.Stat, r.Alerts)
 	}
+	if r = ComputePoint(cfg, "2026-12-01", k, []float64{150}, prev, bl, true); len(r.Alerts) != 0 {
+		t.Fatalf("low_n в справочной серии: %+v", r.Alerts)
+	}
 	age := int64(2)
-	if r = ComputePoint(cfg, "2026-12-01", SexBoth, &age, nil, prev); len(r.Alerts) != 0 || r.Stat.Median != nil {
+	if r = ComputePoint(cfg, "2026-12-01", SeriesKey{Sex: SexMale, AgeRangeID: &age}, nil, prev, bl, false); len(r.Alerts) != 0 || r.Stat.Median != nil {
 		t.Fatalf("пустая возрастная группа: %+v %+v", r.Stat, r.Alerts)
 	}
 }

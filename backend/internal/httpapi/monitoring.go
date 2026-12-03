@@ -21,6 +21,8 @@ func (s *Server) monitoringRouter() http.Handler {
 	r := chi.NewRouter()
 	r.Get("/configs", s.monListConfigs)
 	r.Get("/configs/{id}", s.monGetConfig)
+	r.Get("/configs/{id}/series", s.monSeries)
+	r.Get("/configs/{id}/baselines", s.monBaselines)
 	r.Get("/stats", s.monStats)
 	r.Get("/alerts", s.monAlerts)
 	r.Get("/events", s.monEvents)
@@ -328,8 +330,64 @@ func (s *Server) monBaseline(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	s.audit(r, "пересчитана базовая линия мониторинга", "id", id, "from", in.From, "to", in.To)
+	s.audit(r, "пересчитана базовая линия мониторинга", "id", id, "from", in.From, "to", in.To, "saved", c.Saved)
 	writeJSON(w, http.StatusOK, c)
+}
+
+// equipmentQuery разбирает фильтр equipmentId: пусто — все строки, 0 — сводная по приборам, > 0 — прибор.
+func equipmentQuery(v string) (*int64, bool) {
+	if v == "" {
+		return nil, true
+	}
+	e, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || e < 0 {
+		return nil, false
+	}
+	return &e, true
+}
+
+// monSeries — серии конфигурации (пол × возрастная группа × прибор) с базовыми линиями.
+func (s *Server) monSeries(w http.ResponseWriter, r *http.Request) {
+	id, ok := intParam(r, "id")
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "bad_id")
+		return
+	}
+	if !s.monReady(w) {
+		return
+	}
+	if _, err := s.Monitoring.Store().GetConfig(r.Context(), id); err != nil {
+		monErr(w, err)
+		return
+	}
+	list, err := s.Monitoring.Store().ListSeries(r.Context(), id)
+	if err != nil {
+		monErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// monBaselines — базовые линии серий конфигурации.
+func (s *Server) monBaselines(w http.ResponseWriter, r *http.Request) {
+	id, ok := intParam(r, "id")
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "bad_id")
+		return
+	}
+	if !s.monReady(w) {
+		return
+	}
+	if _, err := s.Monitoring.Store().GetConfig(r.Context(), id); err != nil {
+		monErr(w, err)
+		return
+	}
+	list, err := s.Monitoring.Store().Baselines(r.Context(), id)
+	if err != nil {
+		monErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
 }
 
 // ---------- статистика и тревоги ----------
@@ -362,6 +420,12 @@ func (s *Server) monStats(w http.ResponseWriter, r *http.Request) {
 		}
 		f.AgeRangeID = &v
 	}
+	eq, ok := equipmentQuery(q.Get("equipmentId"))
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "bad_equipment")
+		return
+	}
+	f.EquipmentID = eq
 	list, err := s.Monitoring.Store().ListStats(r.Context(), f)
 	if err != nil {
 		monErr(w, err)
@@ -398,6 +462,12 @@ func (s *Server) monAlerts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.Severities = sev
+	eq, ok := equipmentQuery(q.Get("equipmentId"))
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "bad_equipment")
+		return
+	}
+	f.EquipmentID = eq
 	list, err := s.Monitoring.Store().ListAlerts(r.Context(), f)
 	if err != nil {
 		monErr(w, err)

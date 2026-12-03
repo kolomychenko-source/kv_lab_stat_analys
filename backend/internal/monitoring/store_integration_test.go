@@ -61,12 +61,16 @@ func TestStoreIntegration(t *testing.T) {
 
 	from := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	to := from.AddDate(0, 0, 9)
-	c, err := svc.RecalcBaseline(ctx, id, from, to)
+	br, err := svc.RecalcBaseline(ctx, id, from, to)
 	if err != nil {
 		t.Fatalf("RecalcBaseline: %v", err)
 	}
-	if !c.HasBaseline() {
-		t.Fatalf("базовая линия не установлена: %+v", c)
+	if br.Saved != 2 { // M и F, сводно (приборы в заглушке не указаны)
+		t.Fatalf("базовые линии не установлены: %+v", br)
+	}
+	c, err := st.GetConfig(ctx, id)
+	if err != nil {
+		t.Fatal(err)
 	}
 	n, err := svc.CollectRange(ctx, *c, from, to)
 	if err != nil || n != 10 {
@@ -88,7 +92,13 @@ func TestStoreIntegration(t *testing.T) {
 	if lb, _ := st.ListStats(ctx, StatFilter{ConfigID: id, Sex: SexBoth}); len(lb) != 0 {
 		t.Fatalf("строки sex=both не должны создаваться: %d", len(lb))
 	}
-	raw, err := st.ListRawValues(ctx, id, to.Format("2006-01-02"), to.Format("2006-01-02"), "", nil)
+	if bls, err := st.Baselines(ctx, id); err != nil || len(bls) != 2 {
+		t.Fatalf("Baselines: %d %v", len(bls), err)
+	}
+	if ser, err := st.ListSeries(ctx, id); err != nil || len(ser) == 0 || ser[0].Baseline == nil {
+		t.Fatalf("ListSeries: %+v %v", ser, err)
+	}
+	raw, err := st.ListRawValues(ctx, id, to.Format("2006-01-02"), to.Format("2006-01-02"), "", nil, nil)
 	if err != nil || len(raw) != 80 {
 		t.Fatalf("ListRawValues: len=%d err=%v", len(raw), err)
 	}
@@ -130,5 +140,111 @@ func TestStoreIntegration(t *testing.T) {
 	}
 	if !ext || !sys {
 		t.Fatalf("события конфигурации: внешнее=%v системное=%v (%d шт.)", ext, sys, len(evs))
+	}
+}
+
+// fakeEquipLIS — два прибора: A (id 101) без сдвига, B (id 102) со сдвигом +20% после shiftFrom.
+type fakeEquipLIS struct{ shiftFrom time.Time }
+
+func (f fakeEquipLIS) GetTestStatsBySexAge(_ context.Context, q lis.Query) (*lis.Response, error) {
+	r := &lis.Response{ByEquipment: []lis.EquipmentStats{{EquipmentID: 101, Equipment: "A"}, {EquipmentID: 102, Equipment: "B"}}}
+	a, b := "A", "B"
+	for d := q.DateFrom; !d.After(q.DateTo); d = d.AddDate(0, 0, 1) {
+		for i := 0; i < 30; i++ {
+			va := 5 + float64(i%7)*0.1 + float64(d.Day()%3)*0.05
+			vb := va
+			if !d.Before(f.shiftFrom) {
+				vb *= 1.2
+			}
+			ds := d.Format("2006-01-02") + "T10:00:00"
+			r.Values = append(r.Values, lis.Value{Age: 40, Sex: q.Sex, RequestDate: ds, Value: &va, Equipment: &a},
+				lis.Value{Age: 40, Sex: q.Sex, RequestDate: ds, Value: &vb, Equipment: &b})
+		}
+	}
+	return r, nil
+}
+
+// TestEquipmentSeriesIntegration — «все анализаторы»: серии по приборам, тревоги только у сдвинутого прибора,
+// сводная строка справочная, пересчёт цепочки после новой базовой линии.
+func TestEquipmentSeriesIntegration(t *testing.T) {
+	url := os.Getenv("MONITORING_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("MONITORING_TEST_DATABASE_URL не задан")
+	}
+	ctx := context.Background()
+	if err := db.Migrate(url); err != nil {
+		t.Fatalf("миграции: %v", err)
+	}
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	base := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	shift := base.AddDate(0, 0, 15)
+	svc := New(pool, func(context.Context) (LISClient, error) { return fakeEquipLIS{shiftFrom: shift}, nil }, time.UTC)
+	st := svc.Store()
+	in := ConfigInput{TestCode: "IT-EQ", Sex: "M"}
+	if err := in.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	id, err := st.CreateConfig(ctx, in, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.DeleteConfig(ctx, id) }()
+	c, _ := st.GetConfig(ctx, id)
+	// Сначала сбор (без базовой линии), затем базовая линия — тревоги появляются пересчётом из сохранённого.
+	if _, err := svc.CollectRange(ctx, *c, base, base.AddDate(0, 0, 24)); err != nil {
+		t.Fatal(err)
+	}
+	br, err := svc.RecalcBaseline(ctx, id, base, base.AddDate(0, 0, 9))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// базовые линии: 3 серии (A, B, сводно) × (все возрасты + группа, куда попадает возраст 40) = 6, по 15 точек после периода;
+	// серии статистики: 3 × (все возрасты + 6 активных групп справочника)
+	if br.Saved != 6 || br.Recomputed != 90 {
+		t.Fatalf("базовые линии: saved=%d recomputed=%d %+v", br.Saved, br.Recomputed, br.Series)
+	}
+	ser, err := st.ListSeries(ctx, id)
+	if err != nil || len(ser) != 3*(1+6) || ser[0].EquipmentName != "A" || ser[len(ser)-1].EquipmentID != nil || ser[0].Baseline == nil {
+		t.Fatalf("серии: %+v %v", ser, err)
+	}
+	zero, a, b := int64(0), int64(101), int64(102)
+	alerts := func(eq *int64) []Alert {
+		l, err := st.ListAlerts(ctx, AlertFilter{ConfigID: id, EquipmentID: eq})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	if l := alerts(&zero); len(l) != 0 {
+		t.Fatalf("сводная строка не должна давать тревог: %+v", l)
+	}
+	if l := alerts(&a); len(l) != 0 {
+		t.Fatalf("прибор A без сдвига: %+v", l)
+	}
+	lb := alerts(&b)
+	if len(lb) == 0 || lb[0].Severity != SeverityCritical || lb[0].EquipmentName != "B" {
+		t.Fatalf("прибор B: %+v", lb)
+	}
+	stats, err := st.ListStats(ctx, StatFilter{ConfigID: id, EquipmentID: &b, AgeRangeID: &zero})
+	if err != nil || len(stats) != 25 {
+		t.Fatalf("статистика B: %d %v", len(stats), err)
+	}
+	raw, err := st.ListRawValues(ctx, id, "", "", "", nil, &a)
+	if err != nil || len(raw) != 25*30 || raw[0].EquipmentName != "A" {
+		t.Fatalf("сырые A: %d %v", len(raw), err)
+	}
+	// Прибор пропал из выгрузки — точка n = 0 и тревога «мало данных» по нему.
+	svc.newLIS = func(context.Context) (LISClient, error) { return fakeLIS{}, nil }
+	day := base.AddDate(0, 0, 25)
+	if err := svc.CollectForDate(ctx, *c, day); err != nil {
+		t.Fatal(err)
+	}
+	ds := day.Format("2006-01-02")
+	if l, _ := st.ListStats(ctx, StatFilter{ConfigID: id, EquipmentID: &a, AgeRangeID: &zero, From: ds, To: ds}); len(l) != 1 || l[0].N != 0 {
+		t.Fatalf("пустая точка прибора A: %+v", l)
 	}
 }

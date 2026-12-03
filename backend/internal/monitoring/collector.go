@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -25,7 +26,13 @@ type obs struct {
 	refLow     *float64
 	refHigh    *float64
 	normStatus *string
+	equipID    *int64 // прибор (nil — не удалось определить id)
+	equipName  string
 }
+
+// recentEquipDays — сколько суток прибор считается «работающим»: если у него были точки за этот срок,
+// а за текущие сутки данных нет, в его серию пишется точка n = 0 (и тревога «мало данных»).
+const recentEquipDays = 14
 
 // sexesOf — полы, по которым ведётся раздельный расчёт: для both — M и F отдельно.
 func sexesOf(sex string) []string {
@@ -83,6 +90,7 @@ func (s *Service) fetchSex(ctx context.Context, cfg Config, from, to time.Time, 
 		applog.RecordQuery(ev)
 		return nil, err
 	}
+	ids := resp.EquipmentIDs()
 	fallback := from.Format("2006-01-02")
 	lo, hi := from.Format("2006-01-02"), to.Format("2006-01-02")
 	out := make([]obs, 0, len(resp.Values))
@@ -108,6 +116,14 @@ func (s *Service) fetchSex(ctx context.Context, cfg Config, from, to time.Time, 
 		if ns := strings.TrimSpace(v.NormStatus); ns != "" {
 			o.normStatus = &ns
 		}
+		o.equipName = v.EquipmentName()
+		if cfg.EquipmentID != nil {
+			// ЛИС уже отфильтровала по прибору конфигурации
+			id := *cfg.EquipmentID
+			o.equipID = &id
+		} else if id, ok := ids[o.equipName]; ok {
+			o.equipID = &id
+		}
 		out = append(out, o)
 	}
 	ev.Rows = len(out)
@@ -123,41 +139,138 @@ func finite(p *float64) *float64 {
 	return &v
 }
 
+// equipGroup — значения одного прибора за сутки.
+type equipGroup struct {
+	id   *int64
+	name string
+	vals []obs
+}
+
+// splitByEquipment раскладывает значения пола по приборам.
+//   - прибор задан в конфигурации — одна серия этого прибора (даже без значений), сводной строки нет;
+//   - «все анализаторы» — серия на каждый прибор с известным id (по возрастанию id) и сводная строка
+//     по всем значениям (withCombined = true); значения без известного прибора попадают только в сводную.
+func splitByEquipment(cfg Config, vals []obs) (devs []equipGroup, combined []obs, withCombined bool) {
+	if cfg.EquipmentID != nil {
+		id := *cfg.EquipmentID
+		g := equipGroup{id: &id, vals: vals}
+		for _, v := range vals {
+			if v.equipName != "" {
+				g.name = v.equipName
+				break
+			}
+		}
+		return []equipGroup{g}, nil, false
+	}
+	byID := map[int64]int{}
+	for _, v := range vals {
+		if v.equipID == nil {
+			continue
+		}
+		i, ok := byID[*v.equipID]
+		if !ok {
+			id := *v.equipID
+			devs = append(devs, equipGroup{id: &id, name: v.equipName})
+			i = len(devs) - 1
+			byID[id] = i
+		}
+		devs[i].vals = append(devs[i].vals, v)
+	}
+	sortGroups(devs)
+	return devs, vals, true
+}
+
+func sortGroups(devs []equipGroup) {
+	sort.Slice(devs, func(i, j int) bool { return *devs[i].id < *devs[j].id })
+}
+
 // CollectForDate собирает статистику за одну дату по одной конфигурации.
-// Для пола both расчёт ведётся независимо для мужчин и женщин (строки серии с sex = M и F),
-// для M/F — по одному полу. По каждому полу:
+// Серия = пол × возрастная группа × прибор. Для пола both мужчины и женщины считаются раздельно.
+// По каждому полу:
 //  1. получает данные из ЛИС за дату (один запрос на все возрасты);
-//  2. группирует: по каждой возрастной группе (age_range_ids конфигурации или все активные группы
-//     справочника) и агрегированная строка (age_range_id = NULL) по всем выбранным группам;
-//  3. считает описательную статистику (ComputeDescriptive);
-//  4. загружает предыдущие точки серии из БД;
-//  5. обновляет EWMA и CUSUM по суточной медиане (CUSUM — только при заданной базовой линии);
-//  6. проверяет тревоги (DetectAlerts) и сохраняет их;
-//  7. сохраняет точку в monitoring_daily_stats (повторный сбор перезаписывает);
-//  8. сохраняет сырые значения пациентов в monitoring_raw_values (для scatter-графика и таблицы).
+//  2. раскладывает по приборам (splitByEquipment). Прибор, у которого были данные за последние
+//     recentEquipDays суток, но нет за текущие, получает точку n = 0;
+//  3. в каждой серии прибора — возрастные группы и агрегированная строка (age_range_id = NULL);
+//  4. считает описательную статистику, EWMA и CUSUM (CUSUM — при базовой линии серии) и тревоги;
+//  5. сводная строка по всем приборам (equipment_id = NULL) — справочная: тревоги по ней не выдаются,
+//     если в данных есть отдельные приборы (иначе — единственная серия, тревоги как обычно);
+//  6. сохраняет точки, тревоги и сырые значения пациентов (с прибором).
 func (s *Service) CollectForDate(ctx context.Context, cfg Config, date time.Time) error {
 	day := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, s.loc)
 	ranges, err := s.store.AgeRanges(ctx, cfg.AgeRangeIDs)
 	if err != nil {
 		return err
 	}
+	bm, err := s.store.BaselineMap(ctx, cfg.ID)
+	if err != nil {
+		return err
+	}
 	ds := day.Format("2006-01-02")
+	since := day.AddDate(0, 0, -recentEquipDays).Format("2006-01-02")
 	for _, sx := range sexesOf(cfg.Sex) {
 		vals, err := s.fetchSex(ctx, cfg, day, day, sx)
 		if err != nil {
 			return err
 		}
-		all, byRange, raw := groupValues(cfg, ranges, vals)
-		if err := s.collectPoint(ctx, cfg, ds, sx, nil, all); err != nil {
-			return err
+		devs, combined, withCombined := splitByEquipment(cfg, vals)
+		if withCombined {
+			recent, err := s.store.RecentEquipment(ctx, cfg.ID, sx, since, ds)
+			if err != nil {
+				return err
+			}
+			devs = addMissingEquipment(devs, recent)
 		}
-		for i, r := range ranges {
-			id := r.ID
-			if err := s.collectPoint(ctx, cfg, ds, sx, &id, byRange[i]); err != nil {
+		for _, g := range devs {
+			if err := s.collectSeries(ctx, cfg, ds, sx, g, ranges, bm, false); err != nil {
 				return err
 			}
 		}
+		if withCombined {
+			g := equipGroup{vals: combined}
+			if err := s.collectSeries(ctx, cfg, ds, sx, g, ranges, bm, len(devs) > 0); err != nil {
+				return err
+			}
+		}
+		_, _, raw := groupValues(cfg, ranges, vals)
 		if err := s.store.UpsertRawValues(ctx, cfg.ID, ds, sx, raw); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addMissingEquipment добавляет пустые группы для недавно работавших приборов без данных за сутки.
+func addMissingEquipment(devs []equipGroup, recent map[int64]string) []equipGroup {
+	have := map[int64]bool{}
+	for _, g := range devs {
+		have[*g.id] = true
+	}
+	added := false
+	for id, name := range recent {
+		if !have[id] {
+			id := id
+			devs = append(devs, equipGroup{id: &id, name: name})
+			added = true
+		}
+	}
+	if added {
+		sortGroups(devs)
+	}
+	return devs
+}
+
+// collectSeries считает агрегированную строку и возрастные группы одной группы значений (прибор или сводно).
+func (s *Service) collectSeries(ctx context.Context, cfg Config, ds, sx string, g equipGroup, ranges []AgeRange,
+	bm map[string]SeriesBaseline, reference bool) error {
+	all, byRange, _ := groupValues(cfg, ranges, g.vals)
+	k := SeriesKey{Sex: sx, EquipmentID: g.id}
+	if err := s.collectPoint(ctx, cfg, ds, k, g.name, all, bm, reference); err != nil {
+		return err
+	}
+	for i, r := range ranges {
+		id := r.ID
+		k.AgeRangeID = &id
+		if err := s.collectPoint(ctx, cfg, ds, k, g.name, byRange[i], bm, reference); err != nil {
 			return err
 		}
 	}
@@ -185,6 +298,7 @@ func groupValues(cfg Config, ranges []AgeRange, vals []obs) (all []float64, byRa
 		}
 		all = append(all, v.value)
 		raw = append(raw, RawValue{ConfigID: cfg.ID, StatDate: v.date, Sex: v.sex, Age: v.age, AgeRangeID: first,
+			EquipmentID: v.equipID, EquipmentName: v.equipName,
 			Value: v.value, RefLow: v.refLow, RefHigh: v.refHigh, NormStatus: v.normStatus})
 	}
 	return all, byRange, raw
@@ -203,14 +317,23 @@ type PointResult struct {
 	Alerts []Alert
 }
 
-// ComputePoint рассчитывает точку серии по значениям за сутки и предыдущим точкам (от новых к старым).
-func ComputePoint(cfg Config, date, sex string, ageRangeID *int64, values []float64, prev []DailyStat) PointResult {
+// ComputePoint рассчитывает точку серии k по значениям за сутки и предыдущим точкам (от новых к старым).
+// bl — базовая линия серии (nil — не задана: CUSUM и тревоги EWMA/тренда не считаются).
+// reference — справочная серия (сводная по приборам): статистика считается, тревоги не выдаются.
+func ComputePoint(cfg Config, date string, k SeriesKey, values []float64, prev []DailyStat, bl *SeriesBaseline, reference bool) PointResult {
 	d := ComputeDescriptive(values, TrimFrac)
-	st := DailyStat{ConfigID: cfg.ID, StatDate: date, Sex: sex, AgeRangeID: ageRangeID, N: d.N}
+	st := DailyStat{ConfigID: cfg.ID, StatDate: date, Sex: k.Sex, AgeRangeID: k.AgeRangeID, EquipmentID: k.EquipmentID, N: d.N}
 	if d.N > 0 {
 		st.Mean, st.Median, st.TrimmedMean, st.SD, st.IQR = fp(d.Mean), fp(d.Median), fp(d.TrimmedMean), fp(d.SD), fp(d.IQR)
 		st.P10, st.P25, st.P75, st.P90, st.ValMin, st.ValMax = fp(d.P10), fp(d.P25), fp(d.P75), fp(d.P90), fp(d.Min), fp(d.Max)
 	}
+	return chainPoint(cfg, st, prev, bl, reference)
+}
+
+// chainPoint дополняет точку (N и медиана уже известны) EWMA, CUSUM и тревогами по предыдущим точкам серии.
+// Используется и при сборе, и при пересчёте цепочки из сохранённой статистики после смены базовой линии.
+func chainPoint(cfg Config, st DailyStat, prev []DailyStat, bl *SeriesBaseline, reference bool) PointResult {
+	st.EWMA, st.CUSUMPos, st.CUSUMNeg = nil, 0, 0
 	var last *DailyStat
 	if len(prev) > 0 {
 		last = &prev[0]
@@ -220,31 +343,36 @@ func ComputePoint(cfg Config, date, sex string, ageRangeID *int64, values []floa
 	if last != nil {
 		prevEWMA = last.EWMA
 		// После пересчёта базовой линии CUSUM начинается заново.
-		if cfg.BaselineEnd == nil || last.StatDate > *cfg.BaselineEnd {
+		if bl == nil || last.StatDate > bl.End {
 			prevPos, prevNeg = last.CUSUMPos, last.CUSUMNeg
 		}
 	}
 	res := PointResult{}
-	if d.N < cfg.MinN {
+	if st.N < cfg.MinN || st.Median == nil {
 		// Недостаточно данных: EWMA/CUSUM переносятся без изменений, точка не участвует в тренде.
 		st.EWMA, st.CUSUMPos, st.CUSUMNeg = prevEWMA, prevPos, prevNeg
-		if ageRangeID == nil {
+		if st.AgeRangeID == nil && !reference {
 			thr := float64(cfg.MinN)
-			n := float64(d.N)
-			msg := fmt.Sprintf("Мало результатов за сутки: %d при минимуме %d — статистика ненадёжна", d.N, cfg.MinN)
+			n := float64(st.N)
+			msg := fmt.Sprintf("Мало результатов за сутки: %d при минимуме %d — статистика ненадёжна", st.N, cfg.MinN)
 			res.Alerts = append(res.Alerts, Alert{AlertType: AlertLowN, Severity: SeverityInfo, Value: &n, ThresholdVal: &thr, Message: &msg})
 		}
 		res.Stat = st
 		return res
 	}
-	ewma := UpdateEWMA(d.Median, prevEWMA, cfg.EWMALambda)
+	median := *st.Median
+	ewma := UpdateEWMA(median, prevEWMA, cfg.EWMALambda)
 	st.EWMA = &ewma
-	if !cfg.HasBaseline() {
+	if bl == nil || !(bl.Sigma > 0) {
 		res.Stat = st
 		return res
 	}
-	target, sigma := *cfg.BaselineTarget, *cfg.BaselineSigma
-	st.CUSUMPos, st.CUSUMNeg = UpdateCUSUM(d.Median, target, sigma, cfg.CUSUMk, prevPos, prevNeg)
+	target, sigma := bl.Target, bl.Sigma
+	st.CUSUMPos, st.CUSUMNeg = UpdateCUSUM(median, target, sigma, cfg.CUSUMk, prevPos, prevNeg)
+	if reference {
+		res.Stat = st
+		return res
+	}
 	// Серия для тренда: предыдущие надёжные медианы (по возрастанию даты) + текущая.
 	var series []float64
 	for i := len(prev) - 1; i >= 0; i-- {
@@ -253,7 +381,7 @@ func ComputePoint(cfg Config, date, sex string, ageRangeID *int64, values []floa
 			series = append(series, *p.Median)
 		}
 	}
-	series = append(series, d.Median)
+	series = append(series, median)
 	for _, t := range DetectAlerts(series, ewma, st.CUSUMPos, st.CUSUMNeg, cfg.CUSUMh, target, sigma) {
 		a := Alert{AlertType: t}
 		var v, thr float64
@@ -272,37 +400,51 @@ func ComputePoint(cfg Config, date, sex string, ageRangeID *int64, values []floa
 			v, thr = ewma, target-EWMALimitSigma*sigma
 			msg = fmt.Sprintf("EWMA = %.4g ниже нижней границы μ0−2σ = %.4g", v, thr)
 		case AlertTrendUp:
-			v, thr = d.Median, target
+			v, thr = median, target
 			msg = fmt.Sprintf("%d суточных медиан подряд выше μ0 = %.4g", TrendRun, target)
 		case AlertTrendDown:
-			v, thr = d.Median, target
+			v, thr = median, target
 			msg = fmt.Sprintf("%d суточных медиан подряд ниже μ0 = %.4g", TrendRun, target)
 		}
 		a.Value, a.ThresholdVal, a.Message = &v, &thr, &msg
 		res.Alerts = append(res.Alerts, a)
 	}
-	ApplySeverity(res.Alerts, cfg.BaselineTarget, cfg.BaselineSigma)
+	ApplySeverity(res.Alerts, &target, &sigma)
 	res.Stat = st
 	return res
 }
 
-func (s *Service) collectPoint(ctx context.Context, cfg Config, date, sex string, ageRangeID *int64, values []float64) error {
-	prev, err := s.store.PrevStats(ctx, cfg.ID, sex, ageRangeID, date, prevLimit)
+func baselineFor(bm map[string]SeriesBaseline, k SeriesKey) *SeriesBaseline {
+	if b, ok := bm[k.id()]; ok {
+		return &b
+	}
+	return nil
+}
+
+func (s *Service) collectPoint(ctx context.Context, cfg Config, date string, k SeriesKey, equipName string, values []float64,
+	bm map[string]SeriesBaseline, reference bool) error {
+	prev, err := s.store.PrevStats(ctx, cfg.ID, k, date, prevLimit)
 	if err != nil {
 		return err
 	}
-	r := ComputePoint(cfg, date, sex, ageRangeID, values, prev)
+	r := ComputePoint(cfg, date, k, values, prev, baselineFor(bm, k), reference)
+	r.Stat.EquipmentName = equipName
+	return s.savePoint(ctx, cfg, k, r)
+}
+
+func (s *Service) savePoint(ctx context.Context, cfg Config, k SeriesKey, r PointResult) error {
 	if err := s.store.UpsertStat(ctx, r.Stat); err != nil {
 		return err
 	}
-	if err := s.store.ReplaceAlerts(ctx, cfg.ID, date, sex, ageRangeID, r.Alerts); err != nil {
+	if err := s.store.ReplaceAlerts(ctx, cfg.ID, r.Stat.StatDate, k, r.Stat.EquipmentName, r.Alerts); err != nil {
 		return err
 	}
 	for _, a := range r.Alerts {
 		// Информационные (low_n) в журнал и во внешний экспорт логов не пишутся
 		if a.Severity != SeverityInfo {
-			applog.Warn(Module, "тревога мониторинга", "config", cfg.ID, "test", cfg.TestCode, "date", date,
-				"type", a.AlertType, "severity", a.Severity, "sex", sex, "ageRangeId", ageRangeID, "message", *a.Message)
+			applog.Warn(Module, "тревога мониторинга", "config", cfg.ID, "test", cfg.TestCode, "date", r.Stat.StatDate,
+				"type", a.AlertType, "severity", a.Severity, "sex", k.Sex, "ageRangeId", k.AgeRangeID,
+				"equipmentId", k.EquipmentID, "equipment", r.Stat.EquipmentName, "message", *a.Message)
 		}
 	}
 	return nil

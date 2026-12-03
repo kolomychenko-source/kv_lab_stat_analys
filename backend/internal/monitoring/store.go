@@ -199,16 +199,6 @@ func (s *Store) DeleteConfig(ctx context.Context, id int) error {
 	return err
 }
 
-// SetBaseline сохраняет рассчитанные μ0/σ и период.
-func (s *Store) SetBaseline(ctx context.Context, id int, from, to time.Time, target, sigma float64) error {
-	ct, err := s.db.Exec(ctx, `UPDATE monitoring_configs SET baseline_start=$2, baseline_end=$3, baseline_target=$4,
-		baseline_sigma=$5, updated_at=now() WHERE id=$1`, id, from, to, target, sigma)
-	if err == nil && ct.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return err
-}
-
 // ---------- возрастные группы ----------
 
 // AgeRange — возрастная группа справочника.
@@ -244,13 +234,13 @@ func (s *Store) AgeRanges(ctx context.Context, ids []int64) ([]AgeRange, error) 
 
 // ---------- суточная статистика ----------
 
-const statCols = `id, config_id, to_char(stat_date,'YYYY-MM-DD'), sex, age_range_id, n, mean_val::float8, median_val::float8,
+const statCols = `id, config_id, to_char(stat_date,'YYYY-MM-DD'), sex, age_range_id, equipment_id, equipment_name, n, mean_val::float8, median_val::float8,
 	trimmed_mean::float8, sd_val::float8, iqr_val::float8, p10::float8, p25::float8, p75::float8, p90::float8,
 	val_min::float8, val_max::float8, ewma::float8, cusum_pos::float8, cusum_neg::float8, created_at`
 
 func scanStat(r pgx.Row) (*DailyStat, error) {
 	var d DailyStat
-	err := r.Scan(&d.ID, &d.ConfigID, &d.StatDate, &d.Sex, &d.AgeRangeID, &d.N, &d.Mean, &d.Median, &d.TrimmedMean,
+	err := r.Scan(&d.ID, &d.ConfigID, &d.StatDate, &d.Sex, &d.AgeRangeID, &d.EquipmentID, &d.EquipmentName, &d.N, &d.Mean, &d.Median, &d.TrimmedMean,
 		&d.SD, &d.IQR, &d.P10, &d.P25, &d.P75, &d.P90, &d.ValMin, &d.ValMax, &d.EWMA, &d.CUSUMPos, &d.CUSUMNeg, &d.CreatedAt)
 	return &d, err
 }
@@ -258,23 +248,36 @@ func scanStat(r pgx.Row) (*DailyStat, error) {
 // UpsertStat сохраняет точку (повторный сбор за ту же дату перезаписывает её).
 func (s *Store) UpsertStat(ctx context.Context, d DailyStat) error {
 	_, err := s.db.Exec(ctx, `INSERT INTO monitoring_daily_stats (config_id, stat_date, sex, age_range_id, n, mean_val, median_val,
-		trimmed_mean, sd_val, iqr_val, p10, p25, p75, p90, val_min, val_max, ewma, cusum_pos, cusum_neg)
-		VALUES ($1,$2::date,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
-		ON CONFLICT (config_id, stat_date, sex, (COALESCE(age_range_id, -1))) DO UPDATE SET
-		n=EXCLUDED.n, mean_val=EXCLUDED.mean_val, median_val=EXCLUDED.median_val, trimmed_mean=EXCLUDED.trimmed_mean,
+		trimmed_mean, sd_val, iqr_val, p10, p25, p75, p90, val_min, val_max, ewma, cusum_pos, cusum_neg, equipment_id, equipment_name)
+		VALUES ($1,$2::date,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+		ON CONFLICT (config_id, stat_date, sex, (COALESCE(age_range_id, -1)), (COALESCE(equipment_id, -1))) DO UPDATE SET
+		equipment_name=EXCLUDED.equipment_name, n=EXCLUDED.n, mean_val=EXCLUDED.mean_val, median_val=EXCLUDED.median_val, trimmed_mean=EXCLUDED.trimmed_mean,
 		sd_val=EXCLUDED.sd_val, iqr_val=EXCLUDED.iqr_val, p10=EXCLUDED.p10, p25=EXCLUDED.p25, p75=EXCLUDED.p75,
 		p90=EXCLUDED.p90, val_min=EXCLUDED.val_min, val_max=EXCLUDED.val_max, ewma=EXCLUDED.ewma,
 		cusum_pos=EXCLUDED.cusum_pos, cusum_neg=EXCLUDED.cusum_neg, created_at=now()`,
 		d.ConfigID, d.StatDate, d.Sex, d.AgeRangeID, d.N, d.Mean, d.Median, d.TrimmedMean, d.SD, d.IQR,
-		d.P10, d.P25, d.P75, d.P90, d.ValMin, d.ValMax, d.EWMA, d.CUSUMPos, d.CUSUMNeg)
+		d.P10, d.P25, d.P75, d.P90, d.ValMin, d.ValMax, d.EWMA, d.CUSUMPos, d.CUSUMNeg, d.EquipmentID, d.EquipmentName)
 	return err
 }
 
 // PrevStats — до limit последних точек серии строго раньше date, от новых к старым.
-func (s *Store) PrevStats(ctx context.Context, cfgID int, sex string, ageRangeID *int64, date string, limit int) ([]DailyStat, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+statCols+` FROM monitoring_daily_stats
-		WHERE config_id=$1 AND sex=$2 AND COALESCE(age_range_id,-1)=COALESCE($3::bigint,-1) AND stat_date < $4::date
-		ORDER BY stat_date DESC LIMIT $5`, cfgID, sex, ageRangeID, date, limit)
+func (s *Store) PrevStats(ctx context.Context, cfgID int, k SeriesKey, date string, limit int) ([]DailyStat, error) {
+	return s.queryStats(ctx, `SELECT `+statCols+` FROM monitoring_daily_stats
+		WHERE config_id=$1 AND sex=$2 AND COALESCE(age_range_id,-1)=COALESCE($3::bigint,-1)
+		AND COALESCE(equipment_id,-1)=COALESCE($4::bigint,-1) AND stat_date < $5::date
+		ORDER BY stat_date DESC LIMIT $6`, cfgID, k.Sex, k.AgeRangeID, k.EquipmentID, date, limit)
+}
+
+// SeriesStatsFrom — точки серии с датой > after (по возрастанию даты).
+func (s *Store) SeriesStatsFrom(ctx context.Context, cfgID int, k SeriesKey, after string) ([]DailyStat, error) {
+	return s.queryStats(ctx, `SELECT `+statCols+` FROM monitoring_daily_stats
+		WHERE config_id=$1 AND sex=$2 AND COALESCE(age_range_id,-1)=COALESCE($3::bigint,-1)
+		AND COALESCE(equipment_id,-1)=COALESCE($4::bigint,-1) AND stat_date > $5::date
+		ORDER BY stat_date`, cfgID, k.Sex, k.AgeRangeID, k.EquipmentID, after)
+}
+
+func (s *Store) queryStats(ctx context.Context, q string, args ...any) ([]DailyStat, error) {
+	rows, err := s.db.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -290,12 +293,153 @@ func (s *Store) PrevStats(ctx context.Context, cfgID int, sex string, ageRangeID
 	return out, rows.Err()
 }
 
+// RecentEquipment — приборы (id → название), у которых в серии пола были точки с n > 0
+// в интервале [since, before). Нужны, чтобы отметить «нет данных» у прибора, пропавшего из выгрузки.
+func (s *Store) RecentEquipment(ctx context.Context, cfgID int, sex, since, before string) (map[int64]string, error) {
+	rows, err := s.db.Query(ctx, `SELECT equipment_id, max(equipment_name) FROM monitoring_daily_stats
+		WHERE config_id=$1 AND equipment_id IS NOT NULL AND stat_date >= $2::date AND stat_date < $3::date
+		AND sex=$4 AND age_range_id IS NULL AND n > 0 GROUP BY equipment_id`, cfgID, since, before, sex)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		out[id] = name
+	}
+	return out, rows.Err()
+}
+
+// DeviceDates — даты (> after), на которые у пола есть точки отдельных приборов.
+func (s *Store) DeviceDates(ctx context.Context, cfgID int, sex, after string) (map[string]bool, error) {
+	rows, err := s.db.Query(ctx, `SELECT DISTINCT to_char(stat_date,'YYYY-MM-DD') FROM monitoring_daily_stats
+		WHERE config_id=$1 AND equipment_id IS NOT NULL AND stat_date > $2::date AND sex=$3`, cfgID, after, sex)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			return nil, err
+		}
+		out[d] = true
+	}
+	return out, rows.Err()
+}
+
+// ---------- базовые линии серий ----------
+
+const baselineCols = `config_id, sex, age_range_id, equipment_id, equipment_name, to_char(baseline_start,'YYYY-MM-DD'),
+	to_char(baseline_end,'YYYY-MM-DD'), target::float8, sigma::float8, days, updated_at`
+
+// Baselines — базовые линии всех серий конфигурации.
+func (s *Store) Baselines(ctx context.Context, cfgID int) ([]SeriesBaseline, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+baselineCols+` FROM monitoring_baselines WHERE config_id=$1
+		ORDER BY equipment_id NULLS FIRST, sex, age_range_id NULLS FIRST`, cfgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SeriesBaseline{}
+	for rows.Next() {
+		var b SeriesBaseline
+		if err := rows.Scan(&b.ConfigID, &b.Sex, &b.AgeRangeID, &b.EquipmentID, &b.EquipmentName, &b.Start, &b.End,
+			&b.Target, &b.Sigma, &b.Days, &b.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+// BaselineMap — базовые линии конфигурации по ключу серии.
+func (s *Store) BaselineMap(ctx context.Context, cfgID int) (map[string]SeriesBaseline, error) {
+	list, err := s.Baselines(ctx, cfgID)
+	if err != nil {
+		return nil, err
+	}
+	m := make(map[string]SeriesBaseline, len(list))
+	for _, b := range list {
+		m[b.Key().id()] = b
+	}
+	return m, nil
+}
+
+// UpsertBaseline сохраняет базовую линию серии.
+func (s *Store) UpsertBaseline(ctx context.Context, b SeriesBaseline) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO monitoring_baselines (config_id, sex, age_range_id, equipment_id, equipment_name,
+		baseline_start, baseline_end, target, sigma, days) VALUES ($1,$2,$3,$4,$5,$6::date,$7::date,$8,$9,$10)
+		ON CONFLICT (config_id, sex, (COALESCE(age_range_id, -1)), (COALESCE(equipment_id, -1))) DO UPDATE SET
+		equipment_name=EXCLUDED.equipment_name, baseline_start=EXCLUDED.baseline_start, baseline_end=EXCLUDED.baseline_end,
+		target=EXCLUDED.target, sigma=EXCLUDED.sigma, days=EXCLUDED.days, updated_at=now()`,
+		b.ConfigID, b.Sex, b.AgeRangeID, b.EquipmentID, b.EquipmentName, b.Start, b.End, b.Target, b.Sigma, b.Days)
+	return err
+}
+
+// ListSeries — серии конфигурации по сохранённой статистике с их базовыми линиями.
+func (s *Store) ListSeries(ctx context.Context, cfgID int) ([]Series, error) {
+	rows, err := s.db.Query(ctx, `SELECT sex, age_range_id, equipment_id, max(equipment_name),
+		to_char(min(stat_date),'YYYY-MM-DD'), to_char(max(stat_date),'YYYY-MM-DD'), count(*), COALESCE(sum(n),0)
+		FROM monitoring_daily_stats WHERE config_id=$1 GROUP BY sex, age_range_id, equipment_id
+		ORDER BY equipment_id NULLS LAST, sex, age_range_id NULLS FIRST`, cfgID)
+	if err != nil {
+		return nil, err
+	}
+	out := []Series{}
+	for rows.Next() {
+		var x Series
+		if err := rows.Scan(&x.Sex, &x.AgeRangeID, &x.EquipmentID, &x.EquipmentName, &x.FirstDate, &x.LastDate,
+			&x.Points, &x.TotalN); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	bm, err := s.BaselineMap(ctx, cfgID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		k := SeriesKey{Sex: out[i].Sex, AgeRangeID: out[i].AgeRangeID, EquipmentID: out[i].EquipmentID}
+		if b, ok := bm[k.id()]; ok {
+			b := b
+			out[i].Baseline = &b
+		}
+	}
+	return out, nil
+}
+
 // StatFilter — фильтр выборки суточной статистики.
 type StatFilter struct {
 	ConfigID   int
 	From, To   string // YYYY-MM-DD, пусто — без границы
 	Sex        string
 	AgeRangeID *int64 // nil — все; указатель на 0 — только агрегированная строка (age_range_id IS NULL)
+	// EquipmentID: nil — все строки; указатель на 0 — только сводная по приборам (equipment_id IS NULL).
+	EquipmentID *int64
+}
+
+// equipmentCond — условие фильтра по прибору (nil — без фильтра, 0 — сводная строка).
+func equipmentCond(col string, id *int64, add func(string, any)) (string, bool) {
+	if id == nil {
+		return "", false
+	}
+	if *id == 0 {
+		return col + " IS NULL", true
+	}
+	add(col+" = $%d", *id)
+	return "", false
 }
 
 func (s *Store) ListStats(ctx context.Context, f StatFilter) ([]DailyStat, error) {
@@ -321,8 +465,11 @@ func (s *Store) ListStats(ctx context.Context, f StatFilter) ([]DailyStat, error
 			add("age_range_id = $%d", *f.AgeRangeID)
 		}
 	}
+	if c, ok := equipmentCond("equipment_id", f.EquipmentID, add); ok {
+		where = append(where, c)
+	}
 	rows, err := s.db.Query(ctx, `SELECT `+statCols+` FROM monitoring_daily_stats WHERE `+strings.Join(where, " AND ")+
-		` ORDER BY stat_date, sex, age_range_id NULLS FIRST LIMIT 20000`, args...)
+		` ORDER BY stat_date, sex, equipment_id NULLS FIRST, age_range_id NULLS FIRST LIMIT 50000`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -340,27 +487,32 @@ func (s *Store) ListStats(ctx context.Context, f StatFilter) ([]DailyStat, error
 
 // ---------- тревоги ----------
 
-const alertCols = `a.id, a.config_id, to_char(a.stat_date,'YYYY-MM-DD') AS stat_day, a.alert_type, a.sex, a.age_range_id, a.value::float8,
+const alertCols = `a.id, a.config_id, to_char(a.stat_date,'YYYY-MM-DD') AS stat_day, a.alert_type, a.sex, a.age_range_id,
+	a.equipment_id, a.equipment_name, a.value::float8,
 	a.threshold_val::float8, a.message, a.acknowledged, a.ack_by, a.ack_at, a.created_at`
 
-// ReplaceAlerts заменяет неподтверждённые тревоги точки (config, date, sex, age) новым набором;
+// ReplaceAlerts заменяет неподтверждённые тревоги точки (config, date, серия) новым набором;
 // подтверждённые тревоги того же типа не дублируются.
-func (s *Store) ReplaceAlerts(ctx context.Context, cfgID int, date, sex string, ageRangeID *int64, alerts []Alert) error {
+func (s *Store) ReplaceAlerts(ctx context.Context, cfgID int, date string, k SeriesKey, equipName string, alerts []Alert) error {
+	sex, ageRangeID, eq := k.Sex, k.AgeRangeID, k.EquipmentID
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, `DELETE FROM monitoring_alerts WHERE config_id=$1 AND stat_date=$2::date AND sex=$3
-		AND COALESCE(age_range_id,-1)=COALESCE($4::bigint,-1) AND NOT acknowledged`, cfgID, date, sex, ageRangeID); err != nil {
+		AND COALESCE(age_range_id,-1)=COALESCE($4::bigint,-1) AND COALESCE(equipment_id,-1)=COALESCE($5::bigint,-1)
+		AND NOT acknowledged`, cfgID, date, sex, ageRangeID, eq); err != nil {
 		return err
 	}
 	for _, a := range alerts {
-		if _, err := tx.Exec(ctx, `INSERT INTO monitoring_alerts (config_id, stat_date, alert_type, sex, age_range_id, value, threshold_val, message)
-			SELECT $1,$2::date,$3,$4,$5,$6,$7,$8
+		if _, err := tx.Exec(ctx, `INSERT INTO monitoring_alerts (config_id, stat_date, alert_type, sex, age_range_id, value,
+			threshold_val, message, equipment_id, equipment_name)
+			SELECT $1,$2::date,$3,$4,$5,$6,$7,$8,$9,$10
 			WHERE NOT EXISTS (SELECT 1 FROM monitoring_alerts WHERE config_id=$1 AND stat_date=$2::date AND alert_type=$3
-				AND sex=$4 AND COALESCE(age_range_id,-1)=COALESCE($5::bigint,-1) AND acknowledged)`,
-			cfgID, date, a.AlertType, sex, ageRangeID, a.Value, a.ThresholdVal, a.Message); err != nil {
+				AND sex=$4 AND COALESCE(age_range_id,-1)=COALESCE($5::bigint,-1)
+				AND COALESCE(equipment_id,-1)=COALESCE($9::bigint,-1) AND acknowledged)`,
+			cfgID, date, a.AlertType, sex, ageRangeID, a.Value, a.ThresholdVal, a.Message, eq, equipName); err != nil {
 			return err
 		}
 	}
@@ -374,6 +526,8 @@ type AlertFilter struct {
 	Ack      *bool
 	// Severities — фильтр по уровням (машинные коды); пусто — все.
 	Severities []string
+	// EquipmentID: nil — все; 0 — только сводная строка; > 0 — прибор.
+	EquipmentID *int64
 }
 
 // ListAlerts — тревоги по фильтру; сортировка: уровень (critical → info), затем дата и id по убыванию.
@@ -396,6 +550,9 @@ func (s *Store) ListAlerts(ctx context.Context, f AlertFilter) ([]Alert, error) 
 	if f.Ack != nil {
 		add("a.acknowledged = $%d", *f.Ack)
 	}
+	if c, ok := equipmentCond("a.equipment_id", f.EquipmentID, add); ok {
+		where = append(where, c)
+	}
 	outer := "TRUE"
 	if len(f.Severities) > 0 {
 		// Предфильтр по типам (индекс config_id, alert_type), точный уровень — во внешнем запросе
@@ -404,7 +561,9 @@ func (s *Store) ListAlerts(ctx context.Context, f AlertFilter) ([]Alert, error) 
 		outer = fmt.Sprintf("x.severity = ANY($%d)", len(args))
 	}
 	q := `SELECT * FROM (SELECT ` + alertCols + `, ` + severitySQL + ` AS severity
-		FROM monitoring_alerts a JOIN monitoring_configs c ON c.id = a.config_id
+		FROM monitoring_alerts a LEFT JOIN monitoring_baselines bl ON bl.config_id = a.config_id AND bl.sex = a.sex
+			AND COALESCE(bl.age_range_id,-1) = COALESCE(a.age_range_id,-1)
+			AND COALESCE(bl.equipment_id,-1) = COALESCE(a.equipment_id,-1)
 		WHERE ` + strings.Join(where, " AND ") + `) x WHERE ` + outer + `
 		ORDER BY CASE x.severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, x.stat_day DESC, x.id DESC LIMIT 5000`
 	rows, err := s.db.Query(ctx, q, args...)
@@ -415,7 +574,7 @@ func (s *Store) ListAlerts(ctx context.Context, f AlertFilter) ([]Alert, error) 
 	out := []Alert{}
 	for rows.Next() {
 		var a Alert
-		if err := rows.Scan(&a.ID, &a.ConfigID, &a.StatDate, &a.AlertType, &a.Sex, &a.AgeRangeID, &a.Value, &a.ThresholdVal,
+		if err := rows.Scan(&a.ID, &a.ConfigID, &a.StatDate, &a.AlertType, &a.Sex, &a.AgeRangeID, &a.EquipmentID, &a.EquipmentName, &a.Value, &a.ThresholdVal,
 			&a.Message, &a.Acknowledged, &a.AckBy, &a.AckAt, &a.CreatedAt, &a.Severity); err != nil {
 			return nil, err
 		}

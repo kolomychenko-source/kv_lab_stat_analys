@@ -131,7 +131,12 @@ func (s *Server) monRaw(w http.ResponseWriter, r *http.Request) {
 		}
 		ar = &v
 	}
-	list, err := s.Monitoring.Store().ListRawValues(r.Context(), cid, from, to, sex, ar)
+	eq, ok := equipmentQuery(q.Get("equipmentId"))
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "bad_equipment")
+		return
+	}
+	list, err := s.Monitoring.Store().ListRawValues(r.Context(), cid, from, to, sex, ar, eq)
 	if err != nil {
 		monErr(w, err)
 		return

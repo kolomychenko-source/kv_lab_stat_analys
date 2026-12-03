@@ -4,7 +4,10 @@
 // лаборатории (калибровка, новый лот, постановка контроля), в том числе из внешних систем.
 package monitoring
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // Пол в конфигурации и суточной статистике.
 const (
@@ -77,27 +80,30 @@ func (c Config) HasBaseline() bool {
 
 // DailyStat — точка суточной статистики.
 type DailyStat struct {
-	ID          int64     `json:"id"`
-	ConfigID    int       `json:"configId"`
-	StatDate    string    `json:"statDate"`
-	Sex         string    `json:"sex"`
-	AgeRangeID  *int64    `json:"ageRangeId"`
-	N           int       `json:"n"`
-	Mean        *float64  `json:"mean"`
-	Median      *float64  `json:"median"`
-	TrimmedMean *float64  `json:"trimmedMean"`
-	SD          *float64  `json:"sd"`
-	IQR         *float64  `json:"iqr"`
-	P10         *float64  `json:"p10"`
-	P25         *float64  `json:"p25"`
-	P75         *float64  `json:"p75"`
-	P90         *float64  `json:"p90"`
-	ValMin      *float64  `json:"valMin"`
-	ValMax      *float64  `json:"valMax"`
-	EWMA        *float64  `json:"ewma"`
-	CUSUMPos    float64   `json:"cusumPos"`
-	CUSUMNeg    float64   `json:"cusumNeg"`
-	CreatedAt   time.Time `json:"createdAt"`
+	ID         int64  `json:"id"`
+	ConfigID   int    `json:"configId"`
+	StatDate   string `json:"statDate"`
+	Sex        string `json:"sex"`
+	AgeRangeID *int64 `json:"ageRangeId"`
+	// EquipmentID — прибор серии; nil — сводная строка по всем приборам.
+	EquipmentID   *int64    `json:"equipmentId"`
+	EquipmentName string    `json:"equipmentName"`
+	N             int       `json:"n"`
+	Mean          *float64  `json:"mean"`
+	Median        *float64  `json:"median"`
+	TrimmedMean   *float64  `json:"trimmedMean"`
+	SD            *float64  `json:"sd"`
+	IQR           *float64  `json:"iqr"`
+	P10           *float64  `json:"p10"`
+	P25           *float64  `json:"p25"`
+	P75           *float64  `json:"p75"`
+	P90           *float64  `json:"p90"`
+	ValMin        *float64  `json:"valMin"`
+	ValMax        *float64  `json:"valMax"`
+	EWMA          *float64  `json:"ewma"`
+	CUSUMPos      float64   `json:"cusumPos"`
+	CUSUMNeg      float64   `json:"cusumNeg"`
+	CreatedAt     time.Time `json:"createdAt"`
 }
 
 // Alert — тревога.
@@ -107,16 +113,18 @@ type Alert struct {
 	StatDate  string `json:"statDate"`
 	AlertType string `json:"alertType"`
 	// Severity — уровень critical|warning|info; вычисляется из типа (в БД не хранится).
-	Severity     string     `json:"severity"`
-	Sex          *string    `json:"sex"`
-	AgeRangeID   *int64     `json:"ageRangeId"`
-	Value        *float64   `json:"value"`
-	ThresholdVal *float64   `json:"threshold"`
-	Message      *string    `json:"message"`
-	Acknowledged bool       `json:"acknowledged"`
-	AckBy        *int64     `json:"ackBy"`
-	AckAt        *time.Time `json:"ackAt"`
-	CreatedAt    time.Time  `json:"createdAt"`
+	Severity      string     `json:"severity"`
+	Sex           *string    `json:"sex"`
+	AgeRangeID    *int64     `json:"ageRangeId"`
+	EquipmentID   *int64     `json:"equipmentId"`
+	EquipmentName string     `json:"equipmentName"`
+	Value         *float64   `json:"value"`
+	ThresholdVal  *float64   `json:"threshold"`
+	Message       *string    `json:"message"`
+	Acknowledged  bool       `json:"acknowledged"`
+	AckBy         *int64     `json:"ackBy"`
+	AckAt         *time.Time `json:"ackAt"`
+	CreatedAt     time.Time  `json:"createdAt"`
 }
 
 // Event — событие лаборатории (отображается на графике).
@@ -154,14 +162,97 @@ type GroupInput struct {
 
 // RawValue — одиночный результат пациента с референсными пределами.
 type RawValue struct {
-	ID         int64    `json:"id"`
-	ConfigID   int      `json:"configId"`
-	StatDate   string   `json:"statDate"`
-	Sex        string   `json:"sex"`
-	Age        int      `json:"age"`
-	AgeRangeID *int64   `json:"ageRangeId"`
-	Value      float64  `json:"value"`
-	RefLow     *float64 `json:"refLow"`
-	RefHigh    *float64 `json:"refHigh"`
-	NormStatus *string  `json:"normStatus"`
+	ID            int64    `json:"id"`
+	ConfigID      int      `json:"configId"`
+	StatDate      string   `json:"statDate"`
+	Sex           string   `json:"sex"`
+	Age           int      `json:"age"`
+	AgeRangeID    *int64   `json:"ageRangeId"`
+	EquipmentID   *int64   `json:"equipmentId"`
+	EquipmentName string   `json:"equipmentName"`
+	Value         float64  `json:"value"`
+	RefLow        *float64 `json:"refLow"`
+	RefHigh       *float64 `json:"refHigh"`
+	NormStatus    *string  `json:"normStatus"`
+}
+
+// SeriesKey — ключ серии: пол (M/F) × возрастная группа (nil — все выбранные) × прибор (nil — сводно).
+type SeriesKey struct {
+	Sex         string
+	AgeRangeID  *int64
+	EquipmentID *int64
+}
+
+// id — строковое представление ключа (для map).
+func (k SeriesKey) id() string {
+	a, e := int64(-1), int64(-1)
+	if k.AgeRangeID != nil {
+		a = *k.AgeRangeID
+	}
+	if k.EquipmentID != nil {
+		e = *k.EquipmentID
+	}
+	return fmt.Sprintf("%s|%d|%d", k.Sex, a, e)
+}
+
+// SeriesBaseline — базовая линия серии.
+type SeriesBaseline struct {
+	ConfigID      int       `json:"configId"`
+	Sex           string    `json:"sex"`
+	AgeRangeID    *int64    `json:"ageRangeId"`
+	EquipmentID   *int64    `json:"equipmentId"`
+	EquipmentName string    `json:"equipmentName"`
+	Start         string    `json:"baselineStart"`
+	End           string    `json:"baselineEnd"`
+	Target        float64   `json:"target"`
+	Sigma         float64   `json:"sigma"`
+	Days          int       `json:"days"`
+	UpdatedAt     time.Time `json:"updatedAt"`
+}
+
+// Key — ключ серии базовой линии.
+func (b SeriesBaseline) Key() SeriesKey {
+	return SeriesKey{Sex: b.Sex, AgeRangeID: b.AgeRangeID, EquipmentID: b.EquipmentID}
+}
+
+// Series — серия конфигурации (по сохранённой статистике) с её базовой линией.
+type Series struct {
+	Sex           string          `json:"sex"`
+	AgeRangeID    *int64          `json:"ageRangeId"`
+	EquipmentID   *int64          `json:"equipmentId"`
+	EquipmentName string          `json:"equipmentName"`
+	FirstDate     string          `json:"firstDate"`
+	LastDate      string          `json:"lastDate"`
+	Points        int             `json:"points"`
+	TotalN        int64           `json:"totalN"`
+	Baseline      *SeriesBaseline `json:"baseline"`
+}
+
+// Статусы расчёта базовой линии серии.
+const (
+	BaselineOK           = "ok"
+	BaselineInsufficient = "insufficient"
+	BaselineZeroSigma    = "zero_sigma"
+)
+
+// BaselineSeriesResult — результат пересчёта базовой линии одной серии.
+type BaselineSeriesResult struct {
+	Sex           string   `json:"sex"`
+	AgeRangeID    *int64   `json:"ageRangeId"`
+	EquipmentID   *int64   `json:"equipmentId"`
+	EquipmentName string   `json:"equipmentName"`
+	Days          int      `json:"days"`
+	Target        *float64 `json:"target"`
+	Sigma         *float64 `json:"sigma"`
+	Status        string   `json:"status"`
+}
+
+// BaselineResult — результат пересчёта базовых линий конфигурации.
+type BaselineResult struct {
+	ConfigID   int                    `json:"configId"`
+	From       string                 `json:"from"`
+	To         string                 `json:"to"`
+	Saved      int                    `json:"saved"`
+	Recomputed int                    `json:"recomputed"`
+	Series     []BaselineSeriesResult `json:"series"`
 }
