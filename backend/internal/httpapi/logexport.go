@@ -207,6 +207,7 @@ var settingModules = []struct {
 	{"login_stats", "login_stats_", ""},
 	{"query_stats", "query_stats_", ""},
 	{"db_maintenance", "pg_stat_", ""},
+	{"qc", "qc_", ""},
 }
 
 var settingDescriptions = map[string]string{
@@ -216,6 +217,7 @@ var settingDescriptions = map[string]string{
 	"lis_tests_method":              "Метод получения списка тестов",
 	"lis_equipment_method":          "Метод справочника приборов",
 	"lis_qc_method":                 "Метод данных контроля качества",
+	"qc_westgard_rules":             "Правила Вестгарда (JSON)",
 	"lis_timeout_sec":               "Таймаут запроса к ЛИС, с",
 	"lis_test_code":                 "Код теста для проверки соединения",
 	"ldap_enabled":                  "Вход через LDAP/AD включён",

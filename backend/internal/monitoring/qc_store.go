@@ -67,7 +67,8 @@ type QCFilter struct {
 	Limit       int
 }
 
-// ListQCPoints — точки контроля по фильтру в хронологическом порядке (включая исключённые оператором).
+// ListQCPoints — точки контроля по фильтру в хронологическом порядке (включая исключённые оператором);
+// при превышении предела возвращаются самые свежие точки.
 func (s *Store) ListQCPoints(ctx context.Context, f QCFilter) ([]QCPoint, error) {
 	where := []string{"lower(test_code) = lower($1)"}
 	args := []any{f.TestCode}
@@ -94,8 +95,9 @@ func (s *Store) ListQCPoints(ctx context.Context, f QCFilter) ([]QCPoint, error)
 	rows, err := s.db.Query(ctx, `SELECT point_id, series_id, series_name, series_start, series_end, point_index, level_rank,
 		qc_method, equipment_id, equipment_name, test_code, COALESCE(test_id, 0), test_name, measure_date,
 		to_char(measure_day, 'YYYY-MM-DD'), value, target_mean, target_sd, target_cv, z_score, deviation_pct, removed
-		FROM qc_points WHERE `+strings.Join(where, " AND ")+
-		fmt.Sprintf(` ORDER BY measure_date, level_rank, point_id LIMIT %d`, limit), args...)
+		FROM (SELECT * FROM qc_points WHERE `+strings.Join(where, " AND ")+
+		fmt.Sprintf(` ORDER BY measure_date DESC, level_rank DESC, point_id DESC LIMIT %d) t
+		ORDER BY measure_date, level_rank, point_id`, limit), args...)
 	if err != nil {
 		return nil, err
 	}

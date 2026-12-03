@@ -566,16 +566,26 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 | Метод | Права | Описание |
 |---|---|---|
 | GET /api/qc/tests | все | Тесты мониторинга: `[{testCode, name, configIds, groupId, points, lastMeasure}]` |
-| GET /api/qc/points | все | Точки контроля в хронологическом порядке, включая исключённые (`removed=true`) |
-| GET /api/qc/summary | все | Сводка прибор × уровень: `[{equipmentId, equipmentName, levelRank, n, removedN, mean, sd, cv, targetMean, targetSd, biasPct, meanZ, lastMeasure, seriesIds}]`; исключённые точки учитываются только в `removedN` |
+| GET /api/qc/points | все | Точки контроля в хронологическом порядке, включая исключённые (`removed=true`), с оценкой по правилам Вестгарда: `z`, `violations` (коды правил), `status` |
+| GET /api/qc/summary | все | Сводка прибор × уровень: `[{equipmentId, equipmentName, levelRank, n, removedN, mean, sd, cv, targetMean, targetSd, biasPct, meanZ, lastMeasure, seriesIds, status, violations, lastViolation, lastRules}]`; исключённые точки учитываются только в `removedN` |
+| GET /api/qc/rules | все | Правила Вестгарда: `{rules:[{code, enabled, level}], defaults:[...]}` |
+| PUT /api/qc/rules | admin | Сохранить правила: `{"rules":[{"code":"1-3s","enabled":true,"level":"reject"}]}`; пропущенные правила берутся по умолчанию, `{"rules":[]}` — сброс к значениям по умолчанию. Пишется в аудит |
 | POST /api/qc/collect | admin | Загрузка за период в фоне: `{"from":"2026-11-01","to":"2026-12-03","testCode":"10-D"}` (`testCode` необязателен — все тесты мониторинга). Ответ 202 |
 
 Параметры `points`/`summary`: `test_code` (обязателен), `from`, `to` (yyyy-MM-dd), `equipment_id`, `level` (1..n).
 Точка: `{pointId, seriesId, seriesName, seriesStart, seriesEnd, pointIndex, levelRank, qcMethod, equipmentId, equipmentName,
-testCode, testId, testName, measureDate, measureDay, value, targetMean, targetSd, targetCv, zScore, deviationPct, removed}`.
+testCode, testId, testName, measureDate, measureDay, value, targetMean, targetSd, targetCv, zScore, deviationPct, removed,
+z, violations, status}`. Если точек больше лимита, возвращаются самые свежие.
 
-Ошибки: 400 `test_code_required`, `bad_date`, `bad_period`, `period_too_long`, `bad_equipment`, `bad_level`, `bad_json`;
-404 `test_not_monitored` — тест не входит в мониторинг; 400 `qc_not_supported`.
+Статус точки/строки сводки: `ok`, `warning`, `reject`, `removed` (исключена оператором, не оценивается), `no_target` (нет
+цели/SD). Правила (код → условие): `1-2s`, `1-3s`, `2-2s`, `R-4s`, `4-1s`, `10x`, `8x`, `2of3-2s`, `3-1s`, `7T`; уровень
+`warning|reject`. По умолчанию включены 1-2s (warning), 1-3s, 2-2s, R-4s (reject), 4-1s, 10x (warning). Правила считаются
+по прибору: внутри уровня в пределах серии (лота), по всем уровням подряд (сброс при смене серии) и в одной постановке
+(прибор × день: R-4s и 2-2s между уровнями). Для учёта предыстории подгружаются 30 дней до `from`. Срабатывание отмечается на
+точке, завершающей шаблон. Хранятся в настройке `qc_westgard_rules` (JSON, миграция 00015); общий PUT настроек её не меняет.
+
+Ошибки: 400 `test_code_required`, `bad_date`, `bad_period`, `period_too_long`, `bad_equipment`, `bad_level`, `bad_json`, `bad_qc_rule`,
+`bad_qc_rule_level`; 404 `test_not_monitored` — тест не входит в мониторинг; 400 `qc_not_supported`.
 
 ## Экспорт журнала для КВАНИТОРИГ
 
@@ -621,6 +631,8 @@ testCode, testId, testName, measureDate, measureDay, value, targetMean, targetSd
 | `test_not_monitored` | 404 | Тест не входит в мониторинг (раздел КК) |
 | `bad_level` | 400 | Некорректный уровень контроля |
 | `qc_not_supported` | 400 | Источник данных не поддерживает контроль качества |
+| `bad_qc_rule` | 400 | Неизвестный код правила Вестгарда |
+| `bad_qc_rule_level` | 400 | Уровень правила не `warning`/`reject` |
 | `internal_error` | 500 | Внутренняя ошибка сервера |
 
 ## Методы API ЛИС

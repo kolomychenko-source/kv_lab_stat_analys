@@ -228,6 +228,10 @@ backend/
   internal/lis/qc.go                 метод get_lis_qc_data: FetchQC, разбор ответа (строки/числа), QCPoint
   internal/monitoring/qc.go          сбор КК (ежедневно 7 дней, первичный 30 дней), проверка QCMethod, сводка прибор × уровень
   internal/monitoring/qc_store.go    UPSERT/выборка qc_points, список тестов КК (только тесты мониторинга)
-  internal/httpapi/qc.go             /api/qc: tests, points, summary, collect (admin)
+  internal/httpapi/qc.go             /api/qc: tests, points, summary, rules (PUT — admin), collect (admin)
+  migrations/00015_qc_westgard_rules.sql  настройка qc_westgard_rules (правила Вестгарда, JSON)
+  internal/monitoring/westgard.go    правила Вестгарда: набор по умолчанию, нормализация, оценка точек, сводка со статусом
+  frontend/src/pages/QualityControl.tsx   раздел «Контроль качества»: сводка, Леви-Дженнингс, нарушения
+  frontend/src/pages/admin/QcRulesSection.tsx  Настройки → «Контроль качества»: правила Вестгарда
 mock-lis/qc.go                       имитация get_lis_qc_data: 2 уровня, смена лота каждые 28 дней, сдвиг прибора «BS800.»
 ```

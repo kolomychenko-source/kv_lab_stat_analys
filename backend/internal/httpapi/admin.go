@@ -32,6 +32,8 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	// Токен экспорта журнала меняется только через /api/admin/log-export/token/rotate.
 	delete(in, "log_export_token")
+	// Правила Вестгарда меняются только через PUT /api/qc/rules (с проверкой).
+	delete(in, "qc_westgard_rules")
 	if err := s.Settings.Update(r.Context(), in); err != nil {
 		if strings.HasPrefix(err.Error(), "unknown_setting") {
 			writeErr(w, http.StatusBadRequest, "unknown_setting")

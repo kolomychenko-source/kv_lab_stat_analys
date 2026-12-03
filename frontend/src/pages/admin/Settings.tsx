@@ -6,6 +6,7 @@ import { t } from '../../i18n';
 import PasswordInput from '../../components/PasswordInput';
 import { CheckButton, CheckField, ErrorBox, Field, PageHeader } from '../../components/ui';
 import MonitoringSection from './MonitoringSection';
+import QcRulesSection from './QcRulesSection';
 import { Save } from 'lucide-react';
 
 /** Значение-заглушка секрета, которое отдаёт бэкенд (не перезаписывает сохранённый секрет). */
@@ -74,9 +75,10 @@ export default function Settings() {
   const set = (k: string, v: string) => { setForm((f) => ({ ...f, [k]: v })); setSaved(false); };
 
   const save = useMutation({
-    // Настройки экспорта журнала управляются отдельно (раздел «Мониторинг»), в общий PUT не попадают.
+    // Настройки экспорта журнала (раздел «Мониторинг») и правила Вестгарда (раздел «Контроль качества»)
+    // управляются отдельно и в общий PUT не попадают.
     mutationFn: async () => (await api.put<SettingItem[]>('/admin/settings',
-      Object.fromEntries(Object.entries(form).filter(([k]) => !k.startsWith('log_export_'))))).data,
+      Object.fromEntries(Object.entries(form).filter(([k]) => !k.startsWith('log_export_') && k !== 'qc_westgard_rules')))).data,
     onSuccess: (d) => { qc.setQueryData(['settings'], d); setSaved(true); },
   });
 
@@ -136,6 +138,7 @@ export default function Settings() {
               )}
             </section>
           ))}
+          <QcRulesSection />
           <MonitoringSection />
         </div>
       )}

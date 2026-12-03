@@ -311,3 +311,79 @@ export interface MonitoringEvent {
   createdBy: number | null;
   createdAt: string;
 }
+
+// ---------- Контроль качества (get_lis_qc_data) ----------
+
+export type QcStatus = 'ok' | 'warning' | 'reject' | 'removed' | 'no_target';
+export type QcRuleLevel = 'warning' | 'reject';
+
+export interface QcTest {
+  testCode: string;
+  name: string;
+  configIds: number[];
+  groupId: number | null;
+  points: number;
+  lastMeasure: string | null;
+}
+
+export interface QcPoint {
+  pointId: number;
+  seriesId: number;
+  seriesName: string;
+  seriesStart: string | null;
+  seriesEnd: string | null;
+  pointIndex: number;
+  levelRank: number;
+  qcMethod: string;
+  equipmentId: number;
+  equipmentName: string;
+  testCode: string;
+  testId: number;
+  testName: string;
+  measureDate: string;
+  measureDay: string;
+  value: number;
+  targetMean: number | null;
+  targetSd: number | null;
+  targetCv: number | null;
+  zScore: number | null;
+  deviationPct: number | null;
+  removed: boolean;
+  /** z = (x − цель) / SD цели; null для исключённых и точек без цели. */
+  z: number | null;
+  /** Коды сработавших включённых правил Вестгарда. */
+  violations: string[];
+  status: QcStatus;
+}
+
+export interface QcSummaryRow {
+  equipmentId: number;
+  equipmentName: string;
+  levelRank: number;
+  n: number;
+  removedN: number;
+  mean: number | null;
+  sd: number | null;
+  cv: number | null;
+  targetMean: number | null;
+  targetSd: number | null;
+  biasPct: number | null;
+  meanZ: number | null;
+  lastMeasure: string | null;
+  seriesIds: number[];
+  status: QcStatus;
+  violations: Record<string, number>;
+  lastViolation: string | null;
+  lastRules: string[];
+}
+
+export interface WestgardRule {
+  code: string;
+  enabled: boolean;
+  level: QcRuleLevel;
+}
+
+export interface QcRulesResponse {
+  rules: WestgardRule[];
+  defaults: WestgardRule[];
+}

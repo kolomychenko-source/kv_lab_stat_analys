@@ -16,6 +16,7 @@ import AgeRanges from './pages/AgeRanges';
 import RIList from './pages/RIList';
 import RIDetail from './pages/RIDetail';
 import Monitoring from './pages/Monitoring';
+import QualityControl from './pages/QualityControl';
 import Logs from './pages/admin/Logs';
 import Statistics from './pages/admin/Statistics';
 import Settings from './pages/admin/Settings';
@@ -62,6 +63,7 @@ export default function App() {
         <Route path="/ri" element={<RIList />} />
         <Route path="/ri/:id" element={<RIDetail />} />
         <Route path="/monitoring" element={<Monitoring />} />
+        <Route path="/qc" element={<QualityControl />} />
         <Route path="/tests" element={<Tests />} />
         <Route path="/age-ranges" element={<AgeRanges />} />
         <Route path="/admin/settings" element={<AdminOnly><Settings /></AdminOnly>} />

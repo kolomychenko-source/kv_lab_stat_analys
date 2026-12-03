@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -19,9 +20,11 @@ func (s *Server) qcRouter() http.Handler {
 	r.Get("/tests", s.qcTests)
 	r.Get("/points", s.qcPoints)
 	r.Get("/summary", s.qcSummary)
+	r.Get("/rules", s.qcGetRules)
 	r.Group(func(r chi.Router) {
 		r.Use(s.requireAdmin)
 		r.Post("/collect", s.qcCollect)
+		r.Put("/rules", s.qcPutRules)
 	})
 	return r
 }
@@ -86,7 +89,7 @@ func (s *Server) qcPoints(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	pts, err := s.Monitoring.Store().ListQCPoints(r.Context(), f)
+	pts, err := s.qcEvaluated(r, f)
 	if err != nil {
 		monErr(w, err)
 		return
@@ -102,12 +105,69 @@ func (s *Server) qcSummary(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	pts, err := s.Monitoring.Store().ListQCPoints(r.Context(), f)
+	pts, err := s.qcEvaluated(r, f)
 	if err != nil {
 		monErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, monitoring.SummarizeQC(pts))
+	writeJSON(w, http.StatusOK, monitoring.SummarizeQCEval(pts))
+}
+
+// qcRules — текущий набор правил Вестгарда из системной настройки (пусто/повреждено — по умолчанию).
+func (s *Server) qcRules(ctx context.Context) ([]monitoring.WestgardRule, error) {
+	m, err := s.Settings.All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return monitoring.ParseWestgardRules(m[monitoring.QCRulesSettingKey]), nil
+}
+
+// qcEvaluated — точки периода с результатом правил Вестгарда (вычисляются на чтении).
+func (s *Server) qcEvaluated(r *http.Request, f monitoring.QCFilter) ([]monitoring.QCPointEval, error) {
+	rules, err := s.qcRules(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	return s.Monitoring.EvaluatedQC(r.Context(), f, rules)
+}
+
+// qcGetRules — правила Вестгарда (доступно всем пользователям: нужны для легенды и пояснений).
+func (s *Server) qcGetRules(w http.ResponseWriter, r *http.Request) {
+	rules, err := s.qcRules(r.Context())
+	if err != nil {
+		dbErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"rules": rules, "defaults": monitoring.DefaultWestgardRules()})
+}
+
+// qcPutRules — сохранение правил (админ): {"rules":[{"code","enabled","level"}]}; пропущенные — по умолчанию.
+func (s *Server) qcPutRules(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Rules []monitoring.WestgardRule `json:"rules"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad_json")
+		return
+	}
+	rules, err := monitoring.NormalizeWestgardRules(in.Rules)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	b, _ := json.Marshal(rules)
+	if err := s.Settings.Update(r.Context(), map[string]string{monitoring.QCRulesSettingKey: string(b)}); err != nil {
+		dbErr(w, err)
+		return
+	}
+	on := []string{}
+	for _, x := range rules {
+		if x.Enabled {
+			on = append(on, x.Code+":"+x.Level)
+		}
+	}
+	s.audit(r, "изменены правила Вестгарда", "enabled", strings.Join(on, ","))
+	s.qcGetRules(w, r)
 }
 
 // qcCollect — загрузка контроля за период в фоне: {"from","to","testCode"?}; без testCode — все тесты мониторинга.
