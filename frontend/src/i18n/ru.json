@@ -15,8 +15,8 @@
   "ageRanges.rangeValue": "{from}–{to}",
   "ageRanges.sortOrder": "Порядок",
   "ageRanges.sub": "Диапазоны возрастов для сравнения результатов за один период",
-  "app.name": "КВ Лаб · Статистика ЛИС",
-  "app.tagline": "Контроль отклонений аналитических систем",
+  "app.name": "КВАЛИТИ",
+  "app.tagline": "Система контроля качества",
   "auth.logout": "Выйти",
   "authSource.ldap": "LDAP",
   "authSource.local": "Локальная",
@@ -1523,5 +1523,6 @@
   "monitoring.batchProgress": "Создано {done} из {total}…",
   "monitoring.batchResult": "Создано конфигураций: {ok} из {total}; с ошибкой: {failed}",
   "monitoring.batchErrorsTitle": "Не созданы ({n}):",
-  "report.daysTable": "Статистика по дням"
+  "report.daysTable": "Статистика по дням",
+  "tests.col.group": "Группа"
 }

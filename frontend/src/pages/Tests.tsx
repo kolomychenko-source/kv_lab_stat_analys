@@ -192,6 +192,21 @@ export default function Tests() {
     }
     return set;
   }, [configs.data, eqFilter, groupFilter]);
+  /** Группы мониторинга по коду теста (нижний регистр): имена групп; «Без группы» — для конфигураций без группы. */
+  const groupsByCode = useMemo(() => {
+    const names = new Map((groups.data ?? []).map((g) => [g.id, g.name]));
+    const m = new Map<string, string[]>();
+    for (const c of configs.data ?? []) {
+      const code = c.testCode.trim().toLowerCase();
+      const name = c.groupId != null ? (names.get(c.groupId) ?? `#${c.groupId}`) : t('monitoring.noGroup');
+      const arr = m.get(code) ?? [];
+      if (!arr.includes(name)) arr.push(name);
+      m.set(code, arr);
+    }
+    for (const arr of m.values()) arr.sort((a, b) => a.localeCompare(b));
+    return m;
+  }, [configs.data, groups.data]);
+  const groupsOf = (x: TestItem) => groupsByCode.get(x.code.trim().toLowerCase()) ?? [];
   const s = filter.trim().toLowerCase();
   const rows = (q.data ?? []).filter((x) => (!s || x.code.toLowerCase().includes(s) || x.name.toLowerCase().includes(s))
     && (!allowedCodes || allowedCodes.has(x.code.trim().toLowerCase())));
@@ -199,6 +214,12 @@ export default function Tests() {
     { key: 'code', title: t('tests.code'), render: (x) => <span className="font-mono font-semibold">{x.code}</span>, width: '160px' },
     { key: 'name', title: t('tests.name'), render: (x) => x.name },
     { key: 'unit', value: (x) => x.unit || '', title: t('tests.unit'), render: (x) => x.unit || '—' },
+    {
+      key: 'group', title: t('tests.col.group'), wrap: true, value: (x) => groupsOf(x).join(', '), render: (x) => {
+        const g = groupsOf(x);
+        return g.length ? <div className="flex flex-wrap gap-1">{g.map((n) => <span key={n} className="tag-info">{n}</span>)}</div> : <span className="text-muted">—</span>;
+      },
+    },
     { key: 'active', value: (x) => x.isActive, title: t('common.active'), render: (x) => x.isActive ? <span className="tag-ok">{t('common.yes')}</span> : <span className="tag-info">{t('common.no')}</span>, align: 'center' },
     { key: 'created', value: (x) => x.createdAt, title: t('reports.colCreated'), render: (x) => fmtDateTime(x.createdAt) },
   ];

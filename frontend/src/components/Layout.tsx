@@ -90,7 +90,7 @@ export default function Layout() {
   const renderSidebar = (c: boolean, mobile: boolean) => (
     <>
       <div className={`flex items-center gap-2 h-[56px] shrink-0 border-b border-line ${c ? 'justify-center px-2' : 'px-4'}`}>
-        <Activity className="w-5 h-5 text-brand shrink-0" />
+        <ShieldCheck className="w-5 h-5 text-brand shrink-0" />
         {!c && (
           <div className="min-w-0 flex-1">
             <div className="font-bold text-[1.0714rem] leading-tight truncate">{t('app.name')}</div>
@@ -153,7 +153,7 @@ export default function Layout() {
         </div>
       )}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="print-hide h-[48px] shrink-0 flex items-center gap-2 px-3 bg-header border-b border-line">
+        <header className="print-hide h-[56px] shrink-0 flex items-center gap-2 px-3 bg-header border-b border-line">
           <button type="button" className="btn-icon md:hidden" aria-label={t('layout.openMenu')} onClick={() => setMobileOpen(true)}>
             <Menu className="icon-sm" />
           </button>
