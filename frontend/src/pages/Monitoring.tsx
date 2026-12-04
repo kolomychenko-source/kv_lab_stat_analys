@@ -34,7 +34,8 @@ const C = {
   median: '#1570ef', ewma: '#f79009', target: '#344054', low: '#98a2b3', alert: '#d92d20', warn: '#667085',
   rangeOuter: '#b2ccff', rangeInner: '#528bff', pos: '#d92d20', neg: '#1570ef', ok: '#12b76a', event: '#7847c7',
 };
-const EVENT_TYPES = ['calibration', 'reagent_lot', 'qc', 'maintenance', 'baseline_reset', 'other'];
+const EVENT_TYPES = ['calibration', 'reagent_lot', 'calibrator_lot', 'control_lot', 'reagent_open', 'qc', 'maintenance', 'repair',
+  'part_replace', 'software_update', 'environment', 'baseline_reset', 'other'];
 /** Минимум рабочих дней для расчёта базовой линии (как на сервере). */
 const BASELINE_MIN_DAYS = 5;
 const PAGE = 30;

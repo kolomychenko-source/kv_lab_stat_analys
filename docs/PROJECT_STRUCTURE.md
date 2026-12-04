@@ -239,6 +239,9 @@ backend/
   internal/scheduler/daily.go        регламентные задания collect_monitoring / collect_qc, статус для «Обслуживание БД»
   internal/monitoring/qc_report.go   Этап 13.4: блок КК отчёта, сравнение «контроль vs пациенты» по приборам (вердикты)
   internal/monitoring/qc_report_test.go  тесты сравнения и вердиктов
+  migrations/00017_qc_events_reasons.sql  новые виды событий, события прибора без теста, таблица qc_point_reasons
+  internal/monitoring/qc_reason_test.go  тесты причин исключения и событий прибора
+  frontend/src/pages/QcJournal.tsx   Этап 13.5: журнал событий, модалки события и причины исключения, таблица исключённых точек
   frontend/src/pages/ReportQc.tsx    блок «Контроль качества» в отчёте: сводка, сравнение, смены серии, экспорт CSV
 mock-lis/qc.go                       имитация get_lis_qc_data: 2 уровня, смена лота каждые 28 дней, сдвиг прибора «BS800.»
 ```

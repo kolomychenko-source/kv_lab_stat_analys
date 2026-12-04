@@ -1,18 +1,20 @@
-import { useMemo, useState } from 'react';
+import { ReactNode, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   CartesianGrid, ComposedChart, Legend, Line, ReferenceLine, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis,
 } from 'recharts';
-import { Download, Info } from 'lucide-react';
+import { Download, Info, RotateCcw } from 'lucide-react';
 import { api } from '../lib/api';
-import type { QcPoint, QcRulesResponse, QcStatus, QcSummaryRow, QcTest, WestgardRule } from '../lib/types';
+import type { MonitoringEvent, QcPoint, QcRulesResponse, QcStatus, QcSummaryRow, QcTest, WestgardRule } from '../lib/types';
 import { t } from '../i18n';
 import { fmt, fmtDate, fmtDateTime, fmtSigned, isoDate } from '../lib/format';
 import { useIsAdmin } from '../lib/hooks';
 import DataTable, { Column } from '../components/DataTable';
-import { ActionField, ErrorBox, Field, HelpBlock, PageHeader } from '../components/ui';
+import { ErrorBox, Field, HelpBlock, PageHeader } from '../components/ui';
 import { weekendAreasTime } from '../components/Weekends';
+import { dataRangeOf, defaultYScale, usePan, useWheelZoom, XDomain, YScale } from '../components/ChartControls';
+import { eventColor, eventTypeText, eventX, QcEventsRegistry, ReasonModal, reasonText, RemovedPointsTable, useQcEvents } from './QcJournal';
 
 /** Цвета уровней контроля (1, 2, 3 …) и статусов. */
 const LEVEL_COLORS = ['#1570ef', '#7847c7', '#0e9384', '#dc6803', '#c11574'];
@@ -52,7 +54,7 @@ type ChartPoint = QcPoint & { x: number; y: number | null };
 function QcDot(props: { cx?: number; cy?: number; payload?: ChartPoint }) {
   const { cx, cy, payload: p } = props;
   if (cx == null || cy == null || !p || !Number.isFinite(cy)) return null;
-  if (p.removed) return <circle cx={cx} cy={cy} r={4} fill="none" stroke={S.removed} strokeWidth={1.5} />;
+  if (p.removed) return <circle cx={cx} cy={cy} r={4} fill="#fff" fillOpacity={0.01} stroke={p.removeReason ? S.removed : S.warn} strokeWidth={1.5} style={{ cursor: 'pointer' }} />;
   const c = levelColor(p.levelRank);
   if (p.status === 'reject' || p.status === 'warning') {
     const ring = p.status === 'reject' ? S.reject : S.warn;
@@ -78,6 +80,11 @@ function QcTooltip({ active, payload, levels }: { active?: boolean; payload?: { 
       {p.targetMean != null && <span>{t('qc.colTarget')}: {fmt(p.targetMean, 4)} ± {fmt(p.targetSd, 4)}</span>}
       <span className="text-muted">{t('qc.colSeries')}: {p.seriesName || p.seriesId}</span>
       {p.removed && <span className="text-muted">{t('qc.removedPoint')}</span>}
+      {p.removed && (
+        <span>{t('qc.reason')}: {p.removeReason ? <b>{reasonText(p.removeReason)}</b> : <span className="text-warning">{t('qc.reasonNone')}</span>}
+          {p.removeComment ? ` — ${p.removeComment}` : ''}</span>
+      )}
+      {p.removed && <span className="text-muted text-[0.7857rem]">{t('qc.reasonClickHint')}</span>}
       {p.violations.length > 0 && <span>{t('qc.colRules')}: <RuleTags codes={p.violations} levels={levels} /></span>}
     </div>
   );
@@ -99,8 +106,59 @@ function seriesChanges(pts: QcPoint[]) {
 
 const xDomain = (from: string, to: string): [number, number] => [dayMs(from), dayMs(to) + DAY];
 
-/** График Леви-Дженнингса в z-шкале: все уровни прибора на одной оси, линии 0, ±1, ±2, ±3 SD. */
-function ZChart({ pts, from, to, levels }: { pts: QcPoint[]; from: string; to: string; levels: Record<string, string> }) {
+/** Масштаб графика: колесо — приближение/отдаление по X и Y, перетаскивание — сдвиг; сброс — к исходному виду. */
+function useChartZoom(x0: number, x1: number, yRange?: [number, number]) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [x, setX] = useState<XDomain>(null);
+  const [y, setY] = useState<YScale>(defaultYScale);
+  // Отдаление не дальше исходного вида: диапазон шире исходного — возврат к нему.
+  const clampX = (d: XDomain) => setX(d && d[1] - d[0] < x1 - x0 ? d : null);
+  const clampY = (v: YScale) => {
+    if (!v.auto && yRange && Number(v.max) - Number(v.min) >= yRange[1] - yRange[0]) setY(defaultYScale);
+    else setY(v);
+  };
+  const xOpts = { value: x, onChange: clampX, dataRange: [x0, x1] as [number, number] };
+  useWheelZoom(ref, y, clampY, yRange, xOpts);
+  usePan(ref, y, clampY, yRange, xOpts);
+  const zoomed = x != null || !y.auto;
+  const yDom = (fallback: [number, number] | ['auto', 'auto']): [number | string, number | string] =>
+    (y.auto ? fallback : [Number(y.min), Number(y.max)]);
+  return { ref, xDom: (x ?? [x0, x1]) as [number, number], yDom, zoomed, yAuto: y.auto, reset: () => { setX(null); setY(defaultYScale); } };
+}
+
+/** Строка над графиком: подсказка о масштабе и кнопка сброса. */
+function ZoomBar({ zoomed, reset, title }: { zoomed: boolean; reset: () => void; title?: ReactNode }) {
+  return (
+    <div className="flex items-center gap-2 flex-wrap min-h-[28px]">
+      {title}
+      <span className="text-[0.7857rem] text-muted ml-auto">{t('qc.zoomHint')}</span>
+      <button type="button" className="btn-secondary h-[26px] px-2 text-[0.8571rem]" disabled={!zoomed} onClick={reset}>
+        <RotateCcw className="w-3 h-3" />{t('qc.zoomReset')}
+      </button>
+    </div>
+  );
+}
+
+/** Вертикальные линии событий реестра (калибровка, смена лота, ремонт …). */
+function eventLines(events: MonitoringEvent[]) {
+  return events.map((e) => (
+    <ReferenceLine key={`ev${e.id}`} x={eventX(e)} stroke={eventColor(e.eventType)} strokeWidth={1.5} strokeDasharray="5 2"
+      label={{ value: `◆ ${eventTypeText(e.eventType)}${e.lot ? ` (${e.lot})` : ''}`, position: 'insideBottomLeft', fontSize: 10, fill: eventColor(e.eventType) }} />
+  ));
+}
+
+interface ChartProps {
+  pts: QcPoint[]; from: string; to: string; levels: Record<string, string>;
+  events: MonitoringEvent[]; onPick: (p: QcPoint) => void;
+}
+/** Клик по точке графика: payload точки передаётся наружу (причина исключения). */
+const pickHandler = (onPick: (p: QcPoint) => void) => (d: unknown) => {
+  const p = (d as { payload?: ChartPoint })?.payload;
+  if (p && p.pointId != null && p.removed) onPick(p);
+};
+
+/** График Леви-Дженнингса в z-шкале: выбранные уровни прибора на одной оси, линии 0, ±1, ±2, ±3 SD. */
+function ZChart({ pts, from, to, levels, events, onPick }: ChartProps) {
   const lvls = [...new Set(pts.map((p) => p.levelRank))].sort((a, b) => a - b);
   const data = (l: number): ChartPoint[] => pts.filter((p) => p.levelRank === l)
     .map((p) => ({ ...p, x: new Date(p.measureDate).getTime(), y: p.removed ? removedZ(p) : p.z }))
@@ -108,33 +166,45 @@ function ZChart({ pts, from, to, levels }: { pts: QcPoint[]; from: string; to: s
   const maxAbs = Math.max(4, ...pts.map((p) => Math.abs((p.removed ? removedZ(p) : p.z) ?? 0)));
   const lim = Math.ceil(maxAbs);
   const [x0, x1] = xDomain(from, to);
+  const z = useChartZoom(x0, x1, [-lim, lim]);
   return (
-    <div style={{ height: 300 }}>
-      <ResponsiveContainer>
-        <ComposedChart margin={{ top: 14, right: 20, bottom: 0, left: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" />
-          {weekendAreasTime(x0, x1, false)}
-          <XAxis dataKey="x" type="number" scale="time" domain={[x0, x1]} allowDataOverflow tickFormatter={(v: number) => fmtDate(isoDate(new Date(v)))} fontSize={11} minTickGap={24} />
-          <YAxis dataKey="y" type="number" domain={[-lim, lim]} fontSize={11} tickCount={2 * lim + 1} allowDecimals={false} />
-          <Tooltip content={<QcTooltip levels={levels} />} cursor={{ strokeDasharray: '3 3' }} />
-          <ReferenceLine y={0} stroke={S.mean} />
-          {[1, -1].map((v) => <ReferenceLine key={`s1${v}`} y={v} stroke={S.sd1} strokeDasharray="4 4" />)}
-          {[2, -2].map((v) => <ReferenceLine key={`s2${v}`} y={v} stroke={S.sd2} strokeDasharray="6 3" />)}
-          {[3, -3].map((v) => <ReferenceLine key={`s3${v}`} y={v} stroke={S.sd3} strokeDasharray="6 3" />)}
-          {seriesChanges(pts).map((c) => (
-            <ReferenceLine key={c.key} x={c.x} stroke={S.series} strokeDasharray="2 3"
-              label={{ value: c.label, position: 'insideTopLeft', fontSize: 10, fill: S.series }} />
-          ))}
-          {lvls.map((l) => (
-            <Scatter key={l} name={levelText(l)} data={data(l)} dataKey="y" fill={levelColor(l)} isAnimationActive={false}
-              line={{ stroke: levelColor(l), strokeWidth: 1, strokeOpacity: 0.5 }} shape={<QcDot />} />
-          ))}
-          <Legend wrapperStyle={{ fontSize: 12 }} />
-        </ComposedChart>
-      </ResponsiveContainer>
+    <div className="grid gap-1">
+      <ZoomBar zoomed={z.zoomed} reset={z.reset} />
+      <div ref={z.ref} style={{ height: 320 }}>
+        <ResponsiveContainer>
+          <ComposedChart margin={{ top: 14, right: 20, bottom: 0, left: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" />
+            {weekendAreasTime(z.xDom[0], z.xDom[1], false)}
+            <XAxis dataKey="x" type="number" scale="time" domain={z.xDom} allowDataOverflow tickFormatter={tickFmt(z.xDom)} fontSize={11} minTickGap={24} />
+            <YAxis dataKey="y" type="number" domain={z.yDom([-lim, lim])} allowDataOverflow fontSize={11}
+              {...(z.yAuto ? { tickCount: 2 * lim + 1, allowDecimals: false } : {})} />
+            <Tooltip content={<QcTooltip levels={levels} />} cursor={{ strokeDasharray: '3 3' }} />
+            <ReferenceLine y={0} stroke={S.mean} />
+            {[1, -1].map((v) => <ReferenceLine key={`s1${v}`} y={v} stroke={S.sd1} strokeDasharray="4 4" />)}
+            {[2, -2].map((v) => <ReferenceLine key={`s2${v}`} y={v} stroke={S.sd2} strokeDasharray="6 3" />)}
+            {[3, -3].map((v) => <ReferenceLine key={`s3${v}`} y={v} stroke={S.sd3} strokeDasharray="6 3" />)}
+            {seriesChanges(pts).map((c) => (
+              <ReferenceLine key={c.key} x={c.x} stroke={S.series} strokeDasharray="2 3"
+                label={{ value: c.label, position: 'insideTopLeft', fontSize: 10, fill: S.series }} />
+            ))}
+            {eventLines(events)}
+            {lvls.map((l) => (
+              <Scatter key={l} name={levelText(l)} data={data(l)} dataKey="y" fill={levelColor(l)} isAnimationActive={false}
+                line={{ stroke: levelColor(l), strokeWidth: 1, strokeOpacity: 0.5 }} shape={<QcDot />} onClick={pickHandler(onPick)} />
+            ))}
+            <Legend wrapperStyle={{ fontSize: 12 }} />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
     </div>
   );
 }
+
+/** Подписи оси времени: при приближении до 3 суток и меньше — с часами. */
+const tickFmt = (d: [number, number]) => (v: number) => {
+  const dt = new Date(v);
+  return d[1] - d[0] <= 3 * DAY ? `${fmtDate(isoDate(dt))} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}` : fmtDate(isoDate(dt));
+};
 
 /** z исключённой точки — только для отображения (в правилах не участвует). */
 function removedZ(p: QcPoint): number | null {
@@ -143,7 +213,7 @@ function removedZ(p: QcPoint): number | null {
 }
 
 /** График Леви-Дженнингса в единицах измерения для одного уровня: цель и ±2/±3 SD ступенькой (меняются со сменой серии). */
-function ValueChart({ pts, from, to, levels }: { pts: QcPoint[]; from: string; to: string; levels: Record<string, string> }) {
+function ValueChart({ pts, from, to, levels, events, onPick, title }: ChartProps & { title: ReactNode }) {
   const data = pts.map((p) => {
     const m = p.targetMean, sd = p.targetSd;
     const ok = m != null && sd != null;
@@ -153,29 +223,67 @@ function ValueChart({ pts, from, to, levels }: { pts: QcPoint[]; from: string; t
     };
   });
   const [x0, x1] = xDomain(from, to);
+  const range = dataRangeOf(data.flatMap((d) => [d.y, d.p3, d.m3]));
+  const pad = range ? (range[1] - range[0]) * 0.05 || Math.abs(range[0]) * 0.05 || 1 : 0;
+  const z = useChartZoom(x0, x1, range ? [range[0] - pad, range[1] + pad] : undefined);
   const lvl = pts[0]?.levelRank ?? 1;
   return (
-    <div style={{ height: 260 }}>
-      <ResponsiveContainer>
-        <ComposedChart data={data} margin={{ top: 14, right: 20, bottom: 0, left: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" />
-          {weekendAreasTime(x0, x1, false)}
-          <XAxis dataKey="x" type="number" scale="time" domain={[x0, x1]} allowDataOverflow tickFormatter={(v: number) => fmtDate(isoDate(new Date(v)))} fontSize={11} minTickGap={24} />
-          <YAxis type="number" domain={['auto', 'auto']} fontSize={11} />
-          <Tooltip content={<QcTooltip levels={levels} />} cursor={{ strokeDasharray: '3 3' }} />
-          <Line dataKey="m" type="stepAfter" stroke={S.mean} dot={false} isAnimationActive={false} name={t('qc.lineTarget')} connectNulls />
-          <Line dataKey="p2" type="stepAfter" stroke={S.sd2} strokeDasharray="6 3" dot={false} isAnimationActive={false} name="±2 SD" connectNulls />
-          <Line dataKey="m2" type="stepAfter" stroke={S.sd2} strokeDasharray="6 3" dot={false} isAnimationActive={false} legendType="none" connectNulls />
-          <Line dataKey="p3" type="stepAfter" stroke={S.sd3} strokeDasharray="6 3" dot={false} isAnimationActive={false} name="±3 SD" connectNulls />
-          <Line dataKey="m3" type="stepAfter" stroke={S.sd3} strokeDasharray="6 3" dot={false} isAnimationActive={false} legendType="none" connectNulls />
-          {seriesChanges(pts).map((c) => (
-            <ReferenceLine key={c.key} x={c.x} stroke={S.series} strokeDasharray="2 3"
-              label={{ value: c.label, position: 'insideTopLeft', fontSize: 10, fill: S.series }} />
-          ))}
-          <Scatter dataKey="y" name={levelText(lvl)} fill={levelColor(lvl)} isAnimationActive={false} shape={<QcDot />} />
-          <Legend wrapperStyle={{ fontSize: 12 }} />
-        </ComposedChart>
-      </ResponsiveContainer>
+    <div className="grid gap-1">
+      <ZoomBar zoomed={z.zoomed} reset={z.reset} title={title} />
+      <div ref={z.ref} style={{ height: 270 }}>
+        <ResponsiveContainer>
+          <ComposedChart data={data} margin={{ top: 14, right: 20, bottom: 0, left: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" />
+            {weekendAreasTime(z.xDom[0], z.xDom[1], false)}
+            <XAxis dataKey="x" type="number" scale="time" domain={z.xDom} allowDataOverflow tickFormatter={tickFmt(z.xDom)} fontSize={11} minTickGap={24} />
+            <YAxis type="number" domain={z.yDom(['auto', 'auto'])} allowDataOverflow fontSize={11} />
+            <Tooltip content={<QcTooltip levels={levels} />} cursor={{ strokeDasharray: '3 3' }} />
+            <Line dataKey="m" type="stepAfter" stroke={S.mean} dot={false} isAnimationActive={false} name={t('qc.lineTarget')} connectNulls />
+            <Line dataKey="p2" type="stepAfter" stroke={S.sd2} strokeDasharray="6 3" dot={false} isAnimationActive={false} name="±2 SD" connectNulls />
+            <Line dataKey="m2" type="stepAfter" stroke={S.sd2} strokeDasharray="6 3" dot={false} isAnimationActive={false} legendType="none" connectNulls />
+            <Line dataKey="p3" type="stepAfter" stroke={S.sd3} strokeDasharray="6 3" dot={false} isAnimationActive={false} name="±3 SD" connectNulls />
+            <Line dataKey="m3" type="stepAfter" stroke={S.sd3} strokeDasharray="6 3" dot={false} isAnimationActive={false} legendType="none" connectNulls />
+            {seriesChanges(pts).map((c) => (
+              <ReferenceLine key={c.key} x={c.x} stroke={S.series} strokeDasharray="2 3"
+                label={{ value: c.label, position: 'insideTopLeft', fontSize: 10, fill: S.series }} />
+            ))}
+            {eventLines(events)}
+            <Scatter dataKey="y" name={levelText(lvl)} fill={levelColor(lvl)} isAnimationActive={false} shape={<QcDot />} onClick={pickHandler(onPick)} />
+            <Legend wrapperStyle={{ fontSize: 12 }} />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  );
+}
+
+/** Панель управления графиками в блоке прибора: шкала, уровни, события. */
+function ChartToolbar({ mode, onMode, lvls, hidden, onToggle, showEvents, onEvents, eventsN }: {
+  mode: 'z' | 'value'; onMode: (m: 'z' | 'value') => void; lvls: number[]; hidden: Set<number>; onToggle: (l: number) => void;
+  showEvents: boolean; onEvents: (v: boolean) => void; eventsN: number;
+}) {
+  return (
+    <div className="flex items-center gap-3 flex-wrap">
+      <div className="inline-flex rounded-[9px] border border-line overflow-hidden" role="group" aria-label={t('qc.modeLabel')}>
+        {(['z', 'value'] as const).map((m) => (
+          <button key={m} type="button" className={`px-3 h-[30px] text-[0.9286rem] ${mode === m ? 'bg-primary-soft text-primary-strong font-medium' : 'text-muted'}`}
+            onClick={() => onMode(m)}>{t(`qc.mode_${m}`)}</button>
+        ))}
+      </div>
+      <span className="text-[0.8571rem] text-muted">{t('qc.levelsLabel')}:</span>
+      {lvls.map((l) => {
+        const on = !hidden.has(l);
+        return (
+          <button key={l} type="button" aria-pressed={on} onClick={() => onToggle(l)}
+            className={`inline-flex items-center gap-1.5 rounded-[20px] border px-2.5 h-[26px] text-[0.8571rem] ${on ? 'border-line text-ink' : 'border-dashed border-line text-muted line-through'}`}>
+            <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: on ? levelColor(l) : S.removed }} />{levelText(l)}
+          </button>
+        );
+      })}
+      <label className="check-control ml-auto">
+        <input type="checkbox" checked={showEvents} onChange={(e) => onEvents(e.target.checked)} />
+        <span>{t('qc.showEvents', { n: eventsN })}</span>
+      </label>
     </div>
   );
 }
@@ -188,6 +296,10 @@ export default function QualityControl() {
   const to = sp.get('to') || isoDate(new Date());
   const eq = sp.get('eq') || '';
   const mode = sp.get('mode') === 'value' ? 'value' : 'z';
+  const showEvents = sp.get('ev') !== '0';
+  const [hiddenLv, setHiddenLv] = useState<Set<number>>(new Set());
+  const toggleLv = (l: number) => setHiddenLv((h) => { const n = new Set(h); if (n.has(l)) n.delete(l); else n.add(l); return n; });
+  const [picked, setPicked] = useState<QcPoint | null>(null);
 
   const tests = useQuery({ queryKey: ['qc-tests'], queryFn: async () => (await api.get<QcTest[]>('/qc/tests')).data ?? [] });
   const test = sp.get('test') || tests.data?.[0]?.testCode || '';
@@ -203,6 +315,7 @@ export default function QualityControl() {
     queryKey: ['qc-summary', params], enabled: !!test,
     queryFn: async () => (await api.get<QcSummaryRow[]>('/qc/summary', { params })).data ?? [],
   });
+  const events = useQcEvents(test, from, to);
   const [collectMsg, setCollectMsg] = useState('');
   const collect = useMutation({
     mutationFn: async () => (await api.post<{ days: number }>('/qc/collect', { from, to, testCode: test })).data,
@@ -225,6 +338,7 @@ export default function QualityControl() {
     }
     return [...m.entries()].sort((a, b) => (a[1][0].equipmentName || '').localeCompare(b[1][0].equipmentName || ''));
   }, [shownPts]);
+  const eqName = (id: number) => equipments.find(([k]) => k === String(id))?.[1] ?? `id ${id}`;
   const violated = useMemo(() => [...shownPts].filter((p) => p.violations.length > 0).reverse(), [shownPts]);
 
   const sumCols: Column<QcSummaryRow>[] = [
@@ -271,12 +385,12 @@ export default function QualityControl() {
             <Download className="icon-sm" />{t('qc.collect')}
           </button>
         ) : undefined} />
-      <ErrorBox error={tests.error || points.error || summary.error || collect.error || rulesQ.error} />
+      <ErrorBox error={tests.error || points.error || summary.error || collect.error || rulesQ.error || events.error} />
       {collectMsg && <div className="tag-ok inline-block mb-3">{collectMsg}</div>}
       {noTests ? <div className="card p-5 text-muted">{t('qc.noTests')}</div> : (
         <div className="grid gap-4">
           <div className="card p-4">
-            <div className="form-grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6">
+            <div className="form-grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5">
               <Field label={t('qc.test')} className="xl:col-span-2">
                 <select className="input" value={test} onChange={(e) => { const n = new URLSearchParams(sp); n.set('test', e.target.value); n.delete('eq'); setSp(n, { replace: true }); }}>
                   {(tests.data ?? []).map((x) => <option key={x.testCode} value={x.testCode}>{x.name} ({x.testCode}){x.points ? '' : ` — ${t('qc.noPoints')}`}</option>)}
@@ -290,14 +404,6 @@ export default function QualityControl() {
                   {equipments.map(([k, name]) => <option key={k} value={k}>{name}</option>)}
                 </select>
               </Field>
-              <ActionField>
-                <div className="inline-flex rounded-[9px] border border-line overflow-hidden" role="group">
-                  {(['z', 'value'] as const).map((m) => (
-                    <button key={m} type="button" className={`px-3 h-[34px] text-[0.9286rem] ${mode === m ? 'bg-primary-soft text-primary-strong font-medium' : 'text-muted'}`}
-                      onClick={() => set('mode', m === 'z' ? '' : m)}>{t(`qc.mode_${m}`)}</button>
-                  ))}
-                </div>
-              </ActionField>
             </div>
           </div>
 
@@ -315,16 +421,19 @@ export default function QualityControl() {
 
           {byEq.map(([k, pts]) => {
             const lvls = [...new Set(pts.map((p) => p.levelRank))].sort((a, b) => a - b);
+            const vis = pts.filter((p) => !hiddenLv.has(p.levelRank));
+            const evs = (events.data ?? []).filter((e) => e.equipmentId == null || String(e.equipmentId) === k);
+            const shownEvs = showEvents ? evs : [];
             return (
               <section key={k} className="card p-4 grid gap-2">
                 <h2 className="text-[1.1429rem] font-semibold m-0">{t('qc.chartTitle', { name: pts[0].equipmentName || k })}</h2>
-                {mode === 'z'
-                  ? <ZChart pts={pts} from={from} to={to} levels={levels} />
-                  : lvls.map((l) => (
-                    <div key={l} className="grid gap-1">
-                      <h3 className="font-semibold m-0">{levelText(l)}</h3>
-                      <ValueChart pts={pts.filter((p) => p.levelRank === l)} from={from} to={to} levels={levels} />
-                    </div>
+                <ChartToolbar mode={mode} onMode={(m) => set('mode', m === 'z' ? '' : m)} lvls={lvls} hidden={hiddenLv} onToggle={toggleLv}
+                  showEvents={showEvents} onEvents={(v) => set('ev', v ? '' : '0')} eventsN={evs.length} />
+                {vis.length === 0 ? <div className="text-muted py-6 text-center">{t('qc.allLevelsHidden')}</div> : mode === 'z'
+                  ? <ZChart pts={vis} from={from} to={to} levels={levels} events={shownEvs} onPick={setPicked} />
+                  : lvls.filter((l) => !hiddenLv.has(l)).map((l) => (
+                    <ValueChart key={l} title={<h3 className="font-semibold m-0">{levelText(l)}</h3>}
+                      pts={pts.filter((p) => p.levelRank === l)} from={from} to={to} levels={levels} events={shownEvs} onPick={setPicked} />
                   ))}
                 <span className="text-[0.8571rem] text-muted">{t('qc.chartCount', { n: pts.filter((p) => !p.removed).length, removed: pts.filter((p) => p.removed).length })}</span>
               </section>
@@ -337,6 +446,11 @@ export default function QualityControl() {
             <DataTable tableId="qc.violations" columns={violCols} rows={violated} rowKey={(p) => p.pointId}
               loading={points.isLoading} empty={t('qc.noViolations')} pageSize={30} />
           </section>
+
+          <RemovedPointsTable points={shownPts} loading={points.isLoading} onEdit={setPicked} />
+
+          <QcEventsRegistry test={test} events={events.data ?? []} loading={events.isLoading} equipments={equipments} eq={eq} eqName={eqName} />
+          {picked && <ReasonModal point={picked} onClose={() => setPicked(null)} />}
         </div>
       )}
     </>

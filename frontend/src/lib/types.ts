@@ -312,6 +312,8 @@ export interface MonitoringEvent {
   testCode?: string | null;
   equipmentId?: number | null;
   eventDate: string;
+  /** Точное время события (ISO), если известно. */
+  eventAt?: string | null;
   eventType: string;
   lot?: string | null;
   description: string | null;
@@ -368,6 +370,11 @@ export interface QcPoint {
   /** Коды сработавших включённых правил Вестгарда. */
   violations: string[];
   status: QcStatus;
+  /** Причина исключения точки (код), указанная в нашей системе. */
+  removeReason?: string | null;
+  removeComment?: string;
+  removeReasonAt?: string;
+  removeReasonBy?: string;
 }
 
 export interface QcSummaryRow {

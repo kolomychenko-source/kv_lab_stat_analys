@@ -515,13 +515,18 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 - `POST /api/monitoring/alerts/{id}/ack` (admin) — подтвердить; `{ok:true}`.
 
 ### События (отображаются на графиках)
-События привязываются к конфигурации (`configId`) **или** к паре «код теста + прибор» (`testCode` + `equipmentId`).
-Виды (`eventType`): `calibration` — калибровка, `reagent_lot` — новый лот реагента/калибратора, `qc` — поставлен контроль,
-`maintenance` — обслуживание, `baseline_reset` — пересчёт базовой линии, `other` — прочее.
+События привязываются к конфигурации (`configId`), к паре «код теста + прибор» (`testCode` + `equipmentId`) **или** к
+прибору целиком (только `equipmentId`, без теста — событие относится ко всем тестам прибора; миграция 00017).
+Виды (`eventType`): `calibration` — калибровка, `reagent_lot` — новый лот реагента, `calibrator_lot` — новый лот
+калибратора, `control_lot` — новый лот контрольного материала, `reagent_open` — вскрыта новая упаковка реагента,
+`qc` — поставлен контроль, `maintenance` — техобслуживание, `repair` — ремонт, `part_replace` — замена узла (лампа,
+электрод, дозатор), `software_update` — обновление ПО, `environment` — условия среды (температура, вода, электропитание),
+`baseline_reset` — пересчёт базовой линии, `other` — прочее.
 Источник (`source`): `manual` — заведено вручную, `external` — из внешней системы, `system` — создано сервисом.
 
 - `GET /api/monitoring/events?configId=&testCode=&equipmentId=&from=&to=` — список. При `configId` возвращаются события
-  конфигурации и события по её тесту (с учётом прибора конфигурации, если он задан).
+  конфигурации и события по её тесту (с учётом прибора конфигурации, если он задан), а также события прибора целиком;
+  при `testCode` — события теста и события прибора целиком.
   Элемент: `{id, configId, testCode, equipmentId, eventDate, eventAt, eventType, lot, description, source, externalSystem, externalId, createdBy, createdAt}`.
   Дополнительно (если не передан `qc=0`) возвращаются синтетические события контроля качества `source=qc` с
   отрицательными `id` (в БД не хранятся, не удаляются): `qc_violation` — день с отбраковкой контроля на приборе
@@ -532,6 +537,8 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
   { "configId": 1, "eventDate": "2026-12-01", "eventType": "reagent_lot", "lot": "LOT-2412A", "description": "Новый лот реагента" }
   ```
   или `{"testCode":"10-22F","equipmentId":15,"eventAt":"2026-12-01T09:30:00+03:00","eventType":"calibration"}`.
+- `PUT /api/monitoring/events/{id}` — изменить (admin или автор; только `source=manual`, иначе 409 `event_not_manual`);
+  тело как у POST; ответ — событие.
 - `DELETE /api/monitoring/events/{id}` — удалить (admin или автор события); `{ok:true}`.
 
 ### Приём событий из внешних систем
@@ -591,12 +598,17 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 | GET /api/qc/summary | все | Сводка прибор × уровень: `[{equipmentId, equipmentName, levelRank, n, removedN, mean, sd, cv, targetMean, targetSd, biasPct, meanZ, lastMeasure, seriesIds, status, violations, lastViolation, lastRules}]`; исключённые точки учитываются только в `removedN` |
 | GET /api/qc/rules | все | Правила Вестгарда: `{rules:[{code, enabled, level}], defaults:[...]}` |
 | PUT /api/qc/rules | admin | Сохранить правила: `{"rules":[{"code":"1-3s","enabled":true,"level":"reject"}]}`; пропущенные правила берутся по умолчанию, `{"rules":[]}` — сброс к значениям по умолчанию. Пишется в аудит |
+| PUT /api/qc/points/{id}/reason | все | Причина исключения точки: `{"reason":"sample_problem","comment":"..."}`; `reason` пустой — удалить причину. Пишется в аудит |
 | POST /api/qc/collect | admin | Загрузка за период в фоне: `{"from":"2026-11-01","to":"2026-12-03","testCode":"10-D"}` (`testCode` необязателен — все тесты мониторинга). Ответ 202 |
 
 Параметры `points`/`summary`: `test_code` (обязателен), `from`, `to` (yyyy-MM-dd), `equipment_id`, `level` (1..n).
 Точка: `{pointId, seriesId, seriesName, seriesStart, seriesEnd, pointIndex, levelRank, qcMethod, equipmentId, equipmentName,
 testCode, testId, testName, measureDate, measureDay, value, targetMean, targetSd, targetCv, zScore, deviationPct, removed,
-z, violations, status}`. Если точек больше лимита, возвращаются самые свежие.
+z, violations, status, removeReason, removeComment, removeReasonAt, removeReasonBy}`. Если точек больше лимита,
+возвращаются самые свежие. Причины исключения (`removeReason`): `operator_error`, `material_problem`, `sample_problem`,
+`instrument_error`, `reagent_problem`, `calibration`, `repeat`, `test_entry`, `other` (для `other` комментарий
+обязателен). Хранятся отдельно от точек (`qc_point_reasons`), поэтому не теряются при перезагрузке из ЛИС; причину можно
+указать и для неисключённой точки — на расчёты она не влияет.
 
 Статус точки/строки сводки: `ok`, `warning`, `reject`, `removed` (исключена оператором, не оценивается), `no_target` (нет
 цели/SD). Правила (код → условие): `1-2s`, `1-3s`, `2-2s`, `R-4s`, `4-1s`, `10x`, `8x`, `2of3-2s`, `3-1s`, `7T`; уровень
@@ -606,7 +618,7 @@ z, violations, status}`. Если точек больше лимита, возв
 точке, завершающей шаблон. Хранятся в настройке `qc_westgard_rules` (JSON, миграция 00015); общий PUT настроек её не меняет.
 
 Ошибки: 400 `test_code_required`, `bad_date`, `bad_period`, `period_too_long`, `bad_equipment`, `bad_level`, `bad_json`, `bad_qc_rule`,
-`bad_qc_rule_level`; 404 `test_not_monitored` — тест не входит в мониторинг; 400 `qc_not_supported`.
+`bad_qc_rule_level`, `bad_reason`, `comment_required`, `too_long`; 404 `not_found` (точка), `test_not_monitored` — тест не входит в мониторинг; 400 `qc_not_supported`.
 
 ### Контроль качества в отчёте за период (Этап 13.4)
 

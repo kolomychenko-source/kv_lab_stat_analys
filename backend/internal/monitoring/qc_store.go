@@ -94,9 +94,12 @@ func (s *Store) ListQCPoints(ctx context.Context, f QCFilter) ([]QCPoint, error)
 	}
 	rows, err := s.db.Query(ctx, `SELECT point_id, series_id, series_name, series_start, series_end, point_index, level_rank,
 		qc_method, equipment_id, equipment_name, test_code, COALESCE(test_id, 0), test_name, measure_date,
-		to_char(measure_day, 'YYYY-MM-DD'), value, target_mean, target_sd, target_cv, z_score, deviation_pct, removed
+		to_char(measure_day, 'YYYY-MM-DD'), value, target_mean, target_sd, target_cv, z_score, deviation_pct, removed,
+		r.reason, COALESCE(r.comment, ''), r.updated_at, NULLIF(COALESCE(NULLIF(u.display_name, ''), u.username), '')
 		FROM (SELECT * FROM qc_points WHERE `+strings.Join(where, " AND ")+
 		fmt.Sprintf(` ORDER BY measure_date DESC, level_rank DESC, point_id DESC LIMIT %d) t
+		LEFT JOIN qc_point_reasons r USING (point_id)
+		LEFT JOIN users u ON u.id = r.updated_by
 		ORDER BY measure_date, level_rank, point_id`, limit), args...)
 	if err != nil {
 		return nil, err
@@ -107,7 +110,8 @@ func (s *Store) ListQCPoints(ctx context.Context, f QCFilter) ([]QCPoint, error)
 		var p QCPoint
 		if err := rows.Scan(&p.PointID, &p.SeriesID, &p.SeriesName, &p.SeriesStart, &p.SeriesEnd, &p.PointIndex, &p.LevelRank,
 			&p.QCMethod, &p.EquipmentID, &p.EquipmentName, &p.TestCode, &p.TestID, &p.TestName, &p.MeasureDate,
-			&p.MeasureDay, &p.Value, &p.TargetMean, &p.TargetSD, &p.TargetCV, &p.ZScore, &p.DeviationPct, &p.Removed); err != nil {
+			&p.MeasureDay, &p.Value, &p.TargetMean, &p.TargetSD, &p.TargetCV, &p.ZScore, &p.DeviationPct, &p.Removed,
+			&p.RemoveReason, &p.RemoveComment, &p.RemoveReasonAt, &p.RemoveReasonBy); err != nil {
 			return nil, err
 		}
 		p.MeasureDate = p.MeasureDate.UTC()
@@ -181,4 +185,41 @@ func (s *Service) QCTests(ctx context.Context) ([]QCTest, error) {
 		out[i].ConfigIDs = append(out[i].ConfigIDs, c.ID)
 	}
 	return out, nil
+}
+
+// SetQCPointReason сохраняет причину исключения точки контроля; пустой reason удаляет причину.
+func (s *Store) SetQCPointReason(ctx context.Context, pointID int64, reason, comment string, by int64) error {
+	var exists bool
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM qc_points WHERE point_id=$1)`, pointID).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return ErrNotFound
+	}
+	if reason == "" {
+		_, err := s.db.Exec(ctx, `DELETE FROM qc_point_reasons WHERE point_id=$1`, pointID)
+		return err
+	}
+	_, err := s.db.Exec(ctx, `INSERT INTO qc_point_reasons (point_id, reason, comment, updated_by) VALUES ($1,$2,$3,$4)
+		ON CONFLICT (point_id) DO UPDATE SET reason=EXCLUDED.reason, comment=EXCLUDED.comment,
+		updated_by=EXCLUDED.updated_by, updated_at=now()`, pointID, reason, comment, by)
+	return err
+}
+
+// NormalizeQCReason проверяет причину исключения. Ошибка — машинный код.
+func NormalizeQCReason(reason, comment string) (string, string, error) {
+	reason, comment = strings.TrimSpace(reason), strings.TrimSpace(comment)
+	if reason == "" {
+		return "", "", nil
+	}
+	if !QCRemoveReasons[reason] {
+		return "", "", fmt.Errorf("bad_reason")
+	}
+	if len([]rune(comment)) > 1000 {
+		return "", "", fmt.Errorf("too_long")
+	}
+	if reason == "other" && comment == "" {
+		return "", "", fmt.Errorf("comment_required")
+	}
+	return reason, comment, nil
 }

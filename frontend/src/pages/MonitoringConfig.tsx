@@ -1,6 +1,6 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Calculator, Download, Play, Save, Trash2, X } from 'lucide-react';
+import { Calculator, Copy, Download, Play, Plus, Save, Trash2, X } from 'lucide-react';
 import { api } from '../lib/api';
 import type { EquipmentRef, MonitoringBaselineResult, MonitoringConfig, MonitoringGroup, MonitoringSeriesBaseline, MonitoringSex } from '../lib/types';
 import { t } from '../i18n';
@@ -47,6 +47,19 @@ export default function MonitoringConfigModal({ config, onClose, onSaved }: {
   const [cur, setCur] = useState<MonitoringConfig | null>(config);
   const tests = useTests();
   const groups = useMonitoringGroups();
+  // Отметка тестов, для которых уже есть хотя бы одна конфигурация
+  const allConfigs = useQuery({
+    queryKey: ['monitoring-configs'],
+    queryFn: async () => (await api.get<MonitoringConfig[]>('/monitoring/configs')).data,
+  });
+  const configured = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const c of allConfigs.data ?? []) {
+      const k = c.testCode.trim().toLowerCase();
+      if (k) m.set(k, (m.get(k) ?? 0) + 1);
+    }
+    return m;
+  }, [allConfigs.data]);
   const [name, setName] = useState(config?.name ?? '');
   const [groupId, setGroupId] = useState<number | null>(config?.groupId ?? null);
   const [testCode, setTestCode] = useState(config?.testCode ?? '');
@@ -104,8 +117,10 @@ export default function MonitoringConfigModal({ config, onClose, onSaved }: {
   const pickTest = (id: number | null) => {
     const x = tests.data?.find((v) => v.id === id);
     if (!x) return;
+    // Название подставляется из теста, если пустое или совпадало с названием предыдущего выбранного теста
+    const prev = tests.data?.find((v) => v.code === testCode.trim());
+    if (!name.trim() || (prev && name.trim() === prev.name)) setName(x.name);
     setTestCode(x.code);
-    if (!name.trim()) setName(x.name);
   };
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['monitoring-configs'] });
@@ -116,6 +131,20 @@ export default function MonitoringConfigModal({ config, onClose, onSaved }: {
     qc.invalidateQueries({ queryKey: ['monitoring-baselines'] });
   };
 
+  /**
+   * Переход к новой конфигурации без закрытия окна.
+   * copy=true — поля текущей формы остаются (кроме теста и названия), новая запись создаётся при сохранении.
+   */
+  const startNew = (copy: boolean) => {
+    setCur(null);
+    setBlResult(null);
+    save.reset(); del.reset(); baseline.reset(); run.reset();
+    setMsg(copy ? t('monitoring.newFromCopyHint') : '');
+    if (copy) return;
+    setName(''); setTestCode(''); setSex('both'); setAgeIds([]); setEq(null); setActive(true);
+    setVals({ ewmaLambda: '0.2', cusumK: '0.5', cusumH: '5', minN: '20' });
+    setBlFrom(daysAgo(60)); setBlTo(daysAgo(1));
+  };
   const save = useMutation({
     mutationFn: async () => {
       const body = {
@@ -163,13 +192,21 @@ export default function MonitoringConfigModal({ config, onClose, onSaved }: {
   const busy = save.isPending || del.isPending || baseline.isPending || run.isPending;
 
   return (
-    <Modal title={cur ? t('monitoring.editConfig') : t('monitoring.addConfig')} onClose={onClose} width="max-w-3xl"
+    <Modal title={cur ? `${t('monitoring.editConfig')}: ${cur.name}` : t('monitoring.addConfig')} onClose={onClose} width="max-w-4xl"
       footer={<>
         {isAdmin && cur && (
-          <button className="btn-danger mr-auto" disabled={busy}
-            onClick={() => { if (confirm(t('monitoring.confirmDeleteConfig'))) del.mutate(); }}>
-            <Trash2 className="icon-sm" />{t('monitoring.deleteConfig')}
-          </button>
+          <div className="mr-auto flex-1 min-w-0 flex flex-wrap gap-2">
+            <button className="btn-danger" disabled={busy}
+              onClick={() => { if (confirm(t('monitoring.confirmDeleteConfig'))) del.mutate(); }}>
+              <Trash2 className="icon-sm" />{t('monitoring.deleteConfig')}
+            </button>
+            <button className="btn-secondary" disabled={busy} title={t('monitoring.newConfigHint')} onClick={() => startNew(false)}>
+              <Plus className="icon-sm" />{t('monitoring.newConfig')}
+            </button>
+            <button className="btn-secondary" disabled={busy} title={t('monitoring.copyConfigHint')} onClick={() => startNew(true)}>
+              <Copy className="icon-sm" />{t('monitoring.copyConfig')}
+            </button>
+          </div>
         )}
         <button className="btn-secondary" onClick={onClose}><X className="icon-sm" />{t('common.close')}</button>
         {isAdmin && (
@@ -182,7 +219,7 @@ export default function MonitoringConfigModal({ config, onClose, onSaved }: {
         {isAdmin && (
           <Field label={t('monitoring.pickTest')} hint={testCode.trim() && !catalogTest && !tests.isLoading
             ? <span className="text-warning">{t('monitoring.testNotInCatalog', { code: testCode.trim() })}</span> : t('monitoring.pickTestHint')}>
-            <TestPicker tests={tests.data ?? []} value={catalogTest?.id ?? null} onChange={pickTest} />
+            <TestPicker tests={tests.data ?? []} value={catalogTest?.id ?? null} onChange={pickTest} marks={configured} />
           </Field>
         )}
         <div className="form-grid grid-cols-2">

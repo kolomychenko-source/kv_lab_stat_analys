@@ -39,11 +39,11 @@ type QCCompareRow struct {
 	EquipmentID   int64    `json:"equipmentId"`
 	EquipmentName string   `json:"equipmentName"`
 	QCN           int      `json:"qcN"`
-	QCBiasPct     *float64 `json:"qcBiasPct"`    // среднее смещение от цели по уровням, %
-	QCMeanZ       *float64 `json:"qcMeanZ"`      // средний z по уровням
-	QCRelPct      *float64 `json:"qcRelPct"`     // смещение контроля относительно среднего по приборам, п.п.
-	QCStatus      string   `json:"qcStatus"`     // худший статус уровней за период
-	PatientN      int      `json:"patientN"`     // результатов пациентов
+	QCBiasPct     *float64 `json:"qcBiasPct"` // среднее смещение от цели по уровням, %
+	QCMeanZ       *float64 `json:"qcMeanZ"`   // средний z по уровням
+	QCRelPct      *float64 `json:"qcRelPct"`  // смещение контроля относительно среднего по приборам, п.п.
+	QCStatus      string   `json:"qcStatus"`  // худший статус уровней за период
+	PatientN      int      `json:"patientN"`  // результатов пациентов
 	PatientMedian *float64 `json:"patientMedian"`
 	PatientRelPct *float64 `json:"patientRelPct"` // отклонение медианы прибора от общей медианы, %
 	Verdict       string   `json:"verdict"`

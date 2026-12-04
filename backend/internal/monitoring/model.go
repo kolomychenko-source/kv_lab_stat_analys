@@ -30,16 +30,24 @@ const (
 // Виды событий.
 const (
 	EventCalibration   = "calibration"    // калибровка / перекалибровка
-	EventReagentLot    = "reagent_lot"    // новый лот реагента/калибратора
+	EventReagentLot    = "reagent_lot"    // новый лот реагента
+	EventCalibratorLot = "calibrator_lot" // новый лот калибратора
+	EventControlLot    = "control_lot"    // новый лот контрольного материала
+	EventReagentOpen   = "reagent_open"   // вскрыта новая упаковка/флакон реагента того же лота
 	EventQC            = "qc"             // поставлен контроль
-	EventMaintenance   = "maintenance"    // обслуживание прибора
+	EventMaintenance   = "maintenance"    // плановое техническое обслуживание (ТО, промывка, чистка)
+	EventRepair        = "repair"         // ремонт / устранение неисправности
+	EventPartReplace   = "part_replace"   // замена узла/расходника (лампа, электрод, кюветы, иглы)
+	EventSoftware      = "software_update"
+	EventEnvironment   = "environment"    // условия: электропитание, температура, вода
 	EventBaselineReset = "baseline_reset" // пересчёт базовой линии μ0/σ
 	EventOther         = "other"
 )
 
 // EventTypes — допустимые виды событий.
-var EventTypes = map[string]bool{EventCalibration: true, EventReagentLot: true, EventQC: true,
-	EventMaintenance: true, EventBaselineReset: true, EventOther: true}
+var EventTypes = map[string]bool{EventCalibration: true, EventReagentLot: true, EventCalibratorLot: true,
+	EventControlLot: true, EventReagentOpen: true, EventQC: true, EventMaintenance: true, EventRepair: true,
+	EventPartReplace: true, EventSoftware: true, EventEnvironment: true, EventBaselineReset: true, EventOther: true}
 
 // TrendRun — число точек подряд по одну сторону от μ0 для тревоги «тренд».
 const TrendRun = 7

@@ -649,11 +649,12 @@ func (in *EventInput) Normalize(loc *time.Location) error {
 	if in.ConfigID != nil && *in.ConfigID <= 0 {
 		in.ConfigID = nil
 	}
-	if in.ConfigID == nil && in.TestCode == "" {
-		return errors.New("test_code_required")
-	}
 	if in.EquipmentID != nil && *in.EquipmentID <= 0 {
 		return errors.New("bad_equipment")
+	}
+	// Без конфигурации и теста событие относится ко всему прибору (ремонт, ТО, обновление ПО).
+	if in.ConfigID == nil && in.TestCode == "" && in.EquipmentID == nil {
+		return errors.New("test_code_required")
 	}
 	if loc == nil {
 		loc = time.UTC
@@ -718,6 +719,17 @@ func (s *Store) GetEvent(ctx context.Context, id int64) (*Event, error) {
 	return e, notFound(err)
 }
 
+// UpdateEvent изменяет ручное событие реестра (тип, дату/время, прибор, тест, лот, описание).
+func (s *Store) UpdateEvent(ctx context.Context, id int64, in EventInput) error {
+	ct, err := s.db.Exec(ctx, `UPDATE monitoring_events SET config_id=$2, test_code=$3, equipment_id=$4, event_date=$5::date,
+		event_at=$6, event_type=$7, lot=$8, description=$9 WHERE id=$1`,
+		id, in.ConfigID, nz(in.TestCode), in.EquipmentID, in.EventDate, in.EventAt, in.EventType, nz(in.Lot), nz(in.Description))
+	if err == nil && ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
 func (s *Store) DeleteEvent(ctx context.Context, id int64) error {
 	ct, err := s.db.Exec(ctx, `DELETE FROM monitoring_events WHERE id=$1`, id)
 	if err == nil && ct.RowsAffected() == 0 {
@@ -753,12 +765,15 @@ func (s *Store) ListEvents(ctx context.Context, f EventFilter) ([]Event, error) 
 		if err != nil {
 			return nil, err
 		}
+		// События всего прибора (без теста) — для конфигурации с этим прибором или без прибора.
 		add(`(config_id = $%d OR (config_id IS NULL AND test_code = $%d
-			AND (equipment_id IS NULL OR $%d::bigint IS NULL OR equipment_id = $%d::bigint)))`,
-			cfg.ID, cfg.TestCode, cfg.EquipmentID, cfg.EquipmentID)
+			AND (equipment_id IS NULL OR $%d::bigint IS NULL OR equipment_id = $%d::bigint))
+			OR (config_id IS NULL AND test_code IS NULL AND ($%d::bigint IS NULL OR equipment_id = $%d::bigint)))`,
+			cfg.ID, cfg.TestCode, cfg.EquipmentID, cfg.EquipmentID, cfg.EquipmentID, cfg.EquipmentID)
 	} else {
 		if f.TestCode != "" {
-			add("test_code = $%d", f.TestCode)
+			// События теста и события всего прибора (без теста)
+			add("(test_code = $%d OR (test_code IS NULL AND config_id IS NULL))", f.TestCode)
 		}
 		if f.EquipmentID != nil {
 			add("(equipment_id IS NULL OR equipment_id = $%d)", *f.EquipmentID)

@@ -31,6 +31,7 @@ func (s *Server) monitoringRouter() http.Handler {
 	// Ручное заведение событий (калибровка, новый лот, контроль…) доступно всем пользователям;
 	// удалить событие может администратор или автор.
 	r.Post("/events", s.monCreateEvent)
+	r.Put("/events/{id}", s.monUpdateEvent)
 	r.Delete("/events/{id}", s.monDeleteEvent)
 
 	r.Group(func(r chi.Router) {
@@ -679,6 +680,59 @@ func (s *Server) monCreateEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, e)
+}
+
+// monUpdateEvent — PUT /api/monitoring/events/{id}: правка ручного события реестра (админ или автор).
+func (s *Server) monUpdateEvent(w http.ResponseWriter, r *http.Request) {
+	id, ok := idParam(r, "id")
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "bad_id")
+		return
+	}
+	if !s.monReady(w) {
+		return
+	}
+	e, err := s.Monitoring.Store().GetEvent(r.Context(), id)
+	if err != nil {
+		monErr(w, err)
+		return
+	}
+	c := claims(r)
+	if c.Role != "admin" && (e.CreatedBy == nil || *e.CreatedBy != c.UID) {
+		writeErr(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	if e.Source != "manual" {
+		writeErr(w, http.StatusConflict, "event_not_manual")
+		return
+	}
+	var in monitoring.EventInput
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad_json")
+		return
+	}
+	in.Source, in.ExternalSystem, in.ExternalID = "manual", "", ""
+	if err := in.Normalize(s.Monitoring.Location()); err != nil {
+		monErr(w, err)
+		return
+	}
+	if in.ConfigID != nil {
+		if _, err := s.Monitoring.Store().GetConfig(r.Context(), *in.ConfigID); err != nil {
+			monErr(w, err)
+			return
+		}
+	}
+	if err := s.Monitoring.Store().UpdateEvent(r.Context(), id, in); err != nil {
+		monErr(w, err)
+		return
+	}
+	s.audit(r, "изменено событие мониторинга", "id", id, "type", in.EventType)
+	upd, err := s.Monitoring.Store().GetEvent(r.Context(), id)
+	if err != nil {
+		monErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, upd)
 }
 
 func (s *Server) monDeleteEvent(w http.ResponseWriter, r *http.Request) {

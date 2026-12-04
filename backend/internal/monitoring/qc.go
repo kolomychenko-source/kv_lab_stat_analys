@@ -38,6 +38,24 @@ func (a ClientAdapter) FetchQC(ctx context.Context, testCode string, from, to ti
 type QCPoint struct {
 	lis.QCPoint
 	MeasureDay string `json:"measureDay"`
+	// Причина исключения точки (указывается в нашей системе; nil — не указана).
+	RemoveReason   *string    `json:"removeReason"`
+	RemoveComment  string     `json:"removeComment,omitempty"`
+	RemoveReasonAt *time.Time `json:"removeReasonAt,omitempty"`
+	RemoveReasonBy *string    `json:"removeReasonBy,omitempty"`
+}
+
+// QCRemoveReasons — допустимые коды причин исключения точки контроля.
+var QCRemoveReasons = map[string]bool{
+	"operator_error":   true, // ошибка оператора (не тот уровень/материал, неверная постановка)
+	"material_problem": true, // контрольный материал: просрочен, неправильно хранился/восстановлен
+	"sample_problem":   true, // пузырь, сгусток, недостаточный объём
+	"instrument_error": true, // сбой/флаг прибора
+	"reagent_problem":  true, // реагент: закончился, просрочен, нестабилен
+	"calibration":      true, // требовалась (или проведена) калибровка
+	"repeat":           true, // повторное измерение — точка заменена повтором
+	"test_entry":       true, // тестовое/ошибочное внесение
+	"other":            true, // другое (обязателен комментарий)
 }
 
 // QCCollectResult — итог загрузки контроля.

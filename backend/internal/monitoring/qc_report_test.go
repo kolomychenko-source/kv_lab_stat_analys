@@ -2,7 +2,6 @@ package monitoring
 
 import "testing"
 
-
 func sumRow(eq int64, name string, lvl int, bias, z float64, status string) QCSummaryEvalRow {
 	return QCSummaryEvalRow{
 		QCSummaryRow:    QCSummaryRow{EquipmentID: eq, EquipmentName: name, LevelRank: lvl, N: 10, BiasPct: fp(bias), MeanZ: fp(z)},

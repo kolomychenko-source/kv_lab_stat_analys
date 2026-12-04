@@ -22,6 +22,7 @@ func (s *Server) qcRouter() http.Handler {
 	r.Get("/points", s.qcPoints)
 	r.Get("/summary", s.qcSummary)
 	r.Get("/rules", s.qcGetRules)
+	r.Put("/points/{id}/reason", s.qcSetReason)
 	r.Group(func(r chi.Router) {
 		r.Use(s.requireAdmin)
 		r.Post("/collect", s.qcCollect)
@@ -316,4 +317,36 @@ func (s *Server) reportQC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+// qcSetReason — PUT /api/qc/points/{id}/reason {reason, comment}: причина исключения точки контроля.
+// Пустой reason удаляет причину. Доступно любому пользователю (журнал фиксирует автора).
+func (s *Server) qcSetReason(w http.ResponseWriter, r *http.Request) {
+	id, ok := idParam(r, "id")
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "bad_id")
+		return
+	}
+	if !s.monReady(w) {
+		return
+	}
+	var in struct {
+		Reason  string `json:"reason"`
+		Comment string `json:"comment"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad_json")
+		return
+	}
+	reason, comment, err := monitoring.NormalizeQCReason(in.Reason, in.Comment)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.Monitoring.Store().SetQCPointReason(r.Context(), id, reason, comment, claims(r).UID); err != nil {
+		monErr(w, err)
+		return
+	}
+	s.audit(r, "указана причина исключения точки контроля", "point", id, "reason", reason)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
