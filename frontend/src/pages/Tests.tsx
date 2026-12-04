@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AxiosError } from 'axios';
 import { api } from '../lib/api';
-import type { ImportResult, LisTest, TestItem } from '../lib/types';
+import type { ImportResult, LisTest, MonitoringConfig, TestItem } from '../lib/types';
 import { t } from '../i18n';
 import { fmtDateTime } from '../lib/format';
 import { useIsAdmin, useTests } from '../lib/hooks';
@@ -10,6 +10,8 @@ import DataTable, { Column } from '../components/DataTable';
 import Modal from '../components/Modal';
 import { CheckField, ErrorBox, Field, PageHeader } from '../components/ui';
 import { Pencil, Plus, Save, Search, Trash2, Upload, X } from 'lucide-react';
+import { useLisEquipment } from '../components/EquipmentPicker';
+import { useMonitoringGroups } from './MonitoringConfig';
 
 function ImportResultBox({ r }: { r: ImportResult | null }) {
   if (!r) return null;
@@ -110,7 +112,7 @@ function LisSearchModal({ onClose }: { onClose: () => void }) {
       render: (x) => <input type="checkbox" disabled={x.inCatalog} checked={sel.has(x.lisId)} onChange={() => toggle(x.lisId)} onClick={(e) => e.stopPropagation()} />,
     },
     { key: 'code', title: t('tests.code'), render: (x) => <span className="font-mono">{x.code}</span> },
-    { key: 'name', title: t('tests.name'), render: (x) => x.name },
+    { key: 'name', value: (x) => x.name, title: t('tests.name'), wrap: true, render: (x) => <span className="whitespace-normal break-words">{x.name}</span> },
     { key: 'unit', value: (x) => x.unit || '', title: t('tests.unit'), render: (x) => x.unit || '—' },
     { key: 'lisId', title: 'ID ЛИС', render: (x) => <span className="text-muted">{x.lisId}</span>, align: 'right' },
     {
@@ -146,7 +148,7 @@ function LisSearchModal({ onClose }: { onClose: () => void }) {
         <ImportResultBox r={res} />
         <div className="flex-1 min-h-0">
           <DataTable tableId="tests.lisSearch" columns={cols} rows={items ?? []} rowKey={(x) => x.lisId} loading={find.isPending}
-            empty={items == null ? t('tests.lisSearchStart') : t('tests.lisNothing')} onRowClick={(x) => !x.inCatalog && toggle(x.lisId)} fill={false} maxHeight={480} />
+            empty={items == null ? t('tests.lisSearchStart') : t('tests.lisNothing')} onRowClick={(x) => !x.inCatalog && toggle(x.lisId)} fill="parent" />
         </div>
       </div>
     </Modal>
@@ -165,8 +167,34 @@ export default function Tests() {
     mutationFn: async (id: number) => api.delete(`/tests/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['tests'] }),
   });
+  const [eqFilter, setEqFilter] = useState('');
+  const [groupFilter, setGroupFilter] = useState('');
+  // Конфигурации мониторинга: по ним определяем анализаторы и группы тестов
+  const configs = useQuery({
+    queryKey: ['monitoring-configs'],
+    queryFn: async () => (await api.get<MonitoringConfig[]>('/monitoring/configs')).data ?? [],
+  });
+  const groups = useMonitoringGroups();
+  const equipment = useLisEquipment(false);
+  const usedEquipment = useMemo(() => {
+    const ids = [...new Set((configs.data ?? []).map((c) => c.equipmentId).filter((x): x is number => x != null))];
+    return ids.map((id) => ({ id, name: equipment.data?.find((e) => e.id === id)?.name || `id ${id}` }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [configs.data, equipment.data]);
+  /** Коды тестов (в нижнем регистре), прошедшие фильтры по анализатору и группе; null — фильтры не заданы. */
+  const allowedCodes = useMemo(() => {
+    if (!eqFilter && !groupFilter) return null;
+    const set = new Set<string>();
+    for (const c of configs.data ?? []) {
+      if (eqFilter && String(c.equipmentId ?? '') !== eqFilter) continue;
+      if (groupFilter && (groupFilter === 'none' ? c.groupId != null : String(c.groupId ?? '') !== groupFilter)) continue;
+      set.add(c.testCode.trim().toLowerCase());
+    }
+    return set;
+  }, [configs.data, eqFilter, groupFilter]);
   const s = filter.trim().toLowerCase();
-  const rows = (q.data ?? []).filter((x) => !s || x.code.toLowerCase().includes(s) || x.name.toLowerCase().includes(s));
+  const rows = (q.data ?? []).filter((x) => (!s || x.code.toLowerCase().includes(s) || x.name.toLowerCase().includes(s))
+    && (!allowedCodes || allowedCodes.has(x.code.trim().toLowerCase())));
   const cols: Column<TestItem>[] = [
     { key: 'code', title: t('tests.code'), render: (x) => <span className="font-mono font-semibold">{x.code}</span>, width: '160px' },
     { key: 'name', title: t('tests.name'), render: (x) => x.name },
@@ -192,9 +220,18 @@ export default function Tests() {
         </> : undefined} />
       <div className="filter-row">
         <input className="input w-[320px]" placeholder={t('picker.testSearch')} value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <select className="input w-[240px]" value={eqFilter} title={t('tests.filterEquipmentHint')} onChange={(e) => setEqFilter(e.target.value)}>
+          <option value="">{t('tests.filterAllEquipment')}</option>
+          {usedEquipment.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+        </select>
+        <select className="input w-[220px]" value={groupFilter} title={t('tests.filterGroupHint')} onChange={(e) => setGroupFilter(e.target.value)}>
+          <option value="">{t('tests.filterAllGroups')}</option>
+          {(groups.data ?? []).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+          <option value="none">{t('monitoring.noGroup')}</option>
+        </select>
         <span className="control-text">{t('common.total', { n: rows.length })}</span>
       </div>
-      <ErrorBox error={q.error || del.error} />
+      <ErrorBox error={q.error || del.error || configs.error} />
       <DataTable tableId="tests.catalog" columns={cols} rows={rows} rowKey={(x) => x.id} loading={q.isLoading} empty={t('tests.empty')} onRowClick={isAdmin ? (x) => setEdit(x) : undefined} />
       {edit !== undefined && <TestModal item={edit} onClose={() => setEdit(undefined)} />}
       {csvOpen && <CsvImportModal onClose={() => setCsvOpen(false)} />}

@@ -25,6 +25,8 @@ export interface Column<T> {
   hideable?: boolean;
   /** Текст заголовка для меню колонок (если title — не строка). */
   label?: string;
+  /** Переносить длинный текст в ячейке вместо горизонтальной прокрутки. */
+  wrap?: boolean;
 }
 
 interface Props<T> {
@@ -34,8 +36,8 @@ interface Props<T> {
   loading?: boolean;
   empty?: string;
   onRowClick?: (row: T) => void;
-  /** fill=true — таблица растягивается до низа экрана; иначе maxHeight. */
-  fill?: boolean;
+  /** fill=true — таблица растягивается до низа экрана; 'parent' — на всю высоту родителя (flex/grid); false — maxHeight. */
+  fill?: boolean | 'parent';
   maxHeight?: number;
   /** Идентификатор таблицы: включает сохранение настроек (колонки, сортировка, фильтры) в профиле пользователя. */
   tableId?: string;
@@ -350,7 +352,7 @@ export default function DataTable<T>({
   const pageRows = pageSize ? processed.slice(offset, offset + pageSize) : processed;
 
   useLayoutEffect(() => {
-    if (!fill) return;
+    if (fill !== true) return;
     const calc = () => {
       if (!ref.current) return;
       const top = ref.current.getBoundingClientRect().top;
@@ -385,8 +387,8 @@ export default function DataTable<T>({
   const filtered = activeFilters.length > 0;
 
   const table = (
-    <div ref={ref} className="card overflow-auto relative"
-      style={{ height: fill ? h : undefined, maxHeight: fill ? undefined : maxHeight, scrollBehavior: 'smooth' }}>
+    <div ref={ref} className={`card overflow-auto relative ${fill === 'parent' ? 'flex-1 min-h-0' : ''}`}
+      style={{ height: fill === true ? h : undefined, maxHeight: fill ? undefined : maxHeight, scrollBehavior: 'smooth' }}>
       <table className="w-full border-collapse text-[0.9286rem]">
         <thead className="sticky top-0 z-10 bg-[var(--color-table-head)]">
           <tr>
@@ -421,7 +423,7 @@ export default function DataTable<T>({
             <tr key={rowKey(r)} onClick={onRowClick ? () => onRowClick(r) : undefined}
               className={onRowClick ? 'cursor-pointer hover:bg-[var(--color-table-row-hover)]' : ''}>
               {visible.map((c) => (
-                <td key={c.key} className={`px-[10px] py-[8px] border-b border-line whitespace-nowrap text-${c.align ?? 'left'}`}>{c.render(r)}</td>
+                <td key={c.key} className={`px-[10px] py-[8px] border-b border-line ${c.wrap ? 'whitespace-normal break-words' : 'whitespace-nowrap'} text-${c.align ?? 'left'}`}>{c.render(r)}</td>
               ))}
             </tr>
           ))}
@@ -437,7 +439,7 @@ export default function DataTable<T>({
 
   const popupCol = popup && meta.get(popup.key);
   return (
-    <div className="grid gap-2 min-w-0">
+    <div className={fill === 'parent' ? 'flex flex-col gap-2 min-w-0 h-full' : 'grid gap-2 min-w-0'}>
       {showToolbar && (
         <div className="print-hide flex items-center gap-2 flex-wrap">
           {toolbar}

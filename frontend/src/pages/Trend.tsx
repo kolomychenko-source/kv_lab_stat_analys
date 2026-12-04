@@ -10,7 +10,7 @@ import { useAgeRanges, useTests } from '../lib/hooks';
 import DataTable, { Column } from '../components/DataTable';
 import Flags from '../components/Flags';
 import { ActionField, ErrorBox, Field, Kpi, PageHeader } from '../components/ui';
-import { SexSelect } from '../components/Pickers';
+import { SearchableTestSelect, SexSelect } from '../components/Pickers';
 import { defaultYScale, OutlierFields, OutlierOpts, YScale, YScaleControls, yDomain } from '../components/ChartControls';
 import { TrendingUp } from 'lucide-react';
 
@@ -82,10 +82,7 @@ export default function Trend() {
       <PageHeader title={t('trend.header')} sub={t('trend.sub')} />
       <div className="card p-4 mb-4 form-grid md:grid-cols-4">
         <Field label={t('reports.test')}>
-          <select className="input" value={testCode} onChange={(e) => setTestCode(e.target.value)}>
-            <option value="">{t('trend.chooseTest')}</option>
-            {(tests.data ?? []).map((x) => <option key={x.id} value={x.code}>{x.code} — {x.name}</option>)}
-          </select>
+          <SearchableTestSelect tests={tests.data ?? []} value={testCode} onChange={setTestCode} placeholder={t('trend.chooseTest')} />
         </Field>
         <Field label={t('reports.sex')}><SexSelect value={sex} onChange={setSex} /></Field>
         <Field label={t('report.ageGroup')}>

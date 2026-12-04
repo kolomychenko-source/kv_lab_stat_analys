@@ -10,6 +10,8 @@ import type { MonitoringEvent, QcPoint, QcRulesResponse, QcStatus, QcSummaryRow,
 import { t } from '../i18n';
 import { fmt, fmtDate, fmtDateTime, fmtSigned, isoDate } from '../lib/format';
 import { useIsAdmin } from '../lib/hooks';
+import { CollapsibleSection, useCollapsed } from '../components/Collapsible';
+import { SearchableTestSelect } from '../components/Pickers';
 import DataTable, { Column } from '../components/DataTable';
 import { ErrorBox, Field, HelpBlock, PageHeader } from '../components/ui';
 import { weekendAreasTime } from '../components/Weekends';
@@ -93,11 +95,16 @@ function QcTooltip({ active, payload, levels }: { active?: boolean; payload?: { 
 /** Вертикальные линии смены серии (лота) контроля: первая точка новой серии по уровню. */
 function seriesChanges(pts: QcPoint[]) {
   const last = new Map<number, number>();
-  const out: { x: number; label: string; key: string }[] = [];
+  const out: { x: number; label: string; key: string; position: 'insideTopLeft' | 'insideTopRight'; dy: number }[] = [];
   for (const p of pts) {
     const prev = last.get(p.levelRank);
     if (prev != null && prev !== p.seriesId) {
-      out.push({ x: new Date(p.measureDate).getTime(), label: `${levelText(p.levelRank)}: ${p.seriesName || p.seriesId}`, key: `${p.levelRank}-${p.pointId}` });
+      // Подписи соседних линий чередуются слева/справа и по высоте, чтобы не накладывались
+      const i = out.length;
+      out.push({
+        x: new Date(p.measureDate).getTime(), label: `${levelText(p.levelRank)}: ${p.seriesName || p.seriesId}`, key: `${p.levelRank}-${p.pointId}`,
+        position: i % 2 === 0 ? 'insideTopLeft' : 'insideTopRight', dy: (Math.floor(i / 2) % 3) * 12,
+      });
     }
     last.set(p.levelRank, p.seriesId);
   }
@@ -141,9 +148,12 @@ function ZoomBar({ zoomed, reset, title }: { zoomed: boolean; reset: () => void;
 
 /** Вертикальные линии событий реестра (калибровка, смена лота, ремонт …). */
 function eventLines(events: MonitoringEvent[]) {
-  return events.map((e) => (
+  return events.map((e, i) => (
     <ReferenceLine key={`ev${e.id}`} x={eventX(e)} stroke={eventColor(e.eventType)} strokeWidth={1.5} strokeDasharray="5 2"
-      label={{ value: `◆ ${eventTypeText(e.eventType)}${e.lot ? ` (${e.lot})` : ''}`, position: 'insideBottomLeft', fontSize: 10, fill: eventColor(e.eventType) }} />
+      label={{
+        value: `◆ ${eventTypeText(e.eventType)}${e.lot ? ` (${e.lot})` : ''}`, position: i % 2 === 0 ? 'insideBottomLeft' : 'insideBottomRight',
+        dy: -(Math.floor(i / 2) % 3) * 12, fontSize: 10, fill: eventColor(e.eventType),
+      }} />
   ));
 }
 
@@ -185,7 +195,7 @@ function ZChart({ pts, from, to, levels, events, onPick }: ChartProps) {
             {[3, -3].map((v) => <ReferenceLine key={`s3${v}`} y={v} stroke={S.sd3} strokeDasharray="6 3" />)}
             {seriesChanges(pts).map((c) => (
               <ReferenceLine key={c.key} x={c.x} stroke={S.series} strokeDasharray="2 3"
-                label={{ value: c.label, position: 'insideTopLeft', fontSize: 10, fill: S.series }} />
+                label={{ value: c.label, position: c.position, dy: c.dy, fontSize: 10, fill: S.series }} />
             ))}
             {eventLines(events)}
             {lvls.map((l) => (
@@ -245,7 +255,7 @@ function ValueChart({ pts, from, to, levels, events, onPick, title }: ChartProps
             <Line dataKey="m3" type="stepAfter" stroke={S.sd3} strokeDasharray="6 3" dot={false} isAnimationActive={false} legendType="none" connectNulls />
             {seriesChanges(pts).map((c) => (
               <ReferenceLine key={c.key} x={c.x} stroke={S.series} strokeDasharray="2 3"
-                label={{ value: c.label, position: 'insideTopLeft', fontSize: 10, fill: S.series }} />
+                label={{ value: c.label, position: c.position, dy: c.dy, fontSize: 10, fill: S.series }} />
             ))}
             {eventLines(events)}
             <Scatter dataKey="y" name={levelText(lvl)} fill={levelColor(lvl)} isAnimationActive={false} shape={<QcDot />} onClick={pickHandler(onPick)} />
@@ -300,6 +310,7 @@ export default function QualityControl() {
   const [hiddenLv, setHiddenLv] = useState<Set<number>>(new Set());
   const toggleLv = (l: number) => setHiddenLv((h) => { const n = new Set(h); if (n.has(l)) n.delete(l); else n.add(l); return n; });
   const [picked, setPicked] = useState<QcPoint | null>(null);
+  const [isCollapsed, toggleBlock] = useCollapsed('qc.collapsed');
 
   const tests = useQuery({ queryKey: ['qc-tests'], queryFn: async () => (await api.get<QcTest[]>('/qc/tests')).data ?? [] });
   const test = sp.get('test') || tests.data?.[0]?.testCode || '';
@@ -392,9 +403,9 @@ export default function QualityControl() {
           <div className="card p-4">
             <div className="form-grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5">
               <Field label={t('qc.test')} className="xl:col-span-2">
-                <select className="input" value={test} onChange={(e) => { const n = new URLSearchParams(sp); n.set('test', e.target.value); n.delete('eq'); setSp(n, { replace: true }); }}>
-                  {(tests.data ?? []).map((x) => <option key={x.testCode} value={x.testCode}>{x.name} ({x.testCode}){x.points ? '' : ` — ${t('qc.noPoints')}`}</option>)}
-                </select>
+                <SearchableTestSelect value={test}
+                  tests={(tests.data ?? []).map((x) => ({ code: x.testCode, name: x.name, suffix: x.points ? '' : t('qc.noPoints') }))}
+                  onChange={(code) => { if (!code) return; const n = new URLSearchParams(sp); n.set('test', code); n.delete('eq'); setSp(n, { replace: true }); }} />
               </Field>
               <Field label={t('qc.from')}><input className="input" type="date" value={from} max={to} onChange={(e) => set('from', e.target.value)} /></Field>
               <Field label={t('qc.to')}><input className="input" type="date" value={to} min={from} onChange={(e) => set('to', e.target.value)} /></Field>
@@ -413,11 +424,10 @@ export default function QualityControl() {
             { label: t('qc.helpRemovedLabel'), text: t('qc.helpRemoved') },
           ]} />
 
-          <section className="card p-4 grid gap-2">
-            <h2 className="text-[1.1429rem] font-semibold m-0">{t('qc.summaryTitle')}</h2>
+          <CollapsibleSection title={t('qc.summaryTitle')} collapsed={isCollapsed('summary')} onToggle={() => toggleBlock('summary')}>
             <DataTable tableId="qc.summary" columns={sumCols} rows={shownRows} rowKey={(r) => `${r.equipmentId}-${r.levelRank}`}
-              loading={summary.isLoading} empty={t('qc.noData')} />
-          </section>
+              loading={summary.isLoading} empty={t('qc.noData')} fill={false} maxHeight={320} />
+          </CollapsibleSection>
 
           {byEq.map(([k, pts]) => {
             const lvls = [...new Set(pts.map((p) => p.levelRank))].sort((a, b) => a - b);
@@ -425,8 +435,8 @@ export default function QualityControl() {
             const evs = (events.data ?? []).filter((e) => e.equipmentId == null || String(e.equipmentId) === k);
             const shownEvs = showEvents ? evs : [];
             return (
-              <section key={k} className="card p-4 grid gap-2">
-                <h2 className="text-[1.1429rem] font-semibold m-0">{t('qc.chartTitle', { name: pts[0].equipmentName || k })}</h2>
+              <CollapsibleSection key={k} title={t('qc.chartTitle', { name: pts[0].equipmentName || k })}
+                collapsed={isCollapsed(`chart.${k}`)} onToggle={() => toggleBlock(`chart.${k}`)}>
                 <ChartToolbar mode={mode} onMode={(m) => set('mode', m === 'z' ? '' : m)} lvls={lvls} hidden={hiddenLv} onToggle={toggleLv}
                   showEvents={showEvents} onEvents={(v) => set('ev', v ? '' : '0')} eventsN={evs.length} />
                 {vis.length === 0 ? <div className="text-muted py-6 text-center">{t('qc.allLevelsHidden')}</div> : mode === 'z'
@@ -436,20 +446,21 @@ export default function QualityControl() {
                       pts={pts.filter((p) => p.levelRank === l)} from={from} to={to} levels={levels} events={shownEvs} onPick={setPicked} />
                   ))}
                 <span className="text-[0.8571rem] text-muted">{t('qc.chartCount', { n: pts.filter((p) => !p.removed).length, removed: pts.filter((p) => p.removed).length })}</span>
-              </section>
+              </CollapsibleSection>
             );
           })}
           {!points.isLoading && test && byEq.length === 0 && <div className="card p-5 text-muted">{t('qc.noData')}</div>}
 
-          <section className="card p-4 grid gap-2">
-            <h2 className="text-[1.1429rem] font-semibold m-0">{t('qc.violationsTitle')}</h2>
+          <CollapsibleSection title={t('qc.violationsTitle')} collapsed={isCollapsed('violations')} onToggle={() => toggleBlock('violations')}>
             <DataTable tableId="qc.violations" columns={violCols} rows={violated} rowKey={(p) => p.pointId}
               loading={points.isLoading} empty={t('qc.noViolations')} pageSize={30} />
-          </section>
+          </CollapsibleSection>
 
-          <RemovedPointsTable points={shownPts} loading={points.isLoading} onEdit={setPicked} />
+          <RemovedPointsTable points={shownPts} loading={points.isLoading} onEdit={setPicked}
+            collapsed={isCollapsed('removed')} onToggle={() => toggleBlock('removed')} />
 
-          <QcEventsRegistry test={test} events={events.data ?? []} loading={events.isLoading} equipments={equipments} eq={eq} eqName={eqName} />
+          <QcEventsRegistry test={test} events={events.data ?? []} loading={events.isLoading} equipments={equipments} eq={eq} eqName={eqName}
+            collapsed={isCollapsed('events')} onToggle={() => toggleBlock('events')} />
           {picked && <ReasonModal point={picked} onClose={() => setPicked(null)} />}
         </div>
       )}

@@ -9,7 +9,7 @@ import { useAgeRanges, useIsAdmin, useTests } from '../lib/hooks';
 import Modal from '../components/Modal';
 import { ActionField, CheckField, ErrorBox, Field } from '../components/ui';
 import EquipmentPicker, { useLisEquipment } from '../components/EquipmentPicker';
-import { TestPicker } from '../components/Pickers';
+import { MultiTestPicker, TestPicker } from '../components/Pickers';
 
 /** Допустимые диапазоны параметров (сервер проверяет то же самое). */
 const LIMITS = {
@@ -80,6 +80,11 @@ export default function MonitoringConfigModal({ config, onClose, onSaved }: {
   const [runFrom, setRunFrom] = useState(daysAgo(30));
   const [runTo, setRunTo] = useState(daysAgo(1));
   const [msg, setMsg] = useState('');
+  // Пакетное создание: одна конфигурация на каждый выбранный тест (только для новой конфигурации)
+  const [multi, setMulti] = useState(false);
+  const [multiIds, setMultiIds] = useState<number[]>([]);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [batchErrors, setBatchErrors] = useState<string[]>([]);
   const [blResult, setBlResult] = useState<MonitoringBaselineResult | null>(null);
   // Базовые линии ведутся по сериям: пол × возрастная группа × анализатор
   const baselines = useQuery({
@@ -111,7 +116,8 @@ export default function MonitoringConfigModal({ config, onClose, onSaved }: {
   })() : eq;
 
   const bad = (Object.keys(LIMITS) as NumKey[]).filter((k) => !inRange(k, vals[k]));
-  const valid = name.trim() !== '' && testCode.trim() !== '' && bad.length === 0;
+  const isMulti = multi && !cur;
+  const valid = bad.length === 0 && (isMulti ? multiIds.length > 0 : name.trim() !== '' && testCode.trim() !== '');
   // Тест выбирается из справочника; код, которого нет в справочнике, сохраняется как есть
   const catalogTest = tests.data?.find((x) => x.code === testCode.trim());
   const pickTest = (id: number | null) => {
@@ -138,13 +144,51 @@ export default function MonitoringConfigModal({ config, onClose, onSaved }: {
   const startNew = (copy: boolean) => {
     setCur(null);
     setBlResult(null);
-    save.reset(); del.reset(); baseline.reset(); run.reset();
+    save.reset(); del.reset(); baseline.reset(); run.reset(); batch.reset();
+    setBatchErrors([]); setMultiIds([]);
     setMsg(copy ? t('monitoring.newFromCopyHint') : '');
     if (copy) return;
     setName(''); setTestCode(''); setSex('both'); setAgeIds([]); setEq(null); setActive(true);
     setVals({ ewmaLambda: '0.2', cusumK: '0.5', cusumH: '5', minN: '20' });
     setBlFrom(daysAgo(60)); setBlTo(daysAgo(1));
   };
+  /** Общие поля конфигурации (без названия и теста). */
+  const commonBody = () => ({
+    groupId, sex, ageRangeIds: ageIds,
+    ewmaLambda: parseNum(vals.ewmaLambda), cusumK: parseNum(vals.cusumK), cusumH: parseNum(vals.cusumH), minN: parseNum(vals.minN),
+    active, equipmentId: eq?.id ?? null,
+    baselineStart: null, baselineEnd: null, baselineTarget: null, baselineSigma: null,
+  });
+  const batch = useMutation({
+    mutationFn: async () => {
+      const list = (tests.data ?? []).filter((x) => multiIds.includes(x.id));
+      const errors: string[] = [];
+      const okIds: number[] = [];
+      setProgress({ done: 0, total: list.length });
+      setBatchErrors([]);
+      // Последовательно: сервер проверяет каждую конфигурацию отдельно, ошибка одной не прерывает остальные
+      for (let i = 0; i < list.length; i++) {
+        const x = list[i];
+        try {
+          await api.post<MonitoringConfig>('/monitoring/configs', { ...commonBody(), name: x.name.trim() || x.code, testCode: x.code.trim() });
+          okIds.push(x.id);
+        } catch (e) {
+          const err = e as { response?: { data?: { error?: string } }; message?: string };
+          const code = err.response?.data?.error;
+          errors.push(`${x.code} — ${x.name}: ${code ? t(`error.${code}`) : err.message ?? ''}`);
+        }
+        setProgress({ done: i + 1, total: list.length });
+      }
+      return { ok: okIds, errors, total: list.length };
+    },
+    onSuccess: (r) => {
+      setBatchErrors(r.errors);
+      setMultiIds((ids) => ids.filter((id) => !r.ok.includes(id)));
+      setMsg(t('monitoring.batchResult', { ok: r.ok.length, total: r.total, failed: r.errors.length }));
+      refresh();
+    },
+    onSettled: () => setProgress(null),
+  });
   const save = useMutation({
     mutationFn: async () => {
       const body = {
@@ -189,43 +233,63 @@ export default function MonitoringConfigModal({ config, onClose, onSaved }: {
     </Field>
   );
   const toggleAge = (id: number) => setAgeIds(ageIds.includes(id) ? ageIds.filter((x) => x !== id) : [...ageIds, id]);
-  const busy = save.isPending || del.isPending || baseline.isPending || run.isPending;
+  const busy = save.isPending || del.isPending || baseline.isPending || run.isPending || batch.isPending;
 
   return (
     <Modal title={cur ? `${t('monitoring.editConfig')}: ${cur.name}` : t('monitoring.addConfig')} onClose={onClose} width="max-w-4xl"
       footer={<>
         {isAdmin && cur && (
           <div className="mr-auto flex-1 min-w-0 flex flex-wrap gap-2">
-            <button className="btn-danger" disabled={busy}
+            {/* Только иконки: подписи — во всплывающих подсказках */}
+            <button className="btn-danger px-2.5" disabled={busy} title={t('monitoring.deleteConfig')} aria-label={t('monitoring.deleteConfig')}
               onClick={() => { if (confirm(t('monitoring.confirmDeleteConfig'))) del.mutate(); }}>
-              <Trash2 className="icon-sm" />{t('monitoring.deleteConfig')}
+              <Trash2 className="icon-sm" />
             </button>
-            <button className="btn-secondary" disabled={busy} title={t('monitoring.newConfigHint')} onClick={() => startNew(false)}>
-              <Plus className="icon-sm" />{t('monitoring.newConfig')}
+            <button className="btn-secondary px-2.5" disabled={busy} title={`${t('monitoring.newConfig')} — ${t('monitoring.newConfigHint')}`}
+              aria-label={t('monitoring.newConfig')} onClick={() => startNew(false)}>
+              <Plus className="icon-sm" />
             </button>
-            <button className="btn-secondary" disabled={busy} title={t('monitoring.copyConfigHint')} onClick={() => startNew(true)}>
-              <Copy className="icon-sm" />{t('monitoring.copyConfig')}
+            <button className="btn-secondary px-2.5" disabled={busy} title={`${t('monitoring.copyConfig')} — ${t('monitoring.copyConfigHint')}`}
+              aria-label={t('monitoring.copyConfig')} onClick={() => startNew(true)}>
+              <Copy className="icon-sm" />
             </button>
           </div>
         )}
         <button className="btn-secondary" onClick={onClose}><X className="icon-sm" />{t('common.close')}</button>
         {isAdmin && (
-          <button className="btn" disabled={!valid || busy} onClick={() => { setMsg(''); save.mutate(); }}>
-            <Save className="icon-sm" />{save.isPending ? t('common.loading') : t('common.save')}
+          <button className="btn" disabled={!valid || busy} onClick={() => { setMsg(''); if (isMulti) batch.mutate(); else save.mutate(); }}>
+            <Save className="icon-sm" />
+            {progress ? t('monitoring.batchProgress', { done: progress.done, total: progress.total })
+              : save.isPending ? t('common.loading')
+              : isMulti ? t('monitoring.batchSave', { n: multiIds.length }) : t('common.save')}
           </button>
         )}
       </>}>
       <div className="grid gap-4">
-        {isAdmin && (
+        {isAdmin && !cur && (
+          <div className="flex gap-4 flex-wrap" role="radiogroup" aria-label={t('monitoring.createMode')}>
+            <label className="check-control"><input type="radio" checked={!multi} disabled={busy} onChange={() => setMulti(false)} /><span>{t('monitoring.createSingle')}</span></label>
+            <label className="check-control"><input type="radio" checked={multi} disabled={busy} onChange={() => setMulti(true)} /><span>{t('monitoring.createMulti')}</span></label>
+          </div>
+        )}
+        {isAdmin && (isMulti ? (
+          <Field label={t('monitoring.pickTests')} hint={t('monitoring.pickTestsHint')}>
+            <MultiTestPicker tests={tests.data ?? []} value={multiIds} onChange={setMultiIds} marks={configured} />
+          </Field>
+        ) : (
           <Field label={t('monitoring.pickTest')} hint={testCode.trim() && !catalogTest && !tests.isLoading
             ? <span className="text-warning">{t('monitoring.testNotInCatalog', { code: testCode.trim() })}</span> : t('monitoring.pickTestHint')}>
             <TestPicker tests={tests.data ?? []} value={catalogTest?.id ?? null} onChange={pickTest} marks={configured} />
           </Field>
-        )}
+        ))}
         <div className="form-grid grid-cols-2">
-          <Field label={t('monitoring.name')} hint={t('monitoring.nameHint')}>
-            <input className="input" value={name} maxLength={200} disabled={!isAdmin} onChange={(e) => setName(e.target.value)} />
-          </Field>
+          {isMulti ? (
+            <Field label={t('monitoring.name')}><span className="sub">{t('monitoring.batchNameHint')}</span></Field>
+          ) : (
+            <Field label={t('monitoring.name')} hint={t('monitoring.nameHint')}>
+              <input className="input" value={name} maxLength={200} disabled={!isAdmin} onChange={(e) => setName(e.target.value)} />
+            </Field>
+          )}
           <Field label={t('monitoring.group')}>
             <select className="input" value={groupId ?? ''} disabled={!isAdmin}
               onChange={(e) => setGroupId(e.target.value ? Number(e.target.value) : null)}>
@@ -235,9 +299,11 @@ export default function MonitoringConfigModal({ config, onClose, onSaved }: {
           </Field>
         </div>
         <div className="form-grid grid-cols-3">
-          <Field label={t('monitoring.testCode')} hint={t('monitoring.testCodeHint')}>
-            <input className="input font-mono" value={testCode} disabled={!isAdmin} onChange={(e) => setTestCode(e.target.value)} />
-          </Field>
+          {isMulti ? <div /> : (
+            <Field label={t('monitoring.testCode')} hint={t('monitoring.testCodeHint')}>
+              <input className="input font-mono" value={testCode} disabled={!isAdmin} onChange={(e) => setTestCode(e.target.value)} />
+            </Field>
+          )}
           <Field label={t('monitoring.sex')}>
             <select className="input" value={sex} disabled={!isAdmin} onChange={(e) => setSex(e.target.value as MonitoringSex)}>
               <option value="both">{t('monitoring.sexBoth')}</option>
@@ -271,7 +337,21 @@ export default function MonitoringConfigModal({ config, onClose, onSaved }: {
           {numField('cusumH', t('monitoring.cusumH'), t('monitoring.cusumHHint'), '0.5')}
           {numField('minN', t('monitoring.minN'), t('monitoring.minNHint'), '1')}
         </div>
-        <ErrorBox error={save.error || del.error} />
+        <ErrorBox error={save.error || del.error || batch.error} />
+        {progress && (
+          <div className="grid gap-1">
+            <span className="text-[0.8571rem] text-muted">{t('monitoring.batchProgress', { done: progress.done, total: progress.total })}</span>
+            <div className="h-1.5 rounded bg-subtle overflow-hidden">
+              <div className="h-full bg-brand transition-all" style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 0}%` }} />
+            </div>
+          </div>
+        )}
+        {batchErrors.length > 0 && (
+          <div className="grid gap-0.5 text-[0.8571rem] max-h-[160px] overflow-auto">
+            <span className="font-medium text-danger">{t('monitoring.batchErrorsTitle', { n: batchErrors.length })}</span>
+            {batchErrors.map((e, i) => <span key={i} className="text-muted break-words">{e}</span>)}
+          </div>
+        )}
 
         <div className="card p-4 grid gap-3 min-w-0">
           <h3 className="h2">{t('monitoring.baselineSection')}</h3>

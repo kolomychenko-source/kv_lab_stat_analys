@@ -17,6 +17,7 @@ import { t } from '../i18n';
 import { fmt, fmtDate, fmtDateTime, fmtP, sexLabel } from '../lib/format';
 import DataTable, { Column } from '../components/DataTable';
 import Flags from '../components/Flags';
+import { CollapsibleSection, Collapser, useCollapser } from '../components/Collapsible';
 import { ActionField, CheckField, ErrorBox, Field, HelpBlock, Kpi, PageHeader, StatusTag } from '../components/ui';
 import {
   dataRangeOf, defaultYScale, OutlierFields, OutlierOpts, RefLine, RefLinesEditor, renderRefLines, usePan, useWheelZoom, XDomain, YScale, YScaleControls, yDomain,
@@ -85,7 +86,7 @@ function QcDayDot(props: { cx?: number; cy?: number; payload?: DailyPoint }) {
   return <rect x={cx - 5} y={cy - 5} width={10} height={10} rx={2} fill={QC_COLORS[p.qcStatus] ?? '#98a2b3'} stroke="var(--color-surface)" />;
 }
 
-function DailyTrend({ s, qcDays }: { s: Summary; qcDays?: QcDay[] }) {
+function DailyTrend({ s, qcDays, col }: { s: Summary; qcDays?: QcDay[]; col: Collapser }) {
   const [showQc, setShowQc] = useState(true);
   const hasQc = (qcDays?.length ?? 0) > 0;
   const data = useMemo(() => buildDaily(s.byDate, showQc ? qcDays : undefined), [s.byDate, qcDays, showQc]);
@@ -97,8 +98,7 @@ function DailyTrend({ s, qcDays }: { s: Summary; qcDays?: QcDay[] }) {
   usePan(chartRef, y, setY, range);
   const excluded = data.filter((d) => d.excluded).length;
   return (
-    <div className="panel">
-      <h2 className="h2 mb-1">{t('report.dailyTrend')}</h2>
+    <CollapsibleSection box="panel grid gap-2" titleClass="h2 m-0" title={t('report.dailyTrend')} collapsed={col.is('dailyTrend')} onToggle={() => col.toggle('dailyTrend')}>
       <div className="text-[0.8571rem] text-muted mb-2">
         {t('report.dailyTrendHint')} · λ={DAILY_EWMA_LAMBDA} · {t('report.zoomHint')} · {t('report.brushHint')}
         {excluded > 0 && <> · {t('report.excludedDays', { n: excluded })}</>}
@@ -137,7 +137,7 @@ function DailyTrend({ s, qcDays }: { s: Summary; qcDays?: QcDay[] }) {
           </ComposedChart>
         </ResponsiveContainer>
       </div>
-    </div>
+    </CollapsibleSection>
   );
 }
 
@@ -199,7 +199,7 @@ function RecalcModal({ r, onClose }: { r: Report; onClose: () => void }) {
 }
 
 /** AgeGroupsChart — столбчатый график медианы по возрастным группам. */
-function AgeGroupsChart({ groups, manual }: { groups: AgeGroupStat[]; /** Ручные границы по группам (если показ включён). */ manual?: GroupRow[] }) {
+function AgeGroupsChart({ groups, manual, col }: { groups: AgeGroupStat[]; /** Ручные границы по группам (если показ включён). */ manual?: GroupRow[]; col: Collapser }) {
   const [y, setY] = useState<YScale>(defaultYScale);
   const [lines, setLines] = useState<RefLine[]>([]);
   const ref = useRef<HTMLDivElement>(null);
@@ -211,8 +211,7 @@ function AgeGroupsChart({ groups, manual }: { groups: AgeGroupStat[]; /** Руч
   useWheelZoom(ref, y, setY, range);
   usePan(ref, y, setY, range);
   return (
-    <div className="panel mb-4">
-      <h2 className="h2 mb-1">{t('report.ageGroupsChart')}</h2>
+    <CollapsibleSection box="panel grid gap-2" titleClass="h2 m-0" className="mb-4" title={t('report.ageGroupsChart')} collapsed={col.is('ageGroupsChart')} onToggle={() => col.toggle('ageGroupsChart')}>
       <div className="text-[0.8571rem] text-muted mb-2">{t('report.ageGroupsChartHint')} · {t('report.zoomHint')}</div>
       <HelpBlock helpKey="help.ageGroupsChart" title={t('help.ageGroupsChartTitle')} />
       <div className="mt-2" />
@@ -240,11 +239,11 @@ function AgeGroupsChart({ groups, manual }: { groups: AgeGroupStat[]; /** Руч
         <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm" style={{ background: '#dc6803' }} />{t('direction.lower')}</span>
         <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm" style={{ background: '#1570ef' }} />{t('direction.none')}</span>
       </div>
-    </div>
+    </CollapsibleSection>
   );
 }
 
-function ItemView({ report, item }: { report: Report; item: ReportItem }) {
+function ItemView({ report, item, col }: { report: Report; item: ReportItem; col: Collapser }) {
   const reportId = report.id;
   // stats может быть null (позиция в очереди/выполняется) или неполным объектом — защищаемся от отсутствующих массивов.
   const s = item.stats;
@@ -350,10 +349,9 @@ function ItemView({ report, item }: { report: Report; item: ReportItem }) {
           <Kpi label={t('report.filterBounds')} value={s.filterLow != null ? `${fmt(s.filterLow)} – ${fmt(s.filterHigh)}` : '—'} />
         </div>
       )}
-      <div className="panel"><h2 className="h2 mb-3">{t('report.flags')}</h2><Flags flags={s.flags} /></div>
+      <CollapsibleSection box="panel grid gap-2" titleClass="h2 m-0" title={t('report.flags')} collapsed={col.is('flags')} onToggle={() => col.toggle('flags')}><Flags flags={s.flags} /></CollapsibleSection>
       <div className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
-        <div className="panel">
-          <h2 className="h2 mb-2">{t('report.scatter')}</h2>
+        <CollapsibleSection box="panel grid gap-2" titleClass="h2 m-0" className="content-start" title={t('report.scatter')} collapsed={col.is('scatter')} onToggle={() => col.toggle('scatter')}>
           <div className="print-hide filter-row mb-2">
             <Field label={t('report.dateFrom')}>
               <input type="date" className="input" min={minDate} max={dateTo || maxDate} value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
@@ -397,9 +395,8 @@ function ItemView({ report, item }: { report: Report; item: ReportItem }) {
             </ResponsiveContainer>
           </div>
           {obs.isLoading && <div className="sub">{t('common.loading')}</div>}
-        </div>
-        <div className="panel">
-          <h2 className="h2 mb-2">{t('report.byDateChart')}</h2>
+        </CollapsibleSection>
+        <CollapsibleSection box="panel grid gap-2" titleClass="h2 m-0" className="content-start" title={t('report.byDateChart')} collapsed={col.is('byDate')} onToggle={() => col.toggle('byDate')}>
           <div className="text-[0.8571rem] text-muted mb-2">{t('report.zoomHint')} · {t('chart.weekendLegend')}</div>
           <YScaleControls value={barY} onChange={setBarY} dataRange={barRange} />
           <div ref={barRef} style={{ height: 340 }}>
@@ -418,19 +415,20 @@ function ItemView({ report, item }: { report: Report; item: ReportItem }) {
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </CollapsibleSection>
       </div>
       {eqList.length > 0 && (
-        <div className="panel">
-          <h2 className="h2 mb-1">{t('report.byEquipment')}</h2>
+        <CollapsibleSection box="panel grid gap-2" titleClass="h2 m-0" title={t('report.byEquipment')} collapsed={col.is('byEquipment')} onToggle={() => col.toggle('byEquipment')}>
           <div className="text-[0.8571rem] text-muted mb-2">{t('report.byEquipmentHint')}</div>
           <DataTable tableId="report.equipment" columns={eqCols} rows={eqList} rowKey={(e) => e.key} fill={false} maxHeight={320} />
-        </div>
+        </CollapsibleSection>
       )}
-      {byDate.length >= 3 && <DailyTrend s={s} qcDays={qcq.data?.days} />}
+      {byDate.length >= 3 && <DailyTrend s={s} qcDays={qcq.data?.days} col={col} />}
       <ReportQcPanel r={report} data={qcq.data} error={qcq.error} loading={qcq.isLoading} itemName={item.ageRangeName || t('report.allAges')}
         threshold={qcThr} onThreshold={(v) => { const n = Number(v); if (n > 0 && n <= 100) setQcThr(String(n)); }} />
-      <DataTable tableId="report.days" columns={dayCols} rows={byDate} rowKey={(d) => d.date} fill={false} maxHeight={360} />
+      <CollapsibleSection box="panel grid gap-2" titleClass="h2 m-0" title={t('report.daysTable')} collapsed={col.is('days')} onToggle={() => col.toggle('days')}>
+        <DataTable tableId="report.days" columns={dayCols} rows={byDate} rowKey={(d) => d.date} fill={false} maxHeight={360} />
+      </CollapsibleSection>
     </div>
   );
 }
@@ -452,6 +450,7 @@ export default function ReportDetail() {
   const [manual, setManual] = useState<ManualRefs>({});
   const [showManual, setShowManual] = useState(true);
   const [manualOpen, setManualOpen] = useState(false);
+  const col = useCollapser('report.collapsed');
   const r = q.data;
   const groupRows = useGroupRows(Number(id), r?.items ?? [], manual, manualOpen && r?.status === 'done');
   const docTitle = r ? (r.title || `${r.testCode} — ${r.testName}`) : '';
@@ -502,20 +501,20 @@ export default function ReportDetail() {
       <div className="flex items-center gap-3 mb-4"><StatusTag status={r.status} />{busy && <span className="sub">{t('report.inProgress')}</span>}</div>
       <ErrorBox error={rerun.error} />
       {r.error && <ErrorBox error={{ message: r.error }} />}
-      <div className="panel mb-4"><h2 className="h2 mb-3">{t('report.overallFlags')}</h2><Flags flags={r.flags} /></div>
+      <CollapsibleSection box="panel grid gap-2" titleClass="h2 m-0" className="mb-4" title={t('report.overallFlags')} collapsed={col.is('overallFlags')} onToggle={() => col.toggle('overallFlags')}>
+        <Flags flags={r.flags} />
+      </CollapsibleSection>
       {ag && (ag.groups?.length ?? 0) > 0 && (
         <>
-        <div className="panel mb-4 grid gap-3">
-          <div className="flex justify-between flex-wrap gap-2">
-            <h2 className="h2">{t('report.ageGroupsTitle')}</h2>
-            {ag.kruskalWallis && <span className="sub">{t('report.kw', { h: fmt(ag.kruskalWallis.h, 2), df: ag.kruskalWallis.df, p: fmtP(ag.kruskalWallis.pValue) })}</span>}
-          </div>
+        <CollapsibleSection box="panel grid gap-3" titleClass="h2 m-0" className="mb-4" title={t('report.ageGroupsTitle')}
+          collapsed={col.is('ageGroups')} onToggle={() => col.toggle('ageGroups')}
+          actions={ag.kruskalWallis && <span className="sub">{t('report.kw', { h: fmt(ag.kruskalWallis.h, 2), df: ag.kruskalWallis.df, p: fmtP(ag.kruskalWallis.pValue) })}</span>}>
           <p className="sub m-0">{t('report.ageGroupsHint')}</p>
           <HelpBlock helpKey="help.ageGroups" title={t('help.ageGroupsTitle')} />
           <DataTable tableId="report.ageGroups" columns={agCols} rows={ag.groups ?? []} rowKey={(g) => g.code} fill={false} maxHeight={320} />
           <Flags flags={ag.flags} emptyOk={false} />
-        </div>
-        {(ag.groups?.length ?? 0) >= 2 && <AgeGroupsChart groups={ag.groups!} manual={showManual && groupRows.rows.some((g) => g.manual) ? groupRows.rows : undefined} />}
+        </CollapsibleSection>
+        {(ag.groups?.length ?? 0) >= 2 && <AgeGroupsChart col={col} groups={ag.groups!} manual={showManual && groupRows.rows.some((g) => g.manual) ? groupRows.rows : undefined} />}
         {r.status === 'done' && <ManualRefPanel rows={groupRows.rows} loading={groupRows.loading} manual={manual} onChange={setManual} showOnChart={showManual} onShowOnChart={setShowManual} onOpen={() => setManualOpen(true)} />}
         </>
       )}
@@ -530,7 +529,7 @@ export default function ReportDetail() {
               </button>
             ))}
           </div>
-          {item && <ItemView key={item.id} report={r} item={item} />}
+          {item && <ItemView key={item.id} report={r} item={item} col={col} />}
         </>
       )}
     </>

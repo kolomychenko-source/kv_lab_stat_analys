@@ -8,6 +8,7 @@ import { fmt, fmtDate, fmtDateTime } from '../lib/format';
 import { useIsAdmin } from '../lib/hooks';
 import { useAuth } from '../lib/store';
 import Modal from '../components/Modal';
+import { CollapsibleSection } from '../components/Collapsible';
 import DataTable, { Column } from '../components/DataTable';
 import { ErrorBox, Field } from '../components/ui';
 
@@ -117,7 +118,8 @@ function EventModal({ ev, test, equipments, defaultEq, onClose }: {
 }
 
 /** Реестр событий лаборатории по тесту (и событий всего прибора) за период. */
-export function QcEventsRegistry({ test, events, loading, equipments, eq, eqName }: {
+export function QcEventsRegistry({ test, events, loading, equipments, eq, eqName, collapsed = false, onToggle }: {
+  collapsed?: boolean; onToggle?: () => void;
   test: string; events: MonitoringEvent[]; loading: boolean; equipments: [string, string][]; eq: string; eqName: (id: number) => string;
 }) {
   const qc = useQueryClient();
@@ -153,16 +155,13 @@ export function QcEventsRegistry({ test, events, loading, equipments, eq, eqName
     },
   ];
   return (
-    <section className="card p-4 grid gap-2">
-      <div className="flex items-center gap-3 flex-wrap">
-        <h2 className="text-[1.1429rem] font-semibold m-0">{t('qc.eventsTitle')}</h2>
-        <button className="btn-secondary ml-auto" disabled={!test} onClick={() => setModal({ ev: null })}><Plus className="icon-sm" />{t('qc.eventAdd')}</button>
-      </div>
+    <CollapsibleSection title={t('qc.eventsTitle')} collapsed={collapsed} onToggle={() => onToggle?.()}
+      actions={<button className="btn-secondary" disabled={!test} onClick={() => setModal({ ev: null })}><Plus className="icon-sm" />{t('qc.eventAdd')}</button>}>
       <p className="sub m-0">{t('qc.eventsHint')}</p>
       <ErrorBox error={del.error} />
       <DataTable tableId="qc.events" columns={cols} rows={rows} rowKey={(e) => e.id} loading={loading} empty={t('qc.eventsEmpty')} pageSize={20} />
       {modal && <EventModal ev={modal.ev} test={test} equipments={equipments} defaultEq={eq} onClose={() => setModal(null)} />}
-    </section>
+    </CollapsibleSection>
   );
 }
 
@@ -209,7 +208,9 @@ export function ReasonModal({ point, onClose }: { point: QcPoint; onClose: () =>
 }
 
 /** Таблица исключённых точек с причинами. */
-export function RemovedPointsTable({ points, loading, onEdit }: { points: QcPoint[]; loading: boolean; onEdit: (p: QcPoint) => void }) {
+export function RemovedPointsTable({ points, loading, onEdit, collapsed = false, onToggle }: {
+  points: QcPoint[]; loading: boolean; onEdit: (p: QcPoint) => void; collapsed?: boolean; onToggle?: () => void;
+}) {
   const rows = points.filter((p) => p.removed).reverse();
   const cols: Column<QcPoint>[] = [
     { key: 'date', title: t('qc.colDate'), render: (p) => fmtDateTime(p.measureDate), value: (p) => p.measureDay, filterType: 'date' },
@@ -226,10 +227,9 @@ export function RemovedPointsTable({ points, loading, onEdit }: { points: QcPoin
     { key: 'act', title: '', sortable: false, render: (p) => <button className="btn-icon" title={t('qc.reasonEdit')} onClick={() => onEdit(p)}><Pencil className="icon-sm" /></button> },
   ];
   return (
-    <section className="card p-4 grid gap-2">
-      <h2 className="text-[1.1429rem] font-semibold m-0">{t('qc.removedTitle')}</h2>
+    <CollapsibleSection title={t('qc.removedTitle')} collapsed={collapsed} onToggle={() => onToggle?.()}>
       <p className="sub m-0">{t('qc.removedHint')}</p>
       <DataTable tableId="qc.removed" columns={cols} rows={rows} rowKey={(p) => p.pointId} loading={loading} empty={t('qc.removedEmpty')} pageSize={20} />
-    </section>
+    </CollapsibleSection>
   );
 }

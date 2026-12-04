@@ -161,15 +161,19 @@ export default function MonitoringTree({ configs, groups, isAdmin, node, onNode,
         onClick={() => onOpen(c.id)}
         onKeyDown={(e) => { if (e.key === 'Enter') onOpen(c.id); }}
         title={isAdmin ? t('monitoring.treeDragTest') : undefined}
-        className={`group flex items-center gap-1.5 pl-7 pr-2 py-1 rounded-md cursor-pointer hover:bg-subtle ${move.isPending && move.variables?.id === c.id ? 'opacity-60' : ''}`}
+        className={`group flex items-start gap-1.5 pl-7 pr-2 py-1.5 rounded-md cursor-pointer hover:bg-subtle ${move.isPending && move.variables?.id === c.id ? 'opacity-60' : ''}`}
       >
-        {isAdmin && <GripVertical className="w-3.5 h-3.5 text-muted opacity-0 group-hover:opacity-100 shrink-0 cursor-grab" />}
-        <span className="min-w-0 flex-1 truncate">
-          <span className="font-medium">{c.name || c.testCode}</span>
-          {c.name && <span className="font-mono text-[0.8571rem] text-muted"> {c.testCode}</span>}
-          <span className="text-[0.8571rem] text-muted"> · {sub(c)}</span>
-        </span>
-        {!c.active && <span className="tag-muted shrink-0">{t('monitoring.inactive')}</span>}
+        {isAdmin && <GripVertical className="w-3.5 h-3.5 mt-[3px] text-muted opacity-0 group-hover:opacity-100 shrink-0 cursor-grab" />}
+        {/* Карточка: название переносится (до 2 строк), под ним — код теста и параметры серии */}
+        <div className="flex-1 min-w-0">
+          <div className="font-medium line-clamp-2 leading-snug break-words" title={c.name || c.testCode}>{c.name || c.testCode}</div>
+          <div className="flex items-center gap-1 mt-0.5 text-[0.75rem] text-muted flex-wrap">
+            {c.name && <span className="font-mono">{c.testCode}</span>}
+            {c.sex !== 'both' && <span className="tag-info py-0 px-1">{t(c.sex === 'M' ? 'monitoring.sexM' : 'monitoring.sexF')}</span>}
+            {c.equipmentId && <span className="tag-info py-0 px-1 break-words" title={t('monitoring.equipRestricted')}>⚙ {sub(c).split(' · ').slice(1).join(' · ')}</span>}
+            {!c.active && <span className="tag-muted py-0 px-1">{t('monitoring.inactive')}</span>}
+          </div>
+        </div>
       </div>
     </li>
   );
