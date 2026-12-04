@@ -608,6 +608,25 @@ z, violations, status}`. Если точек больше лимита, возв
 Ошибки: 400 `test_code_required`, `bad_date`, `bad_period`, `period_too_long`, `bad_equipment`, `bad_level`, `bad_json`, `bad_qc_rule`,
 `bad_qc_rule_level`; 404 `test_not_monitored` — тест не входит в мониторинг; 400 `qc_not_supported`.
 
+### Контроль качества в отчёте за период (Этап 13.4)
+
+| Метод | Доступ | Описание |
+|---|---|---|
+| GET /api/reports/{id}/qc | все | Блок КК отчёта: тест, период и прибор (если задан) берутся из отчёта; `item_id` — пункт отчёта (возрастная группа), с медианами пациентов которого сравнивается контроль (по умолчанию первый); `threshold_pct` — порог значимого расхождения, % (0;100], по умолчанию 2 |
+
+Ответ: `{testCode, monitored, from, to, equipmentId, thresholdPct, points, removedN, summary, days, lotChanges, comparison}`.
+`monitored=false` — тест не входит в мониторинг, данные КК не собираются (массивы пустые). `summary` — строки как в
+`GET /api/qc/summary`; `days` — итог прибор × день `{equipmentId, equipmentName, day, status, rules, levels, n}` для наложения
+на дневной тренд; `lotChanges` — смены серии контрольного материала `{equipmentId, equipmentName, day, levelRank, seriesId,
+seriesName, prevSeriesId, prevSeriesName}`; `comparison` — по прибору:
+`{equipmentId, equipmentName, qcN, qcBiasPct, qcMeanZ, qcRelPct, qcStatus, patientN, patientMedian, patientRelPct, verdict}`.
+`qcBiasPct` — среднее по уровням смещение от цели, %; `qcRelPct` — `qcBiasPct` минус среднее `qcBiasPct` по приборам с
+контролем (п.п., только при ≥2 таких приборах); `patientRelPct` — отклонение медианы пациентов прибора от общей медианы
+пункта, %. Вердикт: `confirmed` (оба смещения ≥ порога в одну сторону), `opposite` (в разные стороны), `patient_only`,
+`qc_only`, `none`, `no_qc`, `no_patients`, `single` (меньше двух приборов с данными). Наблюдения без прибора не сопоставляются.
+
+Ошибки: 400 `bad_id`, `bad_threshold`; 404 — отчёт не найден.
+
 ## Экспорт журнала для КВАНИТОРИГ
 
 ### Управление (только admin)

@@ -237,5 +237,8 @@ backend/
   migrations/00016_qc_collect_hour.sql  настройка qc_collect_hour (час задания collect_qc)
   internal/monitoring/qc_link.go     Этап 13.3: итог КК по прибору × дню, смены серии, повышение тревог, события qc_*
   internal/scheduler/daily.go        регламентные задания collect_monitoring / collect_qc, статус для «Обслуживание БД»
+  internal/monitoring/qc_report.go   Этап 13.4: блок КК отчёта, сравнение «контроль vs пациенты» по приборам (вердикты)
+  internal/monitoring/qc_report_test.go  тесты сравнения и вердиктов
+  frontend/src/pages/ReportQc.tsx    блок «Контроль качества» в отчёте: сводка, сравнение, смены серии, экспорт CSV
 mock-lis/qc.go                       имитация get_lis_qc_data: 2 уровня, смена лота каждые 28 дней, сдвиг прибора «BS800.»
 ```
