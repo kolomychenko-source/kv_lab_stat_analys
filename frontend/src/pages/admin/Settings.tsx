@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useBlocker } from 'react-router-dom';
 import { api } from '../../lib/api';
 import type { CheckResult, SettingItem } from '../../lib/types';
 import { t } from '../../i18n';
 import PasswordInput from '../../components/PasswordInput';
+import Tabs from '../../components/Tabs';
 import { CheckButton, CheckField, ErrorBox, Field, PageHeader } from '../../components/ui';
 import MonitoringSection from './MonitoringSection';
 import QcRulesSection from './QcRulesSection';
@@ -75,6 +77,16 @@ const SECTIONS: { id: string; defs: Def[]; check?: 'lis' | 'ldap' | 'stock' }[] 
   },
 ];
 
+type TabId = 'lis' | 'ldap' | 'analysis' | 'reagents' | 'system';
+
+const TABS: { key: TabId; sectionIds: string[] }[] = [
+  { key: 'lis', sectionIds: ['lis'] },
+  { key: 'ldap', sectionIds: ['ldap'] },
+  { key: 'analysis', sectionIds: ['analysis', 'qc_state'] },
+  { key: 'reagents', sectionIds: ['reagents'] },
+  { key: 'system', sectionIds: ['logging'] },
+];
+
 export default function Settings() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['settings'], queryFn: async () => (await api.get<SettingItem[]>('/admin/settings')).data ?? [] });
@@ -85,6 +97,37 @@ export default function Settings() {
   useEffect(() => {
     if (q.data) setForm(Object.fromEntries(q.data.map((s) => [s.key, s.value])));
   }, [q.data]);
+
+  const [tab, setTab] = useState<TabId>('lis');
+  const [qcDirty, setQcDirty] = useState(false);
+  const isDirty = useMemo(() => {
+    if (!q.data) return false;
+    return q.data.some((s) => (form[s.key] ?? '') !== (s.value ?? ''));
+  }, [form, q.data]);
+  const hasUnsaved = isDirty || qcDirty;
+
+  // Уход со страницы внутри приложения
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => hasUnsaved && currentLocation.pathname !== nextLocation.pathname);
+  useEffect(() => {
+    if (blocker.state === 'blocked') {
+      if (window.confirm(t('settings.unsavedConfirm'))) blocker.proceed();
+      else blocker.reset();
+    }
+  }, [blocker.state]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Закрытие/перезагрузка вкладки браузера
+  useEffect(() => {
+    if (!hasUnsaved) return;
+    const handler = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [hasUnsaved]);
+
+  const handleTabChange = (newTab: TabId) => {
+    if (newTab === tab) return;
+    if (hasUnsaved && !window.confirm(t('settings.unsavedConfirm'))) return;
+    setTab(newTab);
+  };
 
   const set = (k: string, v: string) => { setForm((f) => ({ ...f, [k]: v })); setSaved(false); };
 
@@ -138,9 +181,10 @@ export default function Settings() {
         actions={<button className="btn" disabled={save.isPending || q.isLoading} onClick={() => save.mutate()}><Save className="icon-sm" />{t('common.save')}</button>} />
       <ErrorBox error={q.error || save.error} />
       {saved && <div className="tag-ok inline-block mb-3">{t('settings.saved')}</div>}
+      <Tabs items={TABS.map((tb) => ({ key: tb.key, label: t(`settings.tab.${tb.key}`) }))} value={tab} onChange={handleTabChange} />
       {q.isLoading ? <div className="text-muted">{t('common.loading')}</div> : (
         <div className="grid gap-5">
-          {SECTIONS.map((s) => (
+          {SECTIONS.filter((s) => TABS.find((tb) => tb.key === tab)!.sectionIds.includes(s.id)).map((s) => (
             <section key={s.id} className="card p-5">
               <h2 className="text-[1.1429rem] font-semibold m-0 mb-1">{t(`settings.section.${s.id}`)}</h2>
               <p className="sub m-0 mb-4">{t(`settings.sectionHint.${s.id}`)}</p>
@@ -152,8 +196,8 @@ export default function Settings() {
               )}
             </section>
           ))}
-          <QcRulesSection />
-          <MonitoringSection />
+          {tab === 'analysis' && <QcRulesSection onDirty={setQcDirty} />}
+          {tab === 'system' && <MonitoringSection />}
         </div>
       )}
     </>

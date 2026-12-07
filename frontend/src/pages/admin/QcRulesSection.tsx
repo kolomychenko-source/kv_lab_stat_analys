@@ -7,16 +7,17 @@ import { t } from '../../i18n';
 import { ErrorBox } from '../../components/ui';
 
 /** Настройки → «Контроль качества»: включение правил Вестгарда и их уровень, с пояснением «?» у каждого правила. */
-export default function QcRulesSection() {
+export default function QcRulesSection({ onDirty }: { onDirty?: (dirty: boolean) => void }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['qc-rules'], queryFn: async () => (await api.get<QcRulesResponse>('/qc/rules')).data });
   const [rules, setRules] = useState<WestgardRule[]>([]);
   const [saved, setSaved] = useState(false);
-  useEffect(() => { if (q.data) setRules(q.data.rules); }, [q.data]);
+  useEffect(() => { if (q.data) { setRules(q.data.rules); onDirty?.(false); } }, [q.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const upd = (code: string, patch: Partial<WestgardRule>) => {
     setRules((rs) => rs.map((r) => (r.code === code ? { ...r, ...patch } : r)));
     setSaved(false);
+    onDirty?.(true);
   };
   const save = useMutation({
     mutationFn: async () => (await api.put<QcRulesResponse>('/qc/rules', { rules })).data,
@@ -25,6 +26,7 @@ export default function QcRulesSection() {
       qc.invalidateQueries({ queryKey: ['qc-points'] });
       qc.invalidateQueries({ queryKey: ['qc-summary'] });
       setSaved(true);
+      onDirty?.(false);
     },
   });
 

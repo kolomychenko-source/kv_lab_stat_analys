@@ -1760,5 +1760,11 @@
   "qc.seriesDateRange": "{start} — {end}",
   "qc.seriesDateFrom": "с {start}",
   "qc.seriesDateTo": "до {end}",
-  "qc.seriesTargetInfo": "Цель: {mean} ± {sd}"
+  "qc.seriesTargetInfo": "Цель: {mean} ± {sd}",
+  "settings.tab.analysis": "Анализ",
+  "settings.tab.ldap": "LDAP",
+  "settings.tab.lis": "ЛИС",
+  "settings.tab.reagents": "Реагенты",
+  "settings.tab.system": "Система",
+  "settings.unsavedConfirm": "Есть несохранённые изменения. Продолжить без сохранения?"
 }
