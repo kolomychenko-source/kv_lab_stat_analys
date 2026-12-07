@@ -356,6 +356,8 @@ export interface QcPoint {
   seriesName: string;
   seriesStart: string | null;
   seriesEnd: string | null;
+  /** Признак действующей серии из ЛИС (Active: 1 → true, 0 → false; null — старые записи до загрузки поля). */
+  seriesActive?: boolean | null;
   pointIndex: number;
   levelRank: number;
   qcMethod: string;

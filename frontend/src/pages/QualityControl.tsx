@@ -275,16 +275,33 @@ function SimpleValueChart(props: ChartProps & { title: ReactNode }) {
 /** Серия (контрольный материал) на приборе: уровни одного материала имеют разные seriesId, но общее название. */
 interface QcSeriesGroup {
   key: string; name: string; pts: QcPoint[]; lvls: number[];
-  start: string | null; end: string | null; open: boolean; noTarget: boolean;
+  start: string | null; end: string | null; archived: boolean; noTarget: boolean;
   /** Цель и SD по уровню — по последней точке уровня. */
   targets: { lvl: number; mean: number | null; sd: number | null }[];
 }
 const seriesKey = (p: QcPoint) => p.seriesName?.trim() || `#${p.seriesId}`;
 
-/** Группировка точек прибора по сериям; активные — незавершённые (seriesEnd = null), а если таких нет — с последней датой окончания. */
-function groupSeries(pts: QcPoint[]): { active: QcSeriesGroup[]; archived: QcSeriesGroup[] } {
-  const m = new Map<string, QcPoint[]>();
+/**
+ * Группировка точек прибора по материалам (сериям).
+ * Архивность определяется по полю Active (seriesActive) из ЛИС: 0 → архивная, 1 → действующая;
+ * SeriesEnd — дата последнего измерения в серии, для определения архивности не используется.
+ * Старые точки без поля Active (null) считаются действующими до повторной загрузки из ЛИС.
+ */
+function groupSeries(pts: QcPoint[], includeArchived: boolean): { groups: QcSeriesGroup[]; archivedCount: number } {
+  // Для каждого seriesId берём признак Active с самой свежей точки, где он заполнен
+  // (если серию перевели в архив позже, более ранние точки в БД могли ещё хранить true).
+  const seriesActiveById = new Map<number, boolean>();
   for (const p of pts) {
+    if (p.seriesActive != null) seriesActiveById.set(p.seriesId, p.seriesActive);
+  }
+  const isArchPt = (p: QcPoint) => seriesActiveById.get(p.seriesId) === false;
+  const archivedSeriesIds = new Set<number>();
+  for (const [sid, act] of seriesActiveById) {
+    if (!act) archivedSeriesIds.add(sid);
+  }
+  const filtered = includeArchived ? pts : pts.filter((p) => !isArchPt(p));
+  const m = new Map<string, QcPoint[]>();
+  for (const p of filtered) {
     const k = seriesKey(p);
     if (!m.has(k)) m.set(k, []);
     m.get(k)!.push(p);
@@ -292,11 +309,11 @@ function groupSeries(pts: QcPoint[]): { active: QcSeriesGroup[]; archived: QcSer
   const groups: QcSeriesGroup[] = [...m.entries()].map(([key, gp]) => {
     const lvls = [...new Set(gp.map((p) => p.levelRank))].sort((a, b) => a - b);
     const starts = gp.map((p) => p.seriesStart).filter((x): x is string => !!x).sort();
-    const open = gp.some((p) => !p.seriesEnd);
     const ends = gp.map((p) => p.seriesEnd).filter((x): x is string => !!x).sort();
+    const archived = gp.every(isArchPt);
     return {
       key, name: gp[0].seriesName?.trim() || String(gp[0].seriesId), pts: gp, lvls,
-      start: starts[0] ?? null, end: open ? null : (ends[ends.length - 1] ?? null), open,
+      start: starts[0] ?? null, end: ends[ends.length - 1] ?? null, archived,
       noTarget: gp.every((p) => p.targetMean == null),
       targets: lvls.map((l) => {
         const last = [...gp].reverse().find((p) => p.levelRank === l);
@@ -304,11 +321,11 @@ function groupSeries(pts: QcPoint[]): { active: QcSeriesGroup[]; archived: QcSer
       }),
     };
   });
-  const lastEnd = groups.reduce((a, g) => (g.end && g.end > a ? g.end : a), '');
-  const isActive = (g: QcSeriesGroup) => (groups.some((x) => x.open) ? g.open : g.end === lastEnd);
-  const byRecent = (a: QcSeriesGroup, b: QcSeriesGroup) =>
-    (b.pts[b.pts.length - 1]?.measureDate ?? '').localeCompare(a.pts[a.pts.length - 1]?.measureDate ?? '');
-  return { active: groups.filter(isActive).sort(byRecent), archived: groups.filter((g) => !isActive(g)).sort(byRecent) };
+  const byOrder = (a: QcSeriesGroup, b: QcSeriesGroup) => {
+    if (a.archived !== b.archived) return a.archived ? 1 : -1;
+    return (b.pts[b.pts.length - 1]?.measureDate ?? '').localeCompare(a.pts[a.pts.length - 1]?.measureDate ?? '');
+  };
+  return { groups: groups.sort(byOrder), archivedCount: archivedSeriesIds.size };
 }
 
 const seriesRange = (g: QcSeriesGroup) => {
@@ -539,13 +556,13 @@ export default function QualityControl() {
           </CollapsibleSection>
 
           {byEq.map(([k, pts]) => {
-            const { active, archived } = groupSeries(pts);
             const showArch = showArchived.has(k);
+            const { groups, archivedCount } = groupSeries(pts, showArch);
             const evs = (events.data ?? []).filter((e) => e.equipmentId == null || String(e.equipmentId) === k);
-            const block = (g: QcSeriesGroup, arch: boolean) => {
+            const block = (g: QcSeriesGroup) => {
               const sk = `${k}|${g.key}`;
               return (
-                <SeriesBlock key={sk} g={g} archived={arch} mode={seriesMode[sk] ?? mode} onMode={(m) => setSeriesMode((x) => ({ ...x, [sk]: m }))}
+                <SeriesBlock key={sk} g={g} archived={g.archived} mode={seriesMode[sk] ?? mode} onMode={(m) => setSeriesMode((x) => ({ ...x, [sk]: m }))}
                   hidden={new Set(hiddenLv[sk] ?? [])} onToggle={(l) => toggleLv(sk, l)}
                   showEvents={showEvents} onEvents={(v) => set('ev', v ? '' : '0')} evs={evs} from={from} to={to} levels={levels} onPick={setPicked} />
               );
@@ -553,13 +570,12 @@ export default function QualityControl() {
             return (
               <CollapsibleSection key={k} title={t('qc.chartTitle', { name: pts[0].equipmentName || k })}
                 collapsed={isCollapsed(`chart.${k}`)} onToggle={() => toggleBlock(`chart.${k}`)}
-                actions={archived.length > 0 ? (
+                actions={archivedCount > 0 ? (
                   <button type="button" className="btn-secondary btn-sm" aria-expanded={showArch} onClick={() => toggleArchived(k)}>
-                    {showArch ? t('qc.hideArchived') : t('qc.showArchived', { n: archived.length })}
+                    {showArch ? t('qc.hideArchived') : t('qc.showArchived', { n: archivedCount })}
                   </button>
                 ) : undefined}>
-                {active.map((g) => block(g, false))}
-                {showArch && archived.map((g) => block(g, true))}
+                {groups.length === 0 ? <div className="text-muted py-4 text-center">{t('qc.noData')}</div> : groups.map(block)}
                 <span className="text-[0.8571rem] text-muted">{t('qc.chartCount', { n: pts.filter((p) => !p.removed).length, removed: pts.filter((p) => p.removed).length })}</span>
               </CollapsibleSection>
             );
