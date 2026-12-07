@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { t } from '../i18n';
 import ErrorBoundary from './ErrorBoundary';
+import Modal from './Modal';
 import { useAuth } from '../lib/store';
 
 type Icon = ComponentType<{ className?: string }>;
@@ -60,6 +61,7 @@ export default function Layout() {
   const [collapsedS, setCollapsedS] = useStored('sidebar-collapsed', 'false', BOOL);
   const collapsed = collapsedS === 'true';
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
   useEffect(() => { document.documentElement.classList.toggle('dark', theme === 'dark'); }, [theme]);
   useEffect(() => { document.documentElement.style.setProperty('--font-size-base', `${font}px`); }, [font]);
@@ -125,7 +127,7 @@ export default function Layout() {
         )}
         <div className={`flex items-center gap-1 ${c ? 'flex-col' : 'mt-2 justify-between'}`}>
           <button type="button" className={c ? 'btn-icon' : 'btn-secondary btn-sm'} title={t('auth.logout')} aria-label={t('auth.logout')}
-            onClick={() => { logout(); nav('/login'); }}>
+            onClick={() => setShowLogoutConfirm(true)}>
             <LogOut className="icon-sm" />{!c && t('auth.logout')}
           </button>
           {!mobile && (
@@ -184,6 +186,17 @@ export default function Layout() {
           </div>
         </main>
       </div>
+      {showLogoutConfirm && (
+        <Modal title={t('auth.logoutConfirmTitle')} width="max-w-md" onClose={() => setShowLogoutConfirm(false)}
+          footer={<>
+            <button type="button" className="btn-secondary btn-sm" onClick={() => setShowLogoutConfirm(false)}>{t('common.cancel')}</button>
+            <button type="button" className="btn btn-sm" autoFocus onClick={() => { setShowLogoutConfirm(false); logout(); nav('/login'); }}>
+              <LogOut className="icon-sm" />{t('auth.logout')}
+            </button>
+          </>}>
+          <p>{t('auth.logoutConfirmText')}</p>
+        </Modal>
+      )}
     </div>
   );
 }

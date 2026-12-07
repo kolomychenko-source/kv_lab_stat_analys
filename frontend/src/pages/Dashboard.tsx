@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { RefreshCw } from 'lucide-react';
+import { Info, RefreshCw } from 'lucide-react';
 import { api } from '../lib/api';
 import { t } from '../i18n';
 import { fmt, fmtDateTime, isoDate } from '../lib/format';
@@ -22,6 +22,29 @@ const lightCls: Record<Light, string> = {
 };
 const lightDot: Record<Light, string> = { green: '🟢', yellow: '🟡', red: '🔴', grey: '⚪' };
 const reasonText = (r: string) => t(`dashboard.reason_${r}`);
+/** Наихудший статус: красный > жёлтый > зелёный > серый. */
+const worstLight = (lights: Light[]): Light => {
+  if (lights.includes('red')) return 'red';
+  if (lights.includes('yellow')) return 'yellow';
+  if (lights.includes('green')) return 'green';
+  return 'grey';
+};
+const lightBar: Record<Light, string> = { green: 'bg-success', yellow: 'bg-warning', red: 'bg-danger', grey: 'bg-line' };
+
+/** Цветная KPI-карточка счётчика светофора (цвет — всегда, независимо от значения). */
+function LightKpi({ light, label, value, help }: { light: Light; label: string; value: number; help: string }) {
+  return (
+    <div className={`relative overflow-hidden rounded-[12px] border p-4 pl-5 min-w-0 ${lightCls[light]}`}>
+      <span className={`absolute left-0 top-0 bottom-0 w-1.5 ${lightBar[light]}`} aria-hidden />
+      <div className="flex items-center gap-1 text-[0.9286rem] font-medium">
+        <span aria-hidden>{lightDot[light]}</span>
+        <span className="truncate">{label}</span>
+        <span title={help} aria-label={help} className="print-hide inline-flex shrink-0 cursor-help opacity-70 hover:opacity-100"><Info className="w-[14px] h-[14px]" /></span>
+      </div>
+      <div className="num">{value}</div>
+    </div>
+  );
+}
 
 /** Дата начала периода для перехода в «Контроль качества» (не меньше 7 дней — чтобы был виден контекст). */
 const qcFrom = (days: number) => isoDate(new Date(Date.now() - Math.max(days, 7) * 86400000));
@@ -43,14 +66,20 @@ export default function Dashboard() {
     if (eq) p.set('eq', String(eq));
     navigate(`/qc?${p}`);
   };
-  // Столбцы светофора — только приборы, по которым есть хотя бы одна непустая ячейка
-  const equipment = d?.equipment ?? [];
   const cellOf = useMemo(() => {
     const m = new Map<string, DashCell>();
     for (const x of d?.tests ?? []) for (const c of x.cells) m.set(`${x.testCode}|${c.equipmentId}`, c);
     return m;
   }, [d]);
   const u = d?.unconfirmed;
+  /** Карточки светофора: по анализатору — тесты, у которых есть ячейка по этому прибору. */
+  const byEquipment = useMemo(() => (d?.equipment ?? []).map((e) => {
+    const rows = (d?.tests ?? []).flatMap((x) => {
+      const c = cellOf.get(`${x.testCode}|${e.id}`);
+      return c ? [{ test: x, cell: c }] : [];
+    });
+    return { eq: e, rows, light: worstLight(rows.map((r) => r.cell.light)) };
+  }).filter((g) => g.rows.length > 0), [d, cellOf]);
 
   const cellTitle = (c: DashCell) => [
     `${c.equipmentName}: ${t(`dashboard.light_${c.light}`)}`,
@@ -121,10 +150,10 @@ export default function Dashboard() {
       {d && (
         <div className="grid gap-4">
           <div className="grid gap-3 grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
-            <Kpi label={t('dashboard.kpiRed')} value={lights.red ?? 0} tone={(lights.red ?? 0) > 0 ? 'bad' : undefined} help={t('dashboard.light_red_help')} />
-            <Kpi label={t('dashboard.kpiYellow')} value={lights.yellow ?? 0} tone={(lights.yellow ?? 0) > 0 ? 'warn' : undefined} help={t('dashboard.light_yellow_help')} />
-            <Kpi label={t('dashboard.kpiGreen')} value={lights.green ?? 0} tone="ok" help={t('dashboard.light_green_help')} />
-            <Kpi label={t('dashboard.kpiGrey')} value={lights.grey ?? 0} help={t('dashboard.light_grey_help')} />
+            <LightKpi light="red" label={t('dashboard.kpiRed')} value={lights.red ?? 0} help={t('dashboard.light_red_help')} />
+            <LightKpi light="yellow" label={t('dashboard.kpiYellow')} value={lights.yellow ?? 0} help={t('dashboard.light_yellow_help', { gap: d.maxGapHours })} />
+            <LightKpi light="green" label={t('dashboard.kpiGreen')} value={lights.green ?? 0} help={t('dashboard.light_green_help')} />
+            <LightKpi light="grey" label={t('dashboard.kpiGrey')} value={lights.grey ?? 0} help={t('dashboard.light_grey_help')} />
             <Kpi label={t('dashboard.kpiUnconfirmed')} value={u?.unconfirmed ?? 0} tone={(u?.unconfirmed ?? 0) > 0 ? 'bad' : 'ok'}
               unit={t('dashboard.kpiUnconfirmedUnit', { n: u?.results ?? 0, days })} help={t('dashboard.kpiUnconfirmedHelp', { gap: d.maxGapHours })} />
             <Kpi label={t('dashboard.kpiAlerts')} value={`${alerts?.counts.critical ?? 0} / ${alerts?.counts.warning ?? 0}`}
@@ -142,41 +171,35 @@ export default function Dashboard() {
 
           <CollapsibleSection title={t('dashboard.lightsTitle')} collapsed={isCollapsed('lights')} onToggle={() => toggle('lights')}>
             {d.tests.length === 0 ? <div className="text-muted">{t('dashboard.noTests')}</div> : (
-              <div className="overflow-auto max-h-[60vh]">
-                <table className="text-[0.9286rem] border-separate border-spacing-1">
-                  <thead>
-                    <tr>
-                      <th className="text-left font-medium text-muted px-2 sticky left-0 bg-[var(--color-surface)]">{t('dashboard.colTest')}</th>
-                      {equipment.map((e) => <th key={e.id} className="font-medium text-muted px-2 min-w-[110px]">{e.name || `id ${e.id}`}</th>)}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {d.tests.map((x) => (
-                      <tr key={x.testCode}>
-                        <td className="px-2 sticky left-0 bg-[var(--color-surface)]">
-                          <button type="button" className="text-left hover:underline" onClick={() => openQc(x.testCode)} title={t('dashboard.openQc')}>
-                            {lightDot[x.light]} <b>{x.testCode}</b> <span className="text-muted">{x.name}</span>
+              <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 items-start">
+                {byEquipment.map(({ eq, rows, light }) => (
+                  <div key={eq.id} className={`rounded-[12px] border overflow-hidden bg-[var(--color-surface)] ${lightCls[light].split(' ').find((c) => c.startsWith('border-'))}`}>
+                    <div className={`flex items-center gap-2 px-3 py-2 border-b ${lightCls[light]}`} title={t(`dashboard.light_${light}`)}>
+                      <span aria-hidden>{lightDot[light]}</span>
+                      <b className="truncate min-w-0 flex-1">{eq.name || `id ${eq.id}`}</b>
+                      <span className="text-[0.8571rem] shrink-0">{t('dashboard.equipTests', { n: rows.length })}</span>
+                    </div>
+                    <ul className="divide-y divide-line">
+                      {rows.map(({ test: x, cell: c }) => (
+                        <li key={x.testCode}>
+                          <button type="button" title={cellTitle(c)} onClick={() => openQc(x.testCode, c.equipmentId)}
+                            className="w-full flex items-start gap-2 px-3 py-1.5 text-left hover:bg-subtle">
+                            <span className={`mt-1.5 w-2.5 h-2.5 rounded-full shrink-0 ${lightBar[c.light]}`} aria-label={t(`dashboard.light_${c.light}`)} />
+                            <span className="min-w-0 flex-1">
+                              <span className="break-words"><b>{x.testCode}</b> <span className="text-muted">{x.name}</span></span>
+                              {x.qcAliases?.length > 0 && <span className="block text-[0.7857rem] text-muted">{t('dashboard.aliases', { codes: x.qcAliases.join(', ') })}</span>}
+                              {c.reasons.length > 0 && <span className={`block text-[0.7857rem] leading-tight ${lightCls[c.light].split(' ').find((k) => k.startsWith('text-'))}`}>{c.reasons.map(reasonText).join('; ')}</span>}
+                              {c.unconfirmed > 0 && <span className="block text-[0.7857rem] font-semibold text-danger">{t('dashboard.cellUnconfirmed', { n: c.unconfirmed })}</span>}
+                            </span>
+                            <span className="shrink-0 text-[0.8571rem] text-muted whitespace-nowrap">
+                              {c.hoursSinceQc != null ? t('dashboard.hoursAgo', { h: fmt(c.hoursSinceQc, c.hoursSinceQc < 10 ? 1 : 0) }) : t('dashboard.noQcShort')}
+                            </span>
                           </button>
-                          {x.qcAliases?.length > 0 && <div className="text-[0.8571rem] text-muted">{t('dashboard.aliases', { codes: x.qcAliases.join(', ') })}</div>}
-                        </td>
-                        {equipment.map((e) => {
-                          const c = cellOf.get(`${x.testCode}|${e.id}`);
-                          if (!c) return <td key={e.id} className="text-center text-muted">—</td>;
-                          return (
-                            <td key={e.id} className="p-0">
-                              <button type="button" title={cellTitle(c)} onClick={() => openQc(x.testCode, c.equipmentId)}
-                                className={`w-full rounded-md border px-2 py-1 text-left hover:opacity-80 ${lightCls[c.light]}`}>
-                                <div className="font-medium">{c.hoursSinceQc != null ? t('dashboard.hoursAgo', { h: fmt(c.hoursSinceQc, c.hoursSinceQc < 10 ? 1 : 0) }) : t('dashboard.noQcShort')}</div>
-                                {c.reasons.length > 0 && <div className="text-[0.7857rem] leading-tight">{c.reasons.map(reasonText).join('; ')}</div>}
-                                {c.unconfirmed > 0 && <div className="text-[0.7857rem] font-semibold">{t('dashboard.cellUnconfirmed', { n: c.unconfirmed })}</div>}
-                              </button>
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
               </div>
             )}
             <span className="field-hint">{t('dashboard.lightsHint')}</span>
@@ -206,6 +229,7 @@ export default function Dashboard() {
           </CollapsibleSection>
 
           <CollapsibleSection title={t('dashboard.alertsTitle', { n: alerts?.items.length ?? 0 })} collapsed={isCollapsed('alerts')} onToggle={() => toggle('alerts')}>
+            <div className="field-hint">{t('dashboard.pbrtqcHint')}</div>
             <DataTable tableId="dashboard.alerts" columns={alertCols} rows={alerts?.items ?? []} rowKey={(a) => a.id}
               empty={t('dashboard.alertsEmpty')} fill={false} maxHeight={320} onRowClick={(a) => navigate(`/monitoring?id=${a.configId}`)} />
           </CollapsibleSection>
