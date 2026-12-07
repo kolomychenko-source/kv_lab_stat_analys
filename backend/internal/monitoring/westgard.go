@@ -125,8 +125,10 @@ func sgn(z float64, lim float64) int {
 }
 
 // EvaluateWestgard применяет включённые правила к точкам (ожидается хронологический порядок).
-// Правила считаются по прибору; последовательности «внутри уровня» — по уровню и серии контроля, «по всем
-// уровням» — по прибору, со сбросом при смене серии любого уровня; «постановка» — прибор × календарный день.
+// Несколько контрольных материалов на тесте не смешиваются: правила считаются по материалу = прибор × название
+// серии (seriesName; уровни одного материала — разные seriesId с общим названием). Последовательности «внутри
+// уровня» — строго по паре seriesId × levelRank; «по всем уровням» — по материалу, со сбросом при смене серии
+// любого уровня; «постановка» — материал × календарный день.
 func EvaluateWestgard(pts []QCPoint, rules []WestgardRule) []QCPointEval {
 	on := map[string]string{}
 	for _, r := range rules {
@@ -169,19 +171,24 @@ func EvaluateWestgard(pts []QCPoint, rules []WestgardRule) []QCPointEval {
 		}
 		return pa.PointIndex < pb.PointIndex
 	})
-	byEq := map[int64][]int{}
-	eqs := []int64{}
+	// материал контроля: прибор × название серии
+	type matKey struct {
+		eq   int64
+		name string
+	}
+	byMat := map[matKey][]int{}
+	mats := []matKey{}
 	for _, i := range order {
-		e := pts[i].EquipmentID
-		if _, ok := byEq[e]; !ok {
-			eqs = append(eqs, e)
+		k := matKey{pts[i].EquipmentID, strings.TrimSpace(pts[i].SeriesName)}
+		if _, ok := byMat[k]; !ok {
+			mats = append(mats, k)
 		}
-		byEq[e] = append(byEq[e], i)
+		byMat[k] = append(byMat[k], i)
 	}
 	z := func(i int) float64 { return *zs[i] }
 
-	for _, e := range eqs {
-		seq := byEq[e]
+	for _, m := range mats {
+		seq := byMat[m]
 		// одиночные точки
 		for _, i := range seq {
 			if math.Abs(z(i)) > 3 {
@@ -220,7 +227,7 @@ func EvaluateWestgard(pts []QCPoint, rules []WestgardRule) []QCPointEval {
 			cur = append(cur, i)
 		}
 		applySeqRules(cur, z, mark, false)
-		// постановки: прибор × день
+		// постановки: материал × день
 		runs := map[string][]int{}
 		var days []string
 		for _, i := range seq {

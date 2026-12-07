@@ -1749,5 +1749,16 @@
   "auth.logoutConfirmTitle": "Выход из системы",
   "auth.logoutConfirmText": "Вы уверены, что хотите выйти из системы?",
   "dashboard.pbrtqcHint": "PBRTQC (Patient-Based Real-Time Quality Control) — метод мониторинга стабильности анализатора по результатам пациентов без специального контрольного материала. Система ежедневно вычисляет статистику (медиану), строит CUSUM и EWMA-диаграммы и выдаёт тревоги при систематическом смещении результатов.",
-  "dashboard.equipTests": "тестов: {n}"
+  "dashboard.equipTests": "тестов: {n}",
+  "qc.seriesArchive": "Архивная",
+  "qc.seriesActive": "Активная",
+  "qc.showArchived": "Показать архивные ({n})",
+  "qc.hideArchived": "Скрыть архивные",
+  "qc.seriesNoTarget": "Контроль без цели",
+  "qc.seriesNoTargetHint": "У точек серии не задано целевое значение: показываются только измеренные значения, без z-шкалы, линий цели и SD; правила Вестгарда для таких точек считаются только при наличии z-оценки из ЛИС",
+  "qc.seriesNoTargetLevel": "цель не задана",
+  "qc.seriesDateRange": "{start} — {end}",
+  "qc.seriesDateFrom": "с {start}",
+  "qc.seriesDateTo": "до {end}",
+  "qc.seriesTargetInfo": "Цель: {mean} ± {sd}"
 }

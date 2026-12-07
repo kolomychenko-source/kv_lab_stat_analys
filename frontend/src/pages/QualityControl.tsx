@@ -223,13 +223,13 @@ function removedZ(p: QcPoint): number | null {
 }
 
 /** График Леви-Дженнингса в единицах измерения для одного уровня: цель и ±2/±3 SD ступенькой (меняются со сменой серии). */
-function ValueChart({ pts, from, to, levels, events, onPick, title }: ChartProps & { title: ReactNode }) {
+function ValueChart({ pts, from, to, levels, events, onPick, title, bare }: ChartProps & { title: ReactNode; /** без линий цели и SD */ bare?: boolean }) {
   const data = pts.map((p) => {
     const m = p.targetMean, sd = p.targetSd;
-    const ok = m != null && sd != null;
+    const ok = !bare && m != null && sd != null;
     return {
       ...p, x: new Date(p.measureDate).getTime(), y: p.value,
-      m, p2: ok ? m! + 2 * sd! : null, m2: ok ? m! - 2 * sd! : null, p3: ok ? m! + 3 * sd! : null, m3: ok ? m! - 3 * sd! : null,
+      m: bare ? null : m, p2: ok ? m! + 2 * sd! : null, m2: ok ? m! - 2 * sd! : null, p3: ok ? m! + 3 * sd! : null, m3: ok ? m! - 3 * sd! : null,
     };
   });
   const [x0, x1] = xDomain(from, to);
@@ -248,11 +248,11 @@ function ValueChart({ pts, from, to, levels, events, onPick, title }: ChartProps
             <XAxis dataKey="x" type="number" scale="time" domain={z.xDom} allowDataOverflow tickFormatter={tickFmt(z.xDom)} fontSize={11} minTickGap={24} />
             <YAxis type="number" domain={z.yDom(['auto', 'auto'])} allowDataOverflow fontSize={11} />
             <Tooltip content={<QcTooltip levels={levels} />} cursor={{ strokeDasharray: '3 3' }} />
-            <Line dataKey="m" type="stepAfter" stroke={S.mean} dot={false} isAnimationActive={false} name={t('qc.lineTarget')} connectNulls />
-            <Line dataKey="p2" type="stepAfter" stroke={S.sd2} strokeDasharray="6 3" dot={false} isAnimationActive={false} name="±2 SD" connectNulls />
-            <Line dataKey="m2" type="stepAfter" stroke={S.sd2} strokeDasharray="6 3" dot={false} isAnimationActive={false} legendType="none" connectNulls />
-            <Line dataKey="p3" type="stepAfter" stroke={S.sd3} strokeDasharray="6 3" dot={false} isAnimationActive={false} name="±3 SD" connectNulls />
-            <Line dataKey="m3" type="stepAfter" stroke={S.sd3} strokeDasharray="6 3" dot={false} isAnimationActive={false} legendType="none" connectNulls />
+            {!bare && <Line dataKey="m" type="stepAfter" stroke={S.mean} dot={false} isAnimationActive={false} name={t('qc.lineTarget')} connectNulls />}
+            {!bare && <Line dataKey="p2" type="stepAfter" stroke={S.sd2} strokeDasharray="6 3" dot={false} isAnimationActive={false} name="±2 SD" connectNulls />}
+            {!bare && <Line dataKey="m2" type="stepAfter" stroke={S.sd2} strokeDasharray="6 3" dot={false} isAnimationActive={false} legendType="none" connectNulls />}
+            {!bare && <Line dataKey="p3" type="stepAfter" stroke={S.sd3} strokeDasharray="6 3" dot={false} isAnimationActive={false} name="±3 SD" connectNulls />}
+            {!bare && <Line dataKey="m3" type="stepAfter" stroke={S.sd3} strokeDasharray="6 3" dot={false} isAnimationActive={false} legendType="none" connectNulls />}
             {seriesChanges(pts).map((c) => (
               <ReferenceLine key={c.key} x={c.x} stroke={S.series} strokeDasharray="2 3"
                 label={{ value: c.label, position: c.position, dy: c.dy, fontSize: 10, fill: S.series }} />
@@ -267,19 +267,119 @@ function ValueChart({ pts, from, to, levels, events, onPick, title }: ChartProps
   );
 }
 
-/** Панель управления графиками в блоке прибора: шкала, уровни, события. */
+/** Контроль без цели: только значения уровня во времени, без z-шкалы и линий цели/SD. */
+function SimpleValueChart(props: ChartProps & { title: ReactNode }) {
+  return <ValueChart {...props} bare />;
+}
+
+/** Серия (контрольный материал) на приборе: уровни одного материала имеют разные seriesId, но общее название. */
+interface QcSeriesGroup {
+  key: string; name: string; pts: QcPoint[]; lvls: number[];
+  start: string | null; end: string | null; open: boolean; noTarget: boolean;
+  /** Цель и SD по уровню — по последней точке уровня. */
+  targets: { lvl: number; mean: number | null; sd: number | null }[];
+}
+const seriesKey = (p: QcPoint) => p.seriesName?.trim() || `#${p.seriesId}`;
+
+/** Группировка точек прибора по сериям; активные — незавершённые (seriesEnd = null), а если таких нет — с последней датой окончания. */
+function groupSeries(pts: QcPoint[]): { active: QcSeriesGroup[]; archived: QcSeriesGroup[] } {
+  const m = new Map<string, QcPoint[]>();
+  for (const p of pts) {
+    const k = seriesKey(p);
+    if (!m.has(k)) m.set(k, []);
+    m.get(k)!.push(p);
+  }
+  const groups: QcSeriesGroup[] = [...m.entries()].map(([key, gp]) => {
+    const lvls = [...new Set(gp.map((p) => p.levelRank))].sort((a, b) => a - b);
+    const starts = gp.map((p) => p.seriesStart).filter((x): x is string => !!x).sort();
+    const open = gp.some((p) => !p.seriesEnd);
+    const ends = gp.map((p) => p.seriesEnd).filter((x): x is string => !!x).sort();
+    return {
+      key, name: gp[0].seriesName?.trim() || String(gp[0].seriesId), pts: gp, lvls,
+      start: starts[0] ?? null, end: open ? null : (ends[ends.length - 1] ?? null), open,
+      noTarget: gp.every((p) => p.targetMean == null),
+      targets: lvls.map((l) => {
+        const last = [...gp].reverse().find((p) => p.levelRank === l);
+        return { lvl: l, mean: last?.targetMean ?? null, sd: last?.targetSd ?? null };
+      }),
+    };
+  });
+  const lastEnd = groups.reduce((a, g) => (g.end && g.end > a ? g.end : a), '');
+  const isActive = (g: QcSeriesGroup) => (groups.some((x) => x.open) ? g.open : g.end === lastEnd);
+  const byRecent = (a: QcSeriesGroup, b: QcSeriesGroup) =>
+    (b.pts[b.pts.length - 1]?.measureDate ?? '').localeCompare(a.pts[a.pts.length - 1]?.measureDate ?? '');
+  return { active: groups.filter(isActive).sort(byRecent), archived: groups.filter((g) => !isActive(g)).sort(byRecent) };
+}
+
+const seriesRange = (g: QcSeriesGroup) => {
+  const s = g.start ? fmtDate(g.start.slice(0, 10)) : '', e = g.end ? fmtDate(g.end.slice(0, 10)) : '';
+  if (s && e) return t('qc.seriesDateRange', { start: s, end: e });
+  if (s) return t('qc.seriesDateFrom', { start: s });
+  if (e) return t('qc.seriesDateTo', { end: e });
+  return '';
+};
+
+/** Блок одной серии: заголовок (название, даты, цели по уровням), панель и графики только по точкам серии. */
+function SeriesBlock({ g, archived, mode, onMode, hidden, onToggle, showEvents, onEvents, evs, from, to, levels, onPick }: {
+  g: QcSeriesGroup; archived: boolean; mode: 'z' | 'value'; onMode: (m: 'z' | 'value') => void; hidden: Set<number>; onToggle: (l: number) => void;
+  showEvents: boolean; onEvents: (v: boolean) => void; evs: MonitoringEvent[]; from: string; to: string;
+  levels: Record<string, string>; onPick: (p: QcPoint) => void;
+}) {
+  const vis = g.pts.filter((p) => !hidden.has(p.levelRank));
+  const shownEvs = showEvents ? evs : [];
+  const shownLvls = g.lvls.filter((l) => !hidden.has(l));
+  const range = seriesRange(g);
+  return (
+    <div className={`grid gap-2 rounded-[12px] border p-3 ${archived ? 'border-dashed border-line bg-subtle' : 'border-line'}`}>
+      <div className="flex items-center gap-2 flex-wrap">
+        <h3 className="font-semibold m-0 break-words">{g.name}</h3>
+        <span className={archived ? 'tag-muted' : 'tag-ok'}>{t(archived ? 'qc.seriesArchive' : 'qc.seriesActive')}</span>
+        {g.noTarget && <span className="tag-info" title={t('qc.seriesNoTargetHint')}>{t('qc.seriesNoTarget')}</span>}
+        {range && <span className="text-[0.8571rem] text-muted">{range}</span>}
+      </div>
+      {!g.noTarget && (
+        <div className="flex gap-x-4 gap-y-1 flex-wrap text-[0.8571rem]">
+          {g.targets.map((x) => (
+            <span key={x.lvl} className="inline-flex items-center gap-1.5">
+              <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: levelColor(x.lvl) }} />
+              {levelText(x.lvl)}: {x.mean == null ? <span className="text-muted">{t('qc.seriesNoTargetLevel')}</span>
+                : t('qc.seriesTargetInfo', { mean: fmt(x.mean, 4), sd: fmt(x.sd, 4) })}
+            </span>
+          ))}
+        </div>
+      )}
+      <ChartToolbar mode={g.noTarget ? undefined : mode} onMode={onMode} lvls={g.lvls} hidden={hidden} onToggle={onToggle}
+        showEvents={showEvents} onEvents={onEvents} eventsN={evs.length} />
+      {vis.length === 0 ? <div className="text-muted py-6 text-center">{t('qc.allLevelsHidden')}</div>
+        : g.noTarget ? shownLvls.map((l) => (
+          <SimpleValueChart key={l} title={<h4 className="font-semibold m-0">{levelText(l)}</h4>}
+            pts={g.pts.filter((p) => p.levelRank === l)} from={from} to={to} levels={levels} events={shownEvs} onPick={onPick} />
+        )) : mode === 'z'
+          ? <ZChart pts={vis} from={from} to={to} levels={levels} events={shownEvs} onPick={onPick} />
+          : shownLvls.map((l) => (
+            <ValueChart key={l} title={<h4 className="font-semibold m-0">{levelText(l)}</h4>}
+              pts={g.pts.filter((p) => p.levelRank === l)} from={from} to={to} levels={levels} events={shownEvs} onPick={onPick} />
+          ))}
+      <span className="text-[0.8571rem] text-muted">{t('qc.chartCount', { n: g.pts.filter((p) => !p.removed).length, removed: g.pts.filter((p) => p.removed).length })}</span>
+    </div>
+  );
+}
+
+/** Панель управления графиками серии: шкала (только при наличии цели), уровни, события. */
 function ChartToolbar({ mode, onMode, lvls, hidden, onToggle, showEvents, onEvents, eventsN }: {
-  mode: 'z' | 'value'; onMode: (m: 'z' | 'value') => void; lvls: number[]; hidden: Set<number>; onToggle: (l: number) => void;
+  mode?: 'z' | 'value'; onMode: (m: 'z' | 'value') => void; lvls: number[]; hidden: Set<number>; onToggle: (l: number) => void;
   showEvents: boolean; onEvents: (v: boolean) => void; eventsN: number;
 }) {
   return (
     <div className="flex items-center gap-3 flex-wrap">
-      <div className="inline-flex rounded-[9px] border border-line overflow-hidden" role="group" aria-label={t('qc.modeLabel')}>
-        {(['z', 'value'] as const).map((m) => (
-          <button key={m} type="button" className={`px-3 h-[30px] text-[0.9286rem] ${mode === m ? 'bg-primary-soft text-primary-strong font-medium' : 'text-muted'}`}
-            onClick={() => onMode(m)}>{t(`qc.mode_${m}`)}</button>
-        ))}
-      </div>
+      {mode && (
+        <div className="inline-flex rounded-[9px] border border-line overflow-hidden" role="group" aria-label={t('qc.modeLabel')}>
+          {(['z', 'value'] as const).map((m) => (
+            <button key={m} type="button" className={`px-3 h-[30px] text-[0.9286rem] ${mode === m ? 'bg-primary-soft text-primary-strong font-medium' : 'text-muted'}`}
+              onClick={() => onMode(m)}>{t(`qc.mode_${m}`)}</button>
+          ))}
+        </div>
+      )}
       <span className="text-[0.8571rem] text-muted">{t('qc.levelsLabel')}:</span>
       {lvls.map((l) => {
         const on = !hidden.has(l);
@@ -307,8 +407,15 @@ export default function QualityControl() {
   const eq = sp.get('eq') || '';
   const mode = sp.get('mode') === 'value' ? 'value' : 'z';
   const showEvents = sp.get('ev') !== '0';
-  const [hiddenLv, setHiddenLv] = useState<Set<number>>(new Set());
-  const toggleLv = (l: number) => setHiddenLv((h) => { const n = new Set(h); if (n.has(l)) n.delete(l); else n.add(l); return n; });
+  // Скрытые уровни и шкала — по серии (ключ «прибор|серия»); шкала по умолчанию — из адреса страницы
+  const [hiddenLv, setHiddenLv] = useState<Record<string, number[]>>({});
+  const toggleLv = (sk: string, l: number) => setHiddenLv((h) => {
+    const cur = h[sk] ?? [];
+    return { ...h, [sk]: cur.includes(l) ? cur.filter((x) => x !== l) : [...cur, l] };
+  });
+  const [seriesMode, setSeriesMode] = useState<Record<string, 'z' | 'value'>>({});
+  const [showArchived, setShowArchived] = useState<Set<string>>(new Set());
+  const toggleArchived = (k: string) => setShowArchived((h) => { const n = new Set(h); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const [picked, setPicked] = useState<QcPoint | null>(null);
   const [isCollapsed, toggleBlock] = useCollapsed('qc.collapsed');
 
@@ -432,21 +539,27 @@ export default function QualityControl() {
           </CollapsibleSection>
 
           {byEq.map(([k, pts]) => {
-            const lvls = [...new Set(pts.map((p) => p.levelRank))].sort((a, b) => a - b);
-            const vis = pts.filter((p) => !hiddenLv.has(p.levelRank));
+            const { active, archived } = groupSeries(pts);
+            const showArch = showArchived.has(k);
             const evs = (events.data ?? []).filter((e) => e.equipmentId == null || String(e.equipmentId) === k);
-            const shownEvs = showEvents ? evs : [];
+            const block = (g: QcSeriesGroup, arch: boolean) => {
+              const sk = `${k}|${g.key}`;
+              return (
+                <SeriesBlock key={sk} g={g} archived={arch} mode={seriesMode[sk] ?? mode} onMode={(m) => setSeriesMode((x) => ({ ...x, [sk]: m }))}
+                  hidden={new Set(hiddenLv[sk] ?? [])} onToggle={(l) => toggleLv(sk, l)}
+                  showEvents={showEvents} onEvents={(v) => set('ev', v ? '' : '0')} evs={evs} from={from} to={to} levels={levels} onPick={setPicked} />
+              );
+            };
             return (
               <CollapsibleSection key={k} title={t('qc.chartTitle', { name: pts[0].equipmentName || k })}
-                collapsed={isCollapsed(`chart.${k}`)} onToggle={() => toggleBlock(`chart.${k}`)}>
-                <ChartToolbar mode={mode} onMode={(m) => set('mode', m === 'z' ? '' : m)} lvls={lvls} hidden={hiddenLv} onToggle={toggleLv}
-                  showEvents={showEvents} onEvents={(v) => set('ev', v ? '' : '0')} eventsN={evs.length} />
-                {vis.length === 0 ? <div className="text-muted py-6 text-center">{t('qc.allLevelsHidden')}</div> : mode === 'z'
-                  ? <ZChart pts={vis} from={from} to={to} levels={levels} events={shownEvs} onPick={setPicked} />
-                  : lvls.filter((l) => !hiddenLv.has(l)).map((l) => (
-                    <ValueChart key={l} title={<h3 className="font-semibold m-0">{levelText(l)}</h3>}
-                      pts={pts.filter((p) => p.levelRank === l)} from={from} to={to} levels={levels} events={shownEvs} onPick={setPicked} />
-                  ))}
+                collapsed={isCollapsed(`chart.${k}`)} onToggle={() => toggleBlock(`chart.${k}`)}
+                actions={archived.length > 0 ? (
+                  <button type="button" className="btn-secondary btn-sm" aria-expanded={showArch} onClick={() => toggleArchived(k)}>
+                    {showArch ? t('qc.hideArchived') : t('qc.showArchived', { n: archived.length })}
+                  </button>
+                ) : undefined}>
+                {active.map((g) => block(g, false))}
+                {showArch && archived.map((g) => block(g, true))}
                 <span className="text-[0.8571rem] text-muted">{t('qc.chartCount', { n: pts.filter((p) => !p.removed).length, removed: pts.filter((p) => p.removed).length })}</span>
               </CollapsibleSection>
             );

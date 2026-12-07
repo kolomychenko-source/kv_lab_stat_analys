@@ -163,3 +163,27 @@ func TestSummarizeQCEval(t *testing.T) {
 		t.Fatalf("строка 2: %+v", rows[1].QCViolationInfo)
 	}
 }
+
+// Разные контрольные материалы (seriesName) на одном приборе не смешиваются в правилах по уровням и постановке.
+func TestWestgardMaterialsNotMixed(t *testing.T) {
+	a, b := wp(1, 1, 1, 10, 0, 2.1), wp(2, 1, 1, 20, 0, -2.2)
+	a.SeriesName, b.SeriesName = "QCP multi", "Контроль ХП"
+	b.LevelRank = 2
+	ev := EvaluateWestgard([]QCPoint{a, b}, allRules())
+	if hasRule(ev[0], "R-4s") || hasRule(ev[1], "R-4s") {
+		t.Fatalf("R-4s между материалами: %+v", ev)
+	}
+	// один материал, два уровня (разные seriesId, общее название) — R-4s срабатывает
+	b.SeriesName = "QCP multi"
+	ev = EvaluateWestgard([]QCPoint{a, b}, allRules())
+	if !hasRule(ev[0], "R-4s") || !hasRule(ev[1], "R-4s") {
+		t.Fatalf("R-4s внутри материала: %+v", ev)
+	}
+	// внутри уровня: разные seriesId одного уровня не образуют 2-2s
+	c, d := wp(3, 1, 1, 10, 0, 2.2), wp(4, 1, 1, 11, 1, 2.4)
+	c.SeriesName, d.SeriesName = "M", "M"
+	ev = EvaluateWestgard([]QCPoint{c, d}, allRules())
+	if hasRule(ev[1], "2-2s") {
+		t.Fatalf("2-2s через серии: %+v", ev)
+	}
+}
