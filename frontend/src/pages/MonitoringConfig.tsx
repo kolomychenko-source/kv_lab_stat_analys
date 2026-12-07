@@ -25,6 +25,8 @@ const inRange = (k: NumKey, s: string) => {
   const v = parseNum(s);
   return s.trim() !== '' && Number.isFinite(v) && v >= LIMITS[k][0] && v <= LIMITS[k][1] && (k !== 'minN' || Number.isInteger(v));
 };
+/** Коды алиасов QC из строки «код1, код2; код3» (без пустых и дублей). */
+const parseAliases = (s: string) => [...new Set(s.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean))];
 /** Список групп мониторинга (общий кэш для страницы и модалок). */
 export const useMonitoringGroups = () =>
   useQuery({ queryKey: ['monitoring-groups'], queryFn: async () => (await api.get<MonitoringGroup[]>('/monitoring/groups')).data ?? [] });
@@ -66,6 +68,8 @@ export default function MonitoringConfigModal({ config, onClose, onSaved }: {
   const [sex, setSex] = useState<MonitoringSex>(config?.sex ?? 'both');
   const [ageIds, setAgeIds] = useState<number[]>(config?.ageRangeIds ?? []);
   const [eq, setEq] = useState<EquipmentRef | null>(config?.equipmentId ? { id: config.equipmentId } : null);
+  // Алиасы контроля качества: коды тестов ЛИС, контрольные данные которых относятся к этому тесту
+  const [aliases, setAliases] = useState((config?.qcAliases ?? []).join(', '));
   const [vals, setVals] = useState<Record<NumKey, string>>({
     ewmaLambda: String(config?.ewmaLambda ?? 0.2),
     cusumK: String(config?.cusumK ?? 0.5),
@@ -148,7 +152,7 @@ export default function MonitoringConfigModal({ config, onClose, onSaved }: {
     setBatchErrors([]); setMultiIds([]);
     setMsg(copy ? t('monitoring.newFromCopyHint') : '');
     if (copy) return;
-    setName(''); setTestCode(''); setSex('both'); setAgeIds([]); setEq(null); setActive(true);
+    setName(''); setTestCode(''); setSex('both'); setAgeIds([]); setEq(null); setAliases(''); setActive(true);
     setVals({ ewmaLambda: '0.2', cusumK: '0.5', cusumH: '5', minN: '20' });
     setBlFrom(daysAgo(60)); setBlTo(daysAgo(1));
   };
@@ -156,7 +160,7 @@ export default function MonitoringConfigModal({ config, onClose, onSaved }: {
   const commonBody = () => ({
     groupId, sex, ageRangeIds: ageIds,
     ewmaLambda: parseNum(vals.ewmaLambda), cusumK: parseNum(vals.cusumK), cusumH: parseNum(vals.cusumH), minN: parseNum(vals.minN),
-    active, equipmentId: eq?.id ?? null,
+    active, equipmentId: eq?.id ?? null, qcAliases: parseAliases(aliases),
     baselineStart: null, baselineEnd: null, baselineTarget: null, baselineSigma: null,
   });
   const batch = useMutation({
@@ -194,7 +198,7 @@ export default function MonitoringConfigModal({ config, onClose, onSaved }: {
       const body = {
         name: name.trim(), groupId, testCode: testCode.trim(), sex, ageRangeIds: ageIds,
         ewmaLambda: parseNum(vals.ewmaLambda), cusumK: parseNum(vals.cusumK), cusumH: parseNum(vals.cusumH), minN: parseNum(vals.minN),
-        active, equipmentId: eq?.id ?? null,
+        active, equipmentId: eq?.id ?? null, qcAliases: parseAliases(aliases),
         // Базовая линия пересчитывается отдельной кнопкой — сохраняем текущие значения
         baselineStart: cur?.baselineStart ?? null, baselineEnd: cur?.baselineEnd ?? null,
         baselineTarget: cur?.baselineTarget ?? null, baselineSigma: cur?.baselineSigma ?? null,
@@ -313,6 +317,11 @@ export default function MonitoringConfigModal({ config, onClose, onSaved }: {
           </Field>
           <CheckField label={t('monitoring.active')} checked={active} disabled={!isAdmin} onChange={setActive} />
         </div>
+        <Field label={t('monitoring.qcAliases')} hint={parseAliases(aliases).length > 20
+          ? <span className="text-danger">{t('error.too_many_aliases')}</span> : t('monitoring.qcAliasesHint')}>
+          <input className="input font-mono" value={aliases} disabled={!isAdmin} maxLength={1000}
+            placeholder={t('monitoring.qcAliasesPlaceholder')} onChange={(e) => setAliases(e.target.value)} />
+        </Field>
 
         <div className="field">
           <span className="field-label">{t('monitoring.ageRanges')}</span>

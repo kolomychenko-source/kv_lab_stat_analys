@@ -314,6 +314,7 @@ export default function QualityControl() {
 
   const tests = useQuery({ queryKey: ['qc-tests'], queryFn: async () => (await api.get<QcTest[]>('/qc/tests')).data ?? [] });
   const test = sp.get('test') || tests.data?.[0]?.testCode || '';
+  const curAliases = tests.data?.find((x) => x.testCode === test)?.qcAliases ?? [];
   const rulesQ = useQuery({ queryKey: ['qc-rules'], queryFn: async () => (await api.get<QcRulesResponse>('/qc/rules')).data });
   const rules: WestgardRule[] = rulesQ.data?.rules ?? [];
   const levels = useMemo(() => Object.fromEntries(rules.map((r) => [r.code, r.level])), [rules]);
@@ -402,7 +403,8 @@ export default function QualityControl() {
         <div className="grid gap-4">
           <div className="card p-4">
             <div className="form-grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5">
-              <Field label={t('qc.test')} className="xl:col-span-2">
+              <Field label={t('qc.test')} className="xl:col-span-2"
+                hint={curAliases.length ? t('qc.aliasesHint', { codes: curAliases.join(', ') }) : undefined}>
                 <SearchableTestSelect value={test}
                   tests={(tests.data ?? []).map((x) => ({ code: x.testCode, name: x.name, suffix: x.points ? '' : t('qc.noPoints') }))}
                   onChange={(code) => { if (!code) return; const n = new URLSearchParams(sp); n.set('test', code); n.delete('eq'); setSp(n, { replace: true }); }} />

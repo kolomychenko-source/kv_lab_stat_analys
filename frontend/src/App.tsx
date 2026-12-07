@@ -17,6 +17,8 @@ import RIList from './pages/RIList';
 import RIDetail from './pages/RIDetail';
 import Monitoring from './pages/Monitoring';
 import QualityControl from './pages/QualityControl';
+import Dashboard from './pages/Dashboard';
+import Reagents from './pages/Reagents';
 import Logs from './pages/admin/Logs';
 import Statistics from './pages/admin/Statistics';
 import Settings from './pages/admin/Settings';
@@ -25,7 +27,7 @@ import Maintenance from './pages/admin/Maintenance';
 
 function AdminOnly({ children }: { children: JSX.Element }) {
   const user = useAuth((s) => s.user);
-  return user?.role === 'admin' ? children : <Navigate to="/reports" replace />;
+  return user?.role === 'admin' ? children : <Navigate to="/dashboard" replace />;
 }
 
 export default function App() {
@@ -53,8 +55,9 @@ export default function App() {
 
   return (
     <Routes>
-      <Route path="/login" element={<Navigate to="/reports" replace />} />
+      <Route path="/login" element={<Navigate to="/dashboard" replace />} />
       <Route element={<Layout />}>
+        <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/reports" element={<Reports />} />
         <Route path="/reports/:id" element={<ReportDetail />} />
         <Route path="/compare" element={<Compare />} />
@@ -64,6 +67,7 @@ export default function App() {
         <Route path="/ri/:id" element={<RIDetail />} />
         <Route path="/monitoring" element={<Monitoring />} />
         <Route path="/qc" element={<QualityControl />} />
+        <Route path="/reagents" element={<Reagents />} />
         <Route path="/tests" element={<Tests />} />
         <Route path="/age-ranges" element={<AgeRanges />} />
         <Route path="/admin/settings" element={<AdminOnly><Settings /></AdminOnly>} />
@@ -71,7 +75,7 @@ export default function App() {
         <Route path="/admin/logs" element={<AdminOnly><Logs /></AdminOnly>} />
         <Route path="/admin/stats" element={<AdminOnly><Statistics /></AdminOnly>} />
         <Route path="/admin/maintenance" element={<AdminOnly><Maintenance /></AdminOnly>} />
-        <Route path="*" element={<Navigate to="/reports" replace />} />
+        <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Route>
     </Routes>
   );

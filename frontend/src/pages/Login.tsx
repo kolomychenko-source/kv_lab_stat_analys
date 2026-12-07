@@ -22,7 +22,7 @@ export default function Login() {
     try {
       const r = await api.post<{ token: string; user: User }>('/auth/login', { username, password });
       setAuth(r.data.token, r.data.user);
-      nav('/reports');
+      nav('/dashboard');
     } catch (ex) { setErr(ex); } finally { setBusy(false); }
   };
 

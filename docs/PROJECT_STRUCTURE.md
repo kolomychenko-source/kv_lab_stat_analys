@@ -245,3 +245,27 @@ backend/
   frontend/src/pages/ReportQc.tsx    блок «Контроль качества» в отчёте: сводка, сравнение, смены серии, экспорт CSV
 mock-lis/qc.go                       имитация get_lis_qc_data: 2 уровня, смена лота каждые 28 дней, сдвиг прибора «BS800.»
 ```
+
+## Реагенты, дашборд, неподтверждённые результаты (Этап 14)
+
+```
+backend/
+  migrations/00018_reagents_dashboard.sql  qc_aliases, monitoring_raw_values.done_at, настройки qc_max_gap_hours / reagent_*,
+                                           таблицы reagent_udf_fields, reagent_lots, reagent_lot_photos
+  internal/reagents/reagents.go      регистрации вскрытия реагентов, UDF-атрибуты (проверка значений), фото, поиск предыдущего лота
+  internal/reagents/stock.go         запрос складской системы о предыдущем лоте (Bearer, таймаут 5 с, ошибка не блокирует)
+  internal/reagents/reagents_test.go тесты нормализации, UDF и проверки склада
+  internal/httpapi/reagents.go       /api/reagents*, предупреждения, автособытия reagent_lot/reagent_open, test-stock
+  internal/monitoring/dashboard.go   светофор тест × прибор, постановки КК (окно 2 ч), отбраковки, смены лотов,
+                                     результаты без подтверждения контролем (qc_rejected / lot_no_qc / no_qc_gap)
+  internal/monitoring/dashboard_test.go  тесты светофора и классификации результатов
+  internal/httpapi/dashboard.go      GET /api/dashboard (+ непросмотренные тревоги)
+  internal/lis/client.go             поле done_date / doneDate в values[]
+  internal/monitoring/collector.go   разбор done_date (форматы, часовой пояс сервиса) → done_at
+frontend/src/
+  pages/Dashboard.tsx                стартовая страница: светофор с переходом в /qc, неподтверждённые результаты, отбраковки, смены лотов, тревоги
+  pages/Reagents.tsx                 раздел «Реагенты»: список, регистрация с предпроверкой и складом, фото, справочник UDF
+  pages/MonitoringConfig.tsx         поле «Алиасы контроля качества»
+  pages/admin/Settings.tsx           секции «Состояние контроля» и «Реагенты и склад» (проверка соединения)
+mock-lis/main.go                     done_date в values[], GET /stock (имитация складской системы)
+```

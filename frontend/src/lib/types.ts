@@ -175,6 +175,8 @@ export interface MonitoringConfig {
   baselineSigma: number | null;
   active: boolean;
   equipmentId: number | null;
+  /** Алиасы контроля качества: коды тестов ЛИС, контрольные данные которых объединяются с этим тестом (≤20). */
+  qcAliases?: string[];
   /** Произвольные границы «мин–макс» графиков по полу (сохраняются в конфигурации). */
   chartLimits?: ChartLimits;
   createdBy: number | null;
@@ -206,6 +208,8 @@ export interface MonitoringRawValue {
   /** Анализатор результата; null — прибор в ЛИС не определён. */
   equipmentId?: number | null;
   equipmentName?: string;
+  /** Дата и время выполнения результата в ЛИС (done_date), если передано. */
+  doneAt?: string | null;
 }
 
 export interface MonitoringDailyStat {
@@ -340,6 +344,8 @@ export interface QcTest {
   groupId: number | null;
   points: number;
   lastMeasure: string | null;
+  /** Алиасы контроля качества из конфигураций мониторинга. */
+  qcAliases?: string[];
 }
 
 export interface QcPoint {
@@ -462,3 +468,43 @@ export interface ReportQc {
   lotChanges: QcLotChange[];
   comparison: QcCompareRow[];
 }
+
+// ---------- Дашборд (Этап 14) ----------
+export type Light = 'green' | 'yellow' | 'red' | 'grey';
+export type DashReason = 'no_qc_gap' | 'qc_rejected' | 'lot_no_qc' | 'qc_warning' | 'qc_overdue' | string;
+export interface DashCell {
+  equipmentId: number; equipmentName: string; light: Light; reasons: DashReason[];
+  lastQcAt: string | null; lastQcStatus?: string; lastQcRules: string[]; lastQcLevels: number[];
+  hoursSinceQc: number | null; lotChangedAt: string | null; results: number; unconfirmed: number;
+}
+export interface DashTest { testCode: string; name: string; qcAliases: string[]; light: Light; cells: DashCell[] }
+export interface DashReject { testCode: string; qcTestCode: string; equipmentId: number; equipmentName: string; at: string; rules: string[]; levels: number[]; resolved: boolean }
+export interface DashLotChange {
+  id: number; equipmentId: number; equipmentName: string; testCode: string; reagentName: string; lotNo: string; prevLotNo: string;
+  openedAt: string; needsQc: boolean; testsNoQc: string[];
+}
+export interface UnconfirmedRow {
+  testCode: string; name: string; equipmentId: number; equipmentName: string; results: number; unconfirmed: number;
+  noQcGap: number; qcRejected: number; lotNoQc: number; first: string | null; last: string | null;
+}
+export interface Dashboard {
+  generatedAt: string; days: number; since: string; maxGapHours: number;
+  equipment: { id: number; name: string }[]; tests: DashTest[]; lights: Partial<Record<Light, number>>;
+  rejects: DashReject[]; lotChanges: DashLotChange[];
+  unconfirmed: { results: number; unconfirmed: number; noDoneAt: number; byReason: Record<string, number>; rows: UnconfirmedRow[] };
+}
+export interface DashboardResponse { dashboard: Dashboard; alerts: { counts: { critical: number; warning: number }; items: MonitoringAlert[] } }
+
+// ---------- Реагенты (Этап 14) ----------
+export type UdfType = 'text' | 'number' | 'date' | 'bool' | 'select';
+export interface UdfField { id: number; code: string; label: string; fieldType: UdfType; options: string[]; required: boolean; sortOrder: number; active: boolean; createdAt?: string }
+export interface ReagentPhoto { id: number; lotId: number; mime: string; fileName: string; size: number; createdAt: string }
+export interface StockCheck { status: 'ok' | 'error' | 'disabled' | string; lot?: string; available: boolean; quantity: number; packages?: unknown; error?: string; checkedAt: string }
+export interface ReagentLot {
+  id: number; equipmentId: number; equipmentName: string; testCode: string | null; reagentName: string; manufacturerArticle: string;
+  lotNo: string; packageNo: string; expiryDate: string | null; openedAt: string; notes: string; udf: Record<string, unknown> | null;
+  prevLotNo: string | null; lotChanged: boolean; stockCheck: StockCheck | null; source: string; eventId: number | null;
+  createdBy: number | null; createdByName: string | null; createdAt: string; photos: ReagentPhoto[] | null;
+}
+export interface ReagentAnalysis { previous: ReagentLot | null; lotChanged: boolean; stockCheck: StockCheck | null; warnings: string[] }
+export interface ReagentCreateResult extends ReagentAnalysis { lot: ReagentLot }

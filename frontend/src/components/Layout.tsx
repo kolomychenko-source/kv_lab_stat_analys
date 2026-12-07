@@ -1,7 +1,7 @@
 import { useEffect, useState, type ComponentType } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Activity, BarChart3, CalendarClock, FileText, FlaskConical, GitCompare, LogOut, Menu, Moon, PanelLeftClose,
+  Activity, BarChart3, LayoutDashboard, TestTubes, CalendarClock, FileText, FlaskConical, GitCompare, LogOut, Menu, Moon, PanelLeftClose,
   PanelLeftOpen, Ruler, ScrollText, Settings, ShieldCheck, Sun, TrendingUp, Users, UsersRound, Wrench, X,
 } from 'lucide-react';
 import { t } from '../i18n';
@@ -66,6 +66,7 @@ export default function Layout() {
   useEffect(() => { setMobileOpen(false); }, [loc.pathname]);
 
   const main: Item[] = [
+    { to: '/dashboard', label: t('nav.dashboard'), icon: LayoutDashboard },
     { to: '/reports', label: t('nav.reports'), icon: FileText },
     { to: '/compare', label: t('nav.compare'), icon: GitCompare },
     { to: '/trend', label: t('nav.trend'), icon: TrendingUp },
@@ -73,6 +74,7 @@ export default function Layout() {
     { to: '/ri', label: t('nav.ri'), icon: Ruler },
     { to: '/monitoring', label: t('nav.monitoring'), icon: Activity },
     { to: '/qc', label: t('nav.qc'), icon: ShieldCheck },
+    { to: '/reagents', label: t('nav.reagents'), icon: TestTubes },
   ];
   const catalogs: Item[] = [
     { to: '/tests', label: t('nav.tests'), icon: FlaskConical },

@@ -15,7 +15,7 @@ const MASK = '*'.repeat(8);
 type Kind = 'text' | 'number' | 'bool' | 'secret' | 'select';
 interface Def { key: string; kind: Kind; mono?: boolean; step?: string; options?: string[] }
 
-const SECTIONS: { id: string; defs: Def[]; check?: 'lis' | 'ldap' }[] = [
+const SECTIONS: { id: string; defs: Def[]; check?: 'lis' | 'ldap' | 'stock' }[] = [
   {
     id: 'lis', check: 'lis', defs: [
       { key: 'lis_api_url', kind: 'text', mono: true },
@@ -52,6 +52,19 @@ const SECTIONS: { id: string; defs: Def[]; check?: 'lis' | 'ldap' }[] = [
     ],
   },
   {
+    id: 'qc_state', defs: [
+      { key: 'qc_max_gap_hours', kind: 'number' },
+    ],
+  },
+  {
+    id: 'reagents', check: 'stock', defs: [
+      { key: 'reagent_stock_check_enabled', kind: 'bool' },
+      { key: 'reagent_stock_check_url', kind: 'text', mono: true },
+      { key: 'reagent_stock_check_token', kind: 'secret' },
+      { key: 'reagent_photo_max_mb', kind: 'number' },
+    ],
+  },
+  {
     id: 'logging', defs: [
       { key: 'log_db_min_level', kind: 'select', options: ['debug', 'info', 'warning', 'error', 'critical'] },
       { key: 'log_retention_days', kind: 'number' },
@@ -82,7 +95,7 @@ export default function Settings() {
     onSuccess: (d) => { qc.setQueryData(['settings'], d); setSaved(true); },
   });
 
-  const check = (kind: 'lis' | 'ldap') => async () => (await api.post<CheckResult>(`/admin/settings/test-${kind}`, form)).data;
+  const check = (kind: 'lis' | 'ldap' | 'stock') => async () => (await api.post<CheckResult>(`/admin/settings/test-${kind}`, form)).data;
 
   const renderField = (d: Def) => {
     const v = form[d.key] ?? '';

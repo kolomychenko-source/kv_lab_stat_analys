@@ -24,7 +24,15 @@ api.interceptors.response.use(
 export function errText(e: unknown): string {
   const ax = e as AxiosError<{ error?: string }>;
   const code = ax?.response?.data?.error;
-  if (code) return t(`error.${code}`) === `error.${code}` ? code : t(`error.${code}`);
+  if (code) {
+    // Коды с параметром: «udf_required:<код поля>» → текст ошибки с полем
+    const i = code.indexOf(':');
+    if (i > 0) {
+      const base = code.slice(0, i);
+      if (t(`error.${base}`) !== `error.${base}`) return t(`error.${base}`, { field: code.slice(i + 1) });
+    }
+    return t(`error.${code}`) === `error.${code}` ? code : t(`error.${code}`);
+  }
   if (ax?.message) return ax.message;
   return t('error.unknown');
 }

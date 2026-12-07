@@ -292,6 +292,11 @@
 | `analysis_p_value` | Порог p-value для статзначимости (по умолчанию 0.01) |
 | `analysis_ewma_lambda` | Коэффициент EWMA λ (по умолчанию 0.2) |
 | `analysis_baseline_points` | Число точек базовой линии тренда (по умолчанию 4) |
+| `qc_max_gap_hours` | Максимальный интервал между постановками контроля, ч (по умолчанию 24; 1–720). Результаты после него не подтверждены контролем; ячейка светофора жёлтая |
+| `reagent_stock_check_enabled` | Включить запрос складской системы при смене лота реагента (`true|false`, по умолчанию `false`) |
+| `reagent_stock_check_url` | URL складской системы (контракт — раздел «Реагенты») |
+| `reagent_stock_check_token` | Bearer-токен складской системы (секрет) |
+| `reagent_photo_max_mb` | Максимальный размер фото упаковки, МБ (по умолчанию 5; 1–50) |
 
 ### POST /api/admin/settings/test-lis
 Проверить соединение с API ЛИС.
@@ -299,6 +304,11 @@
 **Ответ 200:** `{ "ok": true/false, "elapsedMs": N, "count": N, "error": "...", "qcChecked": bool, "qcOk": bool, "qcCount": N, "qcError": "..." }`
 
 Если задан `lis_test_code`, дополнительно проверяется метод `lis_qc_method` за последние 7 дней (`qc*`). Ошибка метода КК не делает основную проверку неуспешной.
+
+### POST /api/admin/settings/test-stock
+Проверить соединение со складской системой (тело — несохранённые значения формы, накладываются на сохранённые; выполняется запрос с `lot=connection-test`).
+
+**Ответ 200:** `{ "ok": true, "elapsedMs": N }` или `{ "ok": false, "error": "stock_url_not_set|stock_bad_url|stock_unavailable|stock_unauthorized|stock_http_error|stock_bad_response", "details": "..." }`
 
 ### POST /api/admin/settings/test-ldap
 Проверить соединение с LDAP.
@@ -429,13 +439,17 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
   "ewmaLambda": 0.2, "cusumK": 0.5, "cusumH": 5, "minN": 20,
   "baselineStart": "2026-10-01", "baselineEnd": "2026-10-31",
   "baselineTarget": 5.4, "baselineSigma": 0.12,
-  "active": true, "equipmentId": 15
+  "active": true, "equipmentId": 15,
+  "qcAliases": ["10-DP"]
 }
 ```
 Обязателен `testCode`; `name` — читаемое название (до 200 символов, в интерфейсе обязательно, показывается вместо кода);
 `groupId` — id группы мониторинга или `null`; `sex` — `M|F|both` (по умолчанию `both`); `ageRangeIds` — `null`/`[]` = все группы;
 `equipmentId` — числовой id прибора ЛИС (необязательный фильтр; пусто — серии по всем приборам). Поля `baseline*` устаревшие:
 принимаются и возвращаются для совместимости, в расчётах не используются (базовая линия хранится по сериям). Не указанные числовые параметры — значения по умолчанию.
+`qcAliases` — алиасы контроля качества: коды тестов ЛИС, контрольные данные которых относятся к тесту конфигурации (например, контроль
+ставится под другим кодом); до 20 кодов по 100 символов, пустые, дубли (без учёта регистра) и `testCode` удаляются. Данные контроля по алиасам собираются вместе с тестом и
+объединяются в `/api/qc`, на графиках мониторинга, в светофоре дашборда и при оценке результатов. Ошибки: 400 `too_many_aliases`, `too_long`.
 Ограничения: `0 < ewmaLambda ≤ 1`, `0 ≤ cusumK < 10`, `0 < cusumH < 100`, `1 ≤ minN ≤ 100000`, `baselineSigma > 0`.
 Ответ — объект конфигурации: те же поля + `id, createdBy, createdAt, updatedAt`.
 
@@ -491,8 +505,10 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 - `sex` — `M|F` (пусто/`both` — оба); `ageRangeId` — число или не указан/`all`/`0` — все;
 - не более 50 000 строк, новые даты сверху.
 
-Элемент: `{id, configId, statDate, sex, age, ageRangeId, equipmentId, equipmentName, value, refLow, refHigh, normStatus}` — референс и `normStatus`
-(`normal|high|low`) берутся из ЛИС как есть.
+Элемент: `{id, configId, statDate, sex, age, ageRangeId, equipmentId, equipmentName, value, refLow, refHigh, normStatus, doneAt}` — референс и `normStatus`
+(`normal|high|low`) берутся из ЛИС как есть. `doneAt` — дата и время выполнения результата из поля `done_date` (или `doneDate`) элемента
+`values[]` ответа ЛИС; `null`, если ЛИС его не передала. Форматы: RFC 3339, `YYYY-MM-DD HH:MM[:SS]`, `YYYY-MM-DDTHH:MM[:SS]`,
+`dd.MM.yyyy HH:mm[:ss]`; без часового пояса — время в часовом поясе сервиса. Используется для отметки результатов, не подтверждённых контролем (см. «Дашборд»).
 
 ### Тревоги
 - `GET /api/monitoring/alerts?configId=&from=&to=&ack=false&severity=critical,warning` — список (до 5000 записей).
@@ -639,6 +655,83 @@ seriesName, prevSeriesId, prevSeriesName}`; `comparison` — по прибору
 
 Ошибки: 400 `bad_id`, `bad_threshold`; 404 — отчёт не найден.
 
+## Дашборд (Этап 14)
+
+### GET /api/dashboard?days=7
+Стартовая страница: актуальное состояние контроля качества («сейчас») и лента событий за `days` дней (`1|7|14|30`, по умолчанию 7;
+иначе 400 `bad_days`). Права — все пользователи. Тесты — из активных конфигураций мониторинга (с алиасами QC); приборы — те, по
+которым за период есть контроль или результаты.
+
+Ответ: `{dashboard, alerts}`.
+- `dashboard`: `{generatedAt, days, since, maxGapHours, equipment:[{id,name}], tests, lights:{red,yellow,green,grey}, rejects, lotChanges, unconfirmed}`.
+- `tests[]`: `{testCode, name, qcAliases, light, cells}`; `light` теста — худший из ячеек. Ячейка (тест × прибор):
+  `{equipmentId, equipmentName, light, reasons, lastQcAt, lastQcStatus, lastQcRules, lastQcLevels, hoursSinceQc, lotChangedAt, results, unconfirmed}`.
+- Светофор ячейки: `red` — последняя постановка контроля отбракована (`qc_rejected`); `yellow` — последняя постановка с предупреждением
+  (`qc_warning`), с последней постановки прошло больше `qc_max_gap_hours` (`qc_overdue`), после смены лота реагента контроль не ставился
+  (`lot_no_qc`) или есть результаты, но контроля нет (`no_qc`); `green` — последняя постановка в норме и не просрочена; `grey` — нет ни
+  контроля, ни результатов. Постановка — точки контроля прибора в пределах 2 ч от первой точки (все уровни).
+- `rejects[]` — отбракованные постановки за период: `{testCode, qcTestCode, equipmentId, equipmentName, at, rules, levels, resolved}`;
+  `resolved=true` — после неё была постановка без отбраковки.
+- `lotChanges[]` — смены лота реагентов за период: `{id, equipmentId, equipmentName, testCode, reagentName, lotNo, prevLotNo, openedAt, needsQc, testsNoQc}`;
+  `needsQc=true` — после вскрытия по тестам `testsNoQc` контроль ещё не ставился (`testCode=null` — реагент общий для прибора).
+- `unconfirmed` — результаты пациентов, не подтверждённые контролем (по `doneAt`, за период):
+  `{results, unconfirmed, noDoneAt, byReason:{qc_rejected, lot_no_qc, no_qc_gap}, rows}`; строка — тест × прибор:
+  `{testCode, name, equipmentId, equipmentName, results, unconfirmed, noQcGap, qcRejected, lotNoQc, first, last}`.
+  Причины (у результата одна, по приоритету): `qc_rejected` — выполнен после отбракованной постановки до постановки без отбраковки
+  (не выполнены корректирующие действия); `lot_no_qc` — выполнен после смены лота реагента до первой постановки контроля;
+  `no_qc_gap` — с последней постановки прошло больше `qc_max_gap_hours` (или контроля не было вовсе). Результаты без `doneAt`
+  не оцениваются и считаются в `noDoneAt`.
+- `alerts` — непросмотренные тревоги PBRTQC за период: `{counts:{critical,warning,info}, items}` (элементы как в `/api/monitoring/alerts`).
+
+## Реагенты (Этап 14)
+
+Учёт вскрытия (постановки на прибор) упаковок реагентов. Права — все пользователи; удаление регистрации и фото — администратор или
+автор регистрации, справочник UDF — только администратор. Регистрация из мобильного приложения и внешних систем — те же эндпоинты
+с JWT, `source` = `mobile|api`.
+
+| Метод | Права | Описание |
+|---|---|---|
+| GET /api/reagents | все | Список: `equipment_id`, `test_code`, `lot` (подстрока), `from`, `to` (yyyy-MM-dd, по дате вскрытия), `limit`; новые сверху |
+| GET /api/reagents/check | все | Предпроверка без сохранения: `equipment_id`, `test_code`, `reagent_name`, `article`, `lot`, `expiry_date` → `{previous, lotChanged, stockCheck, warnings}` |
+| POST /api/reagents | все | Регистрация; ответ 201 `{lot, warnings, previous, stockCheck}` |
+| GET /api/reagents/{id} | все | Регистрация с фото (`photos:[{id, lotId, mime, fileName, size, createdAt}]`) |
+| DELETE /api/reagents/{id} | admin/автор | Удалить регистрацию, её фото и автособытие; `{ok:true}` |
+| POST /api/reagents/{id}/photos | admin/автор | Фото упаковки: multipart, поле `file`; jpeg/png/webp, не более `reagent_photo_max_mb`. Ответ 201 — фото |
+| GET /api/reagents/photos/{id} | все | Файл фото (с авторизацией) |
+| DELETE /api/reagents/photos/{id} | admin/автор | Удалить фото |
+| GET /api/reagents/udf-fields[?all=1] | все | Справочник UDF-атрибутов (`all=1` — с неактивными, только admin) |
+| POST /api/reagents/udf-fields, PUT /api/reagents/udf-fields/{id} | admin | `{code, label, fieldType, options, required, sortOrder, active}` |
+| DELETE /api/reagents/udf-fields/{id} | admin | Удалить описание атрибута (значения в регистрациях сохраняются) |
+
+Тело POST /api/reagents:
+```json
+{
+  "equipmentId": 67097919, "equipmentName": "Mindray BS800", "testCode": "10-D",
+  "reagentName": "Глюкоза GOD-PAP", "manufacturerArticle": "105-000", "lotNo": "L3", "packageNo": "PK-0012",
+  "expiryDate": "2027-06-30", "openedAt": "2026-12-07T14:03:00+03:00", "notes": "",
+  "udf": {"box_temp": "2-8"}, "source": "web"
+}
+```
+Обязательны `equipmentId`, `lotNo` и `reagentName` или `manufacturerArticle`. `testCode` пусто — реагент общий для прибора (все тесты);
+`openedAt` пусто — текущее время (в будущем — ошибка); `source` — `web|mobile|api` (по умолчанию `web`). UDF: `fieldType`
+`text|number|date|bool|select`; обязательный `bool` должен быть `true`; `code` — латиница, цифры, `_`.
+
+Предыдущая регистрация того же реагента — тот же прибор и тест, совпадает артикул (если указан), иначе название. Лот отличается —
+смена лота: событие `reagent_lot` на графиках мониторинга и КК (иначе `reagent_open`), учитывается в светофоре и при оценке результатов.
+`warnings`: `first_registration`, `lot_changed`, `prev_lot_in_stock` (на складе остались упаковки предыдущего лота — смена может
+быть необоснованной), `stock_check_error`, `expired`, `expiry_soon` (≤ 14 дней).
+
+**Проверка склада (необязательно).** При смене лота и `reagent_stock_check_enabled=true` бэкенд выполняет
+`GET {reagent_stock_check_url}?lot=<предыдущий лот>&article=<артикул>&reagentName=<название>&equipmentId=<id>` с заголовком
+`Authorization: Bearer <reagent_stock_check_token>`, таймаут 5 с. Ожидаемый ответ: `{"available": true, "quantity": 2, "packages": [{"packageNo": "PK-0010"}, {"packageNo": "PK-0011"}]}`
+(`packages` необязателен и сохраняется как есть — строки или объекты).
+Результат сохраняется в регистрации (`stockCheck: {status: ok|error|disabled, lot, available, quantity, packages, error, checkedAt}`);
+ошибка склада регистрацию не блокирует. Контракт предварительный — согласовать с реальной складской системой.
+
+Ошибки: 400 `equipment_required`, `lot_required`, `reagent_required`, `bad_date`, `opened_in_future`, `bad_source`, `too_long`,
+`udf_required:<код>`, `udf_bad_value:<код>`, `udf_code_label_required`, `udf_bad_code`, `udf_bad_type`, `udf_options_required`,
+`photo_required`, `photo_bad_type`, `bad_equipment`; 413 `photo_too_large`; 403 `forbidden`; 404 `not_found`; 409 `duplicate` (код UDF).
+
 ## Экспорт журнала для КВАНИТОРИГ
 
 ### Управление (только admin)
@@ -685,6 +778,9 @@ seriesName, prevSeriesId, prevSeriesName}`; `comparison` — по прибору
 | `qc_not_supported` | 400 | Источник данных не поддерживает контроль качества |
 | `bad_qc_rule` | 400 | Неизвестный код правила Вестгарда |
 | `bad_qc_rule_level` | 400 | Уровень правила не `warning`/`reject` |
+| `bad_days` | 400 | Период дашборда не 1/7/14/30 |
+| `too_many_aliases` | 400 | Больше 20 алиасов контроля качества |
+| `bad_qc_max_gap_hours` / `bad_reagent_photo_max_mb` | 400 | Настройка вне допустимого диапазона |
 | `internal_error` | 500 | Внутренняя ошибка сервера |
 
 ## Методы API ЛИС
@@ -719,7 +815,7 @@ TestCode, TestId, TestName, MeasureDate, MeasuredValue, TargetMean, TargetSD, Ta
 - `minValue`/`maxValue`/`avgValue`/`medianValue` — агрегаты
 - `normalCount`/`lowCount`/`highCount`/`noNormCount` — количество по статусам нормы
 - `byEquipment[]` — те же агрегаты по каждому анализатору: `{equipmentId (int64), equipment, count, minValue, maxValue, avgValue, medianValue, normalCount, lowCount, highCount, noNormCount}`. Прибор идентифицируется по `equipmentId`: например, «Mindray BS800» и «Mindray BS800.» — разные приборы с разными id
-- `values[]` — массив результатов: `{age, sex, requestDate, value, valueRaw, unit, normLow, normHigh, normStatus, equipment}`; `equipment` — название анализатора (id в значениях нет, сервис берёт его из `byEquipment` по названию; если одно название встречается у нескольких id, значение группируется по названию без id). `normLow`/`normHigh` могут отсутствовать
+- `values[]` — массив результатов: `{age, sex, requestDate, done_date, value, valueRaw, unit, normLow, normHigh, normStatus, equipment}`; `done_date` — дата и время выполнения результата (необязательно, добавляется в KVAPI; форматы — см. «Результаты пациентов»); `equipment` — название анализатора (id в значениях нет, сервис берёт его из `byEquipment` по названию; если одно название встречается у нескольких id, значение группируется по названию без id). `normLow`/`normHigh` могут отсутствовать
 
 Обратная совместимость: старый формат (поле `analyzer` вместо `equipment` в `values[]`, без `byEquipment`, `filterParams` строкой `TestCode=…&Sex=…`) по-прежнему разбирается — название анализатора берётся из `equipment`, а при его отсутствии из `analyzer`.
 
