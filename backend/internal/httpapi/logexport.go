@@ -208,6 +208,7 @@ var settingModules = []struct {
 	{"query_stats", "query_stats_", ""},
 	{"db_maintenance", "pg_stat_", ""},
 	{"qc", "qc_", ""},
+	{"reagents", "reagent_", "reagent_stock_check_enabled"},
 }
 
 var settingDescriptions = map[string]string{
@@ -244,6 +245,11 @@ var settingDescriptions = map[string]string{
 	"pg_stat_reset_daily":           "Ежедневный сброс pg_stat_statements",
 	"log_export_enabled":            "Экспорт журнала в КВАНИТОРИГ включён",
 	"log_export_token":              "Токен экспорта журнала (секрет)",
+	"qc_max_gap_hours":              "Максимальный интервал между постановками контроля, ч",
+	"reagent_stock_check_enabled":   "Проверка остатков предыдущего лота на складе включена",
+	"reagent_stock_check_url":       "Адрес API складской системы",
+	"reagent_stock_check_token":     "Токен API складской системы (секрет)",
+	"reagent_photo_max_mb":          "Максимальный размер фото реагента, МБ",
 }
 
 func (s *Server) settingsModules(ctx context.Context) []map[string]any {

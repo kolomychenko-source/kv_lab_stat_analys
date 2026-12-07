@@ -213,10 +213,13 @@ func (s *Server) qcCollect(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusNotFound, "test_not_monitored")
 			return
 		}
-		codes = []string{tc}
+		if codes, err = s.Monitoring.QCCodes(r.Context(), tc); err != nil {
+			monErr(w, err)
+			return
+		}
 	} else {
 		var err error
-		if codes, err = s.Monitoring.MonitoredTestCodes(r.Context(), false); err != nil {
+		if codes, err = s.Monitoring.QCCollectCodes(r.Context(), false); err != nil {
 			monErr(w, err)
 			return
 		}
@@ -243,7 +246,11 @@ func (s *Server) qcInitialLoad(uid int64, code string) {
 	go func() {
 		bg := applog.WithUser(context.Background(), &uid)
 		to := s.Monitoring.Yesterday().AddDate(0, 0, 1)
-		if _, err := s.Monitoring.CollectQC(bg, []string{code}, to.AddDate(0, 0, -monitoring.QCInitialDays), to); err != nil {
+		codes, err := s.Monitoring.QCCodes(bg, code)
+		if err != nil {
+			codes = []string{code}
+		}
+		if _, err := s.Monitoring.CollectQC(bg, codes, to.AddDate(0, 0, -monitoring.QCInitialDays), to); err != nil {
 			applog.Warn(monitoring.Module, "не удалось загрузить контроль качества для нового теста мониторинга", "test", code, "error", err.Error())
 		}
 	}()

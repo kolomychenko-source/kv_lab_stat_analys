@@ -71,7 +71,7 @@ func monErr(w http.ResponseWriter, err error) {
 	switch m := err.Error(); m {
 	case "test_code_required", "bad_sex", "bad_ewma_lambda", "bad_cusum_k", "bad_cusum_h", "bad_min_n", "bad_baseline_sigma",
 		"bad_date", "bad_period", "period_too_long", "bad_event_type", "bad_equipment", "too_long", "bad_source",
-		"group_name_required", "bad_group_order", "bad_chart_limits":
+		"group_name_required", "bad_group_order", "bad_chart_limits", "too_many_aliases":
 		writeErr(w, http.StatusBadRequest, m)
 		return
 	case "baseline_insufficient_data", "baseline_zero_sigma":
@@ -188,11 +188,28 @@ func (s *Server) monUpdateConfig(w http.ResponseWriter, r *http.Request) {
 		monErr(w, err)
 		return
 	}
+	old, err := s.Monitoring.Store().GetConfig(r.Context(), id)
+	if err != nil {
+		monErr(w, err)
+		return
+	}
 	if err := s.Monitoring.Store().UpdateConfig(r.Context(), id, in); err != nil {
 		monErr(w, err)
 		return
 	}
 	s.audit(r, "изменена конфигурация мониторинга", "id", id, "test", in.TestCode)
+	// новый тест или новые алиасы контроля — догружаем контроль за последние дни
+	newAlias := false
+	for _, a := range in.QCAliases {
+		found := false
+		for _, o := range old.QCAliases {
+			found = found || strings.EqualFold(a, o)
+		}
+		newAlias = newAlias || !found
+	}
+	if newAlias || !strings.EqualFold(old.TestCode, in.TestCode) {
+		s.qcInitialLoad(claims(r).UID, in.TestCode)
+	}
 	c, err := s.Monitoring.Store().GetConfig(r.Context(), id)
 	if err != nil {
 		monErr(w, err)

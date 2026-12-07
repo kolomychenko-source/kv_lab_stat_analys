@@ -20,6 +20,7 @@ import (
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/auth"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/maintenance"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/monitoring"
+	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/reagents"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/report"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/scheduler"
 	"github.com/kolomychenko-source/kv_lab_stat_analys/backend/internal/settings"
@@ -40,6 +41,8 @@ type Server struct {
 	StartedAt        time.Time
 	TZ               string // часовой пояс для группировки статистики по дням
 
+	reag *reagents.Store
+
 	handler http.Handler
 }
 
@@ -52,6 +55,7 @@ func (s *Server) Router() http.Handler {
 		s.StartedAt = time.Now()
 	}
 	if s.DB != nil {
+		s.reag = reagents.NewStore(s.DB)
 		go s.resetStaleRI()
 	}
 	r := chi.NewRouter()
@@ -101,6 +105,8 @@ func (s *Server) Router() http.Handler {
 
 		r.Mount("/api/monitoring", s.monitoringRouter())
 		r.Mount("/api/qc", s.qcRouter())
+		r.Mount("/api/reagents", s.reagentsRouter())
+		r.Get("/api/dashboard", s.dashboard)
 
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireAdmin)
@@ -125,6 +131,7 @@ func (s *Server) Router() http.Handler {
 			r.Put("/api/admin/settings", s.putSettings)
 			r.Post("/api/admin/settings/test-lis", s.testLIS)
 			r.Post("/api/admin/settings/test-ldap", s.testLDAP)
+			r.Post("/api/admin/settings/test-stock", s.testStock)
 
 			r.Get("/api/admin/users", s.listUsers)
 			r.Post("/api/admin/users", s.createUser)

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func get(t *testing.T, h http.Handler, url, key string) *httptest.ResponseRecorder {
@@ -118,5 +119,34 @@ func TestEquipmentCatalogAndFilter(t *testing.T) {
 	}
 	if r := unwrapStats(t, get(t, h, base+"&EquipmentId=167778411", "k").Body.Bytes()); r.Count != 0 {
 		t.Fatalf("прибор без результатов: %d", r.Count)
+	}
+}
+
+// done_date в каждом результате (время выполнения в пределах дня статистики) и заглушка склада.
+func TestDoneDateAndStock(t *testing.T) {
+	h := handler("")
+	u := "/api/v1/query?method=get_lis_test_stats_by_sex_age&TestCode=10-D&AgeFrom=18&AgeTo=99&DateFrom=16.11.2026&DateTo=16.11.2026"
+	st := unwrapStats(t, get(t, h, u, "k").Body.Bytes())
+	if len(st.Values) == 0 {
+		t.Fatal("нет значений")
+	}
+	for _, v := range st.Values {
+		d, err := time.Parse("2006-01-02T15:04:05", v.DoneDate)
+		if err != nil || d.Format("2006-01-02") != "2026-11-16" || d.Hour() < 7 || d.Hour() > 23 {
+			t.Fatalf("done_date %q: %v", v.DoneDate, err)
+		}
+	}
+	var s struct {
+		Available bool    `json:"available"`
+		Quantity  float64 `json:"quantity"`
+	}
+	if rec := get(t, h, "/stock?lot=L1-OLD", ""); rec.Code != 401 {
+		t.Fatalf("ожидался 401, получено %d", rec.Code)
+	}
+	if err := json.Unmarshal(get(t, h, "/stock?lot=L1-OLD", "k").Body.Bytes(), &s); err != nil || !s.Available || s.Quantity != 2 {
+		t.Fatalf("склад: %v %+v", err, s)
+	}
+	if err := json.Unmarshal(get(t, h, "/stock?lot=L2", "k").Body.Bytes(), &s); err != nil || s.Available {
+		t.Fatalf("склад: %v %+v", err, s)
 	}
 }

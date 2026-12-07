@@ -40,6 +40,17 @@ type Value struct {
 	Equipment *string `json:"equipment,omitempty"`
 	// Analyzer — название анализатора в старом формате KVAPI (оставлено для обратной совместимости).
 	Analyzer *string `json:"analyzer,omitempty"`
+	// DoneDate — дата и время выполнения результата (done_date; принимается и doneDate).
+	DoneDate      string `json:"done_date,omitempty"`
+	DoneDateCamel string `json:"doneDate,omitempty"`
+}
+
+// Done — дата и время выполнения результата как пришли из ЛИС ("" — не переданы).
+func (v Value) Done() string {
+	if v.DoneDate != "" {
+		return v.DoneDate
+	}
+	return v.DoneDateCamel
 }
 
 // Response — ответ метода get_lis_test_stats_by_sex_age.

@@ -60,7 +60,9 @@ func (s *Store) UpsertQCPoints(ctx context.Context, code string, pts []lis.QCPoi
 
 // QCFilter — выборка точек контроля.
 type QCFilter struct {
-	TestCode    string
+	TestCode string
+	// TestCodes — коды, точки которых выбираются (тест и его алиасы контроля); пусто — только TestCode.
+	TestCodes   []string
 	From, To    string // YYYY-MM-DD (день измерения), включительно
 	EquipmentID *int64
 	LevelRank   *int
@@ -70,8 +72,14 @@ type QCFilter struct {
 // ListQCPoints — точки контроля по фильтру в хронологическом порядке (включая исключённые оператором);
 // при превышении предела возвращаются самые свежие точки.
 func (s *Store) ListQCPoints(ctx context.Context, f QCFilter) ([]QCPoint, error) {
-	where := []string{"lower(test_code) = lower($1)"}
-	args := []any{f.TestCode}
+	codes := []string{}
+	for _, c := range append([]string{f.TestCode}, f.TestCodes...) {
+		if c = strings.ToLower(strings.TrimSpace(c)); c != "" {
+			codes = append(codes, c)
+		}
+	}
+	where := []string{"lower(test_code) = ANY($1)"}
+	args := []any{codes}
 	add := func(cond string, v any) {
 		args = append(args, v)
 		where = append(where, fmt.Sprintf(cond, len(args)))
@@ -174,15 +182,28 @@ func (s *Service) QCTests(ctx context.Context) ([]QCTest, error) {
 			if name == "" {
 				name = code
 			}
-			t := QCTest{TestCode: code, Name: name, ConfigIDs: []int{}, GroupID: c.GroupID}
-			if v, ok := st[k]; ok {
-				t.Points = v.Points
-				last := v.Last
-				t.LastMeasure = &last
-			}
+			t := QCTest{TestCode: code, Name: name, ConfigIDs: []int{}, GroupID: c.GroupID, QCAliases: []string{}}
 			out = append(out, t)
 		}
 		out[i].ConfigIDs = append(out[i].ConfigIDs, c.ID)
+		for _, a := range c.QCAliases {
+			if !containsFold(out[i].QCAliases, a) && !strings.EqualFold(a, code) {
+				out[i].QCAliases = append(out[i].QCAliases, a)
+			}
+		}
+	}
+	for i := range out {
+		for _, c := range append([]string{out[i].TestCode}, out[i].QCAliases...) {
+			v, ok := st[strings.ToLower(c)]
+			if !ok {
+				continue
+			}
+			out[i].Points += v.Points
+			if out[i].LastMeasure == nil || v.Last > *out[i].LastMeasure {
+				last := v.Last
+				out[i].LastMeasure = &last
+			}
+		}
 	}
 	return out, nil
 }
@@ -222,4 +243,13 @@ func NormalizeQCReason(reason, comment string) (string, string, error) {
 		return "", "", fmt.Errorf("comment_required")
 	}
 	return reason, comment, nil
+}
+
+func containsFold(a []string, s string) bool {
+	for _, x := range a {
+		if strings.EqualFold(x, s) {
+			return true
+		}
+	}
+	return false
 }

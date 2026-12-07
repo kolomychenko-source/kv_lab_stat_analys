@@ -78,9 +78,12 @@ type Config struct {
 	EquipmentID    *int64   `json:"equipmentId"`
 	// ChartLimits — сохранённые границы «мин–макс» графиков (сравнение анализаторов, карта медианы) по полу.
 	ChartLimits ChartLimits `json:"chartLimits"`
-	CreatedBy   *int64      `json:"createdBy"`
-	CreatedAt   time.Time   `json:"createdAt"`
-	UpdatedAt   time.Time   `json:"updatedAt"`
+	// QCAliases — коды тестов, данные контроля качества которых применяются к тесту конфигурации
+	// (дубли теста: глюкоза в сыворотке / в плазме — один контроль).
+	QCAliases []string  `json:"qcAliases"`
+	CreatedBy *int64    `json:"createdBy"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // HasBaseline — заданы ли μ0 и σ (> 0), без них CUSUM и тревоги EWMA/тренда не считаются.
@@ -195,6 +198,8 @@ type RawValue struct {
 	RefLow        *float64 `json:"refLow"`
 	RefHigh       *float64 `json:"refHigh"`
 	NormStatus    *string  `json:"normStatus"`
+	// DoneAt — дата и время выполнения результата (done_date из ЛИС), nil — не передано.
+	DoneAt *time.Time `json:"doneAt"`
 }
 
 // SeriesKey — ключ серии: пол (M/F) × возрастная группа (nil — все выбранные) × прибор (nil — сводно).

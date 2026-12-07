@@ -142,7 +142,11 @@ func (l *QCLink) Day(eq int64, day string) (QCDay, bool) {
 // QCLinkFor — итоги контроля теста за период [from; to] (YYYY-MM-DD; пусто — без ограничения) по всем приборам.
 // Для правил «подряд» и смены серии подгружается QCRulesLookbackDays дней до начала периода.
 func (s *Service) QCLinkFor(ctx context.Context, testCode, from, to string, rules []WestgardRule) (*QCLink, error) {
-	ev, err := s.EvaluatedQC(ctx, QCFilter{TestCode: testCode, From: from, To: to}, rules)
+	codes, err := s.QCCodes(ctx, testCode)
+	if err != nil {
+		return nil, err
+	}
+	ev, err := s.EvaluatedQC(ctx, QCFilter{TestCode: testCode, TestCodes: codes, From: from, To: to}, rules)
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +155,7 @@ func (s *Service) QCLinkFor(ctx context.Context, testCode, from, to string, rule
 		l.byDay[qcDayKey{d.EquipmentID, d.Day}] = d
 	}
 	// смена серии: нужна точка до периода, иначе первая серия периода неотличима от смены
-	lf := QCFilter{TestCode: testCode, From: from, To: to}
+	lf := QCFilter{TestCode: testCode, TestCodes: codes, From: from, To: to}
 	if from != "" {
 		lf.From = shiftDay(from, -QCRulesLookbackDays)
 	}

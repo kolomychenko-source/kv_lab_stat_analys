@@ -428,6 +428,13 @@ func containsStr(a []string, s string) bool {
 // EvaluatedQC — точки периода с правилами Вестгарда. Для правил «подряд» подгружаются QCRulesLookbackDays дней
 // до начала периода; в ответ попадают только точки периода.
 func (s *Service) EvaluatedQC(ctx context.Context, f QCFilter, rules []WestgardRule) ([]QCPointEval, error) {
+	if len(f.TestCodes) == 0 {
+		codes, err := s.QCCodes(ctx, f.TestCode)
+		if err != nil {
+			return nil, err
+		}
+		f.TestCodes = codes
+	}
 	lf := f
 	// уровень не фильтруем при оценке: правила внутри постановки и «по всем уровням» требуют всех уровней
 	lf.LevelRank = nil

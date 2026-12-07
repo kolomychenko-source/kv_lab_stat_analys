@@ -28,6 +28,7 @@ type obs struct {
 	normStatus *string
 	equipID    *int64 // прибор (nil — не удалось определить id)
 	equipName  string
+	doneAt     *time.Time // дата и время выполнения (done_date), nil — не передано
 }
 
 // recentEquipDays — сколько суток прибор считается «работающим»: если у него были точки за этот срок,
@@ -117,6 +118,7 @@ func (s *Service) fetchSex(ctx context.Context, cfg Config, from, to time.Time, 
 			o.normStatus = &ns
 		}
 		o.equipName = v.EquipmentName()
+		o.doneAt = ParseDoneAt(v.Done(), s.loc)
 		if cfg.EquipmentID != nil {
 			// ЛИС уже отфильтровала по прибору конфигурации
 			id := *cfg.EquipmentID
@@ -129,6 +131,35 @@ func (s *Service) fetchSex(ctx context.Context, cfg Config, from, to time.Time, 
 	ev.Rows = len(out)
 	applog.RecordQuery(ev)
 	return out, nil
+}
+
+// doneLayouts — форматы done_date (без зоны — время в часовом поясе сервиса).
+var doneLayouts = []string{time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02 15:04:05", "2006-01-02T15:04",
+	"2006-01-02 15:04", "02.01.2006 15:04:05", "02.01.2006 15:04"}
+
+// ParseDoneAt разбирает дату и время выполнения результата; пусто/неизвестный формат — nil.
+func ParseDoneAt(s string, loc *time.Location) *time.Time {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	if loc == nil {
+		loc = time.UTC
+	}
+	for _, l := range doneLayouts {
+		var t time.Time
+		var err error
+		if l == time.RFC3339Nano {
+			t, err = time.Parse(l, s)
+		} else {
+			t, err = time.ParseInLocation(l, s, loc)
+		}
+		if err == nil {
+			t = t.UTC()
+			return &t
+		}
+	}
+	return nil
 }
 
 func finite(p *float64) *float64 {
@@ -298,7 +329,7 @@ func groupValues(cfg Config, ranges []AgeRange, vals []obs) (all []float64, byRa
 		}
 		all = append(all, v.value)
 		raw = append(raw, RawValue{ConfigID: cfg.ID, StatDate: v.date, Sex: v.sex, Age: v.age, AgeRangeID: first,
-			EquipmentID: v.equipID, EquipmentName: v.equipName,
+			EquipmentID: v.equipID, EquipmentName: v.equipName, DoneAt: v.doneAt,
 			Value: v.value, RefLow: v.refLow, RefHigh: v.refHigh, NormStatus: v.normStatus})
 	}
 	return all, byRange, raw

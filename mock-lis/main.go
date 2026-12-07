@@ -60,6 +60,7 @@ type value struct {
 	NormHigh    *float64 `json:"normHigh"`
 	NormStatus  string   `json:"normStatus"`
 	Equipment   string   `json:"equipment"` // как в KVAPI: название анализатора (прибора)
+	DoneDate    string   `json:"done_date"` // дата и время выполнения результата
 }
 
 // equipmentStats — элемент byEquipment (агрегаты по анализатору), как в KVAPI.
@@ -233,8 +234,11 @@ func dayValues(t *testDef, day time.Time) []value {
 			status = "high"
 		}
 		raw := " " + strings.Replace(strconv.FormatFloat(v, 'f', t.Decimals, 64), ".", ",", 1)
+		// время выполнения: равномерно 07:00–23:00
+		done := day.Add(7*time.Hour + time.Duration(i*16*3600/max(n, 1))*time.Second)
 		out = append(out, value{Age: age, Sex: sex, RequestDate: day.Format("2006-01-02"), Value: v, ValueRaw: raw,
-			Unit: t.Unit, NormLow: &lo, NormHigh: &hi, NormStatus: status, Equipment: eq.Name})
+			Unit: t.Unit, NormLow: &lo, NormHigh: &hi, NormStatus: status, Equipment: eq.Name,
+			DoneDate: done.Format("2006-01-02T15:04:05")})
 	}
 	return out
 }
@@ -327,6 +331,23 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 func handler(apiKey string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]string{"status": "ok"}) })
+	// Заглушка складской системы КВАЛИТИ (проверка остатков предыдущего лота реагента):
+	// GET /stock?lot=&article=&equipmentId= → {"available":bool,"quantity":n,"packages":[...]}.
+	// Лоты, оканчивающиеся на «-OLD», считаются оставшимися на складе.
+	mux.HandleFunc("/stock", func(w http.ResponseWriter, r *http.Request) {
+		auth := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		if auth == "" || (apiKey != "" && auth != apiKey) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+			return
+		}
+		lot := strings.TrimSpace(r.URL.Query().Get("lot"))
+		if strings.HasSuffix(strings.ToUpper(lot), "-OLD") {
+			writeJSON(w, 200, map[string]any{"available": true, "quantity": 2,
+				"packages": []map[string]string{{"packageNo": lot + "-P1"}, {"packageNo": lot + "-P2"}}})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"available": false, "quantity": 0, "packages": []any{}})
+	})
 	mux.HandleFunc("/api/v1/query", func(w http.ResponseWriter, r *http.Request) {
 		auth := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 		if auth == "" || (apiKey != "" && auth != apiKey) {

@@ -45,6 +45,14 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	for k, lim := range map[string][2]int{"qc_max_gap_hours": {1, 720}, "reagent_photo_max_mb": {1, 50}} {
+		if v, ok := in[k]; ok {
+			if n, err := strconv.Atoi(strings.TrimSpace(v)); err != nil || n < lim[0] || n > lim[1] {
+				writeErr(w, http.StatusBadRequest, "bad_"+k)
+				return
+			}
+		}
+	}
 	if err := s.Settings.Update(r.Context(), in); err != nil {
 		if strings.HasPrefix(err.Error(), "unknown_setting") {
 			writeErr(w, http.StatusBadRequest, "unknown_setting")
@@ -151,7 +159,7 @@ type userIn struct {
 
 func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.DB.Query(r.Context(), `SELECT id, username, display_name, email, auth_source, role, is_active, is_protected, last_login_at, created_at
-		FROM users ORDER BY lower(username)`)
+                FROM users ORDER BY lower(username)`)
 	if err != nil {
 		dbErr(w, err)
 		return
@@ -219,7 +227,7 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 	}
 	var id int64
 	err := s.DB.QueryRow(r.Context(), `INSERT INTO users (username, display_name, email, auth_source, password_hash, role, is_active)
-		VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, in.Username, in.DisplayName, in.Email, in.AuthSource, hash, in.Role, active).Scan(&id)
+                VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, in.Username, in.DisplayName, in.Email, in.AuthSource, hash, in.Role, active).Scan(&id)
 	if err != nil {
 		dbErr(w, err)
 		return

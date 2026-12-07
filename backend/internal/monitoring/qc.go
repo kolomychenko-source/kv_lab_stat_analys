@@ -73,6 +73,8 @@ type QCTest struct {
 	GroupID     *int    `json:"groupId"`
 	Points      int     `json:"points"`
 	LastMeasure *string `json:"lastMeasure"`
+	// QCAliases — коды тестов, контроль которых применяется к этому тесту (из конфигураций мониторинга).
+	QCAliases []string `json:"qcAliases"`
 }
 
 // QCSummaryRow — сводка прибор × уровень за период (исключённые точки в расчёт не входят).
@@ -118,6 +120,45 @@ func (s *Service) MonitoredTestCodes(ctx context.Context, onlyActive bool) ([]st
 		if code != "" && !seen[strings.ToLower(code)] {
 			seen[strings.ToLower(code)] = true
 			out = append(out, code)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// QCCodes — коды, данные контроля которых относятся к тесту: сам тест и алиасы из всех его конфигураций.
+func (s *Service) QCCodes(ctx context.Context, code string) ([]string, error) {
+	code = strings.TrimSpace(code)
+	cfgs, err := s.store.ListConfigs(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{code}
+	for _, c := range cfgs {
+		if !strings.EqualFold(strings.TrimSpace(c.TestCode), code) {
+			continue
+		}
+		for _, a := range c.QCAliases {
+			if !containsFold(out, a) {
+				out = append(out, a)
+			}
+		}
+	}
+	return out, nil
+}
+
+// QCCollectCodes — коды для загрузки контроля: тесты мониторинга и их алиасы контроля.
+func (s *Service) QCCollectCodes(ctx context.Context, onlyActive bool) ([]string, error) {
+	cfgs, err := s.store.ListConfigs(ctx, onlyActive)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, c := range cfgs {
+		for _, code := range append([]string{c.TestCode}, c.QCAliases...) {
+			if code = strings.TrimSpace(code); code != "" && !containsFold(out, code) {
+				out = append(out, code)
+			}
 		}
 	}
 	sort.Strings(out)
@@ -209,7 +250,7 @@ func checkQCMethod(code string, pts []lis.QCPoint) {
 // CollectQCDaily — ежедневная дозагрузка контроля по активным тестам мониторинга за последние QCWindowDays дней
 // (включая сегодня).
 func (s *Service) CollectQCDaily(ctx context.Context) (QCCollectResult, error) {
-	codes, err := s.MonitoredTestCodes(ctx, true)
+	codes, err := s.QCCollectCodes(ctx, true)
 	if err != nil || len(codes) == 0 {
 		return QCCollectResult{}, err
 	}

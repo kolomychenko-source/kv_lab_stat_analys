@@ -32,13 +32,16 @@ func notFound(err error) error {
 
 const configCols = `id, name, group_id, test_code, sex, age_range_ids, ewma_lambda::float8, cusum_k::float8, cusum_h::float8, min_n,
 	to_char(baseline_start,'YYYY-MM-DD'), to_char(baseline_end,'YYYY-MM-DD'), baseline_target::float8, baseline_sigma::float8,
-	active, equipment_id, created_by, created_at, updated_at, chart_limits`
+	active, equipment_id, created_by, created_at, updated_at, chart_limits, qc_aliases`
 
 func scanConfig(r pgx.Row) (*Config, error) {
 	var c Config
 	err := r.Scan(&c.ID, &c.Name, &c.GroupID, &c.TestCode, &c.Sex, &c.AgeRangeIDs, &c.EWMALambda, &c.CUSUMk, &c.CUSUMh, &c.MinN,
 		&c.BaselineStart, &c.BaselineEnd, &c.BaselineTarget, &c.BaselineSigma,
-		&c.Active, &c.EquipmentID, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt, &c.ChartLimits)
+		&c.Active, &c.EquipmentID, &c.CreatedBy, &c.CreatedAt, &c.UpdatedAt, &c.ChartLimits, &c.QCAliases)
+	if c.QCAliases == nil {
+		c.QCAliases = []string{}
+	}
 	if c.AgeRangeIDs == nil {
 		c.AgeRangeIDs = []int64{}
 	}
@@ -89,6 +92,7 @@ type ConfigInput struct {
 	BaselineSigma  *float64 `json:"baselineSigma"`
 	Active         *bool    `json:"active"`
 	EquipmentID    *int64   `json:"equipmentId"`
+	QCAliases      []string `json:"qcAliases"`
 }
 
 // Normalize проверяет и дополняет значения по умолчанию. Ошибка — машинный код.
@@ -164,31 +168,68 @@ func (in *ConfigInput) Normalize() error {
 	if in.AgeRangeIDs == nil {
 		in.AgeRangeIDs = []int64{}
 	}
+	al, err := NormalizeQCAliases(in.TestCode, in.QCAliases)
+	if err != nil {
+		return err
+	}
+	in.QCAliases = al
 	return nil
+}
+
+// MaxQCAliases — предел числа алиасов контроля в конфигурации.
+const MaxQCAliases = 20
+
+// NormalizeQCAliases — алиасы без пустых, дублей (без учёта регистра) и собственного кода теста.
+func NormalizeQCAliases(own string, in []string) ([]string, error) {
+	out := []string{}
+	seen := map[string]bool{strings.ToLower(strings.TrimSpace(own)): true}
+	for _, a := range in {
+		a = strings.TrimSpace(a)
+		k := strings.ToLower(a)
+		if a == "" || seen[k] {
+			continue
+		}
+		if len([]rune(a)) > 100 {
+			return nil, errors.New("too_long")
+		}
+		seen[k] = true
+		out = append(out, a)
+	}
+	if len(out) > MaxQCAliases {
+		return nil, errors.New("too_many_aliases")
+	}
+	return out, nil
 }
 
 func (s *Store) CreateConfig(ctx context.Context, in ConfigInput, by *int64) (int, error) {
 	var id int
 	err := s.db.QueryRow(ctx, `INSERT INTO monitoring_configs (test_code, sex, age_range_ids, ewma_lambda, cusum_k, cusum_h, min_n,
-		baseline_start, baseline_end, baseline_target, baseline_sigma, active, equipment_id, created_by, name, group_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8::date,$9::date,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
+		baseline_start, baseline_end, baseline_target, baseline_sigma, active, equipment_id, created_by, name, group_id, qc_aliases)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8::date,$9::date,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
 		in.TestCode, in.Sex, in.AgeRangeIDs, *in.EWMALambda, *in.CUSUMk, *in.CUSUMh, *in.MinN,
 		in.BaselineStart, in.BaselineEnd, in.BaselineTarget, in.BaselineSigma, *in.Active, in.EquipmentID, by,
-		in.Name, in.GroupID).Scan(&id)
+		in.Name, in.GroupID, qcAliasesArg(in.QCAliases)).Scan(&id)
 	return id, err
 }
 
 func (s *Store) UpdateConfig(ctx context.Context, id int, in ConfigInput) error {
 	ct, err := s.db.Exec(ctx, `UPDATE monitoring_configs SET test_code=$2, sex=$3, age_range_ids=$4, ewma_lambda=$5, cusum_k=$6,
 		cusum_h=$7, min_n=$8, baseline_start=$9::date, baseline_end=$10::date, baseline_target=$11, baseline_sigma=$12,
-		active=$13, equipment_id=$14, name=$15, group_id=$16, updated_at=now() WHERE id=$1`,
+		active=$13, equipment_id=$14, name=$15, group_id=$16, qc_aliases=$17, updated_at=now() WHERE id=$1`,
 		id, in.TestCode, in.Sex, in.AgeRangeIDs, *in.EWMALambda, *in.CUSUMk, *in.CUSUMh, *in.MinN,
 		in.BaselineStart, in.BaselineEnd, in.BaselineTarget, in.BaselineSigma, *in.Active, in.EquipmentID,
-		in.Name, in.GroupID)
+		in.Name, in.GroupID, qcAliasesArg(in.QCAliases))
 	if err == nil && ct.RowsAffected() == 0 {
 		return ErrNotFound
 	}
 	return err
+}
+
+func qcAliasesArg(a []string) []string {
+	if a == nil {
+		return []string{}
+	}
+	return a
 }
 
 func (s *Store) DeleteConfig(ctx context.Context, id int) error {
