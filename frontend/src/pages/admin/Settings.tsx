@@ -54,6 +54,7 @@ const SECTIONS: { id: string; defs: Def[]; check?: 'lis' | 'ldap' | 'stock' }[] 
   {
     id: 'qc_state', defs: [
       { key: 'qc_max_gap_hours', kind: 'number' },
+      { key: 'qc_collect_interval_min', kind: 'number' },
     ],
   },
   {
@@ -92,7 +93,7 @@ export default function Settings() {
     // управляются отдельно и в общий PUT не попадают.
     mutationFn: async () => (await api.put<SettingItem[]>('/admin/settings',
       Object.fromEntries(Object.entries(form).filter(([k]) => !k.startsWith('log_export_') && k !== 'qc_westgard_rules')))).data,
-    onSuccess: (d) => { qc.setQueryData(['settings'], d); setSaved(true); },
+    onSuccess: (d) => { qc.setQueryData(['settings'], d); qc.invalidateQueries({ queryKey: ['maintenance'] }); setSaved(true); },
   });
 
   const check = (kind: 'lis' | 'ldap' | 'stock') => async () => (await api.post<CheckResult>(`/admin/settings/test-${kind}`, form)).data;

@@ -30,28 +30,36 @@ export default function Maintenance() {
     onError: (e) => setMsg(errText(e)),
   });
 
-  const [form, setForm] = useState({ log: '', login: '', query: '', reset: false, monHour: '2', qcHour: '2' });
+  const [form, setForm] = useState({ log: '', login: '', query: '', reset: false, monHour: '2', qcHour: '2', qcInterval: '15' });
   useEffect(() => {
     const s = st.data?.settings;
     if (s) setForm({ log: String(s.log_retention_days), login: String(s.login_stats_retention_days), query: String(s.query_stats_retention_days), reset: s.pg_stat_reset_daily,
-      monHour: String(s.monitoring_collect_hour ?? 2), qcHour: String(s.qc_collect_hour ?? 2) });
+      monHour: String(s.monitoring_collect_hour ?? 2), qcHour: String(s.qc_collect_hour ?? 2), qcInterval: String(s.qc_collect_interval_min ?? 15) });
   }, [st.data?.settings]);
   const hourOk = (v: string) => /^\d{1,2}$/.test(v) && Number(v) <= 23;
-  const valid = [form.log, form.login, form.query].every((v) => /^\d+$/.test(v) && Number(v) > 0) && hourOk(form.monHour) && hourOk(form.qcHour);
+  const intervalOk = (v: string) => /^\d+$/.test(v) && (Number(v) === 0 || (Number(v) >= 5 && Number(v) <= 1440));
+  const valid = [form.log, form.login, form.query].every((v) => /^\d+$/.test(v) && Number(v) > 0) && hourOk(form.monHour) && hourOk(form.qcHour) && intervalOk(form.qcInterval);
   const save = useMutation({
     mutationFn: async () => api.put('/admin/settings', {
       log_retention_days: form.log, login_stats_retention_days: form.login, query_stats_retention_days: form.query,
       pg_stat_reset_daily: form.reset ? 'true' : 'false',
       monitoring_collect_hour: String(Number(form.monHour)), qc_collect_hour: String(Number(form.qcHour)),
+      qc_collect_interval_min: String(Number(form.qcInterval)),
     }),
     onSuccess: () => { setMsg(t('maintenance.saved')); qc.invalidateQueries({ queryKey: ['maintenance'] }); qc.invalidateQueries({ queryKey: ['settings'] }); },
     onError: (e) => setMsg(errText(e)),
   });
 
-  // задания загрузки данных ЛИС (hour задан) — ежедневно в настраиваемый час; остальные — фиксированное расписание
-  const schedText = (j: MaintenanceJob) => (j.hour != null
-    ? t('maintenance.scheduleDaily', { hour: String(j.hour).padStart(2, '0') })
-    : t(`maintenance.schedule.${j.job}`));
+  // задания загрузки данных ЛИС: collect_qc может идти с внутридневным интервалом + ежедневной сверкой;
+  // collect_monitoring — ежедневно в настраиваемый час; остальные — фиксированное расписание
+  const schedText = (j: MaintenanceJob) => {
+    if (j.intervalMin != null && j.intervalMin > 0) {
+      return t('maintenance.scheduleInterval', { min: j.intervalMin, hour: String(j.hour ?? 2).padStart(2, '0') });
+    }
+    return j.hour != null
+      ? t('maintenance.scheduleDaily', { hour: String(j.hour).padStart(2, '0') })
+      : t(`maintenance.schedule.${j.job}`);
+  };
   const jobCols: Column<MaintenanceJob>[] = [
     { key: 'job', value: (j) => t(`maintenance.job.${j.job}`), title: t('maintenance.col.job'), render: (j) => (
       <div className="whitespace-normal min-w-[220px]">
@@ -131,6 +139,9 @@ export default function Maintenance() {
           </Field>
           <Field label={t('settings.key.qc_collect_hour')} hint={t('settings.hint.qc_collect_hour')}>
             <input className="input" type="number" min={0} max={23} value={form.qcHour} onChange={(e) => setForm({ ...form, qcHour: e.target.value })} />
+          </Field>
+          <Field label={t('settings.key.qc_collect_interval_min')} hint={t('settings.hint.qc_collect_interval_min')}>
+            <input className="input" type="number" min={0} max={1440} value={form.qcInterval} onChange={(e) => setForm({ ...form, qcInterval: e.target.value })} />
           </Field>
         </div>
         <div className="mt-4">

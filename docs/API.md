@@ -358,19 +358,22 @@
 
 ### GET /api/admin/maintenance
 Состояние регламентных заданий и сроки хранения:
-`{jobs:[{job, cron, hour?, enabled, nextRunAt, running, lastRunAt, lastStatus(ok|error|""), lastMessage, durationMs}], tz, pgStat, settings:{log_retention_days, login_stats_retention_days, query_stats_retention_days, pg_stat_reset_daily, monitoring_collect_hour, qc_collect_hour}}`.
+`{jobs:[{job, cron, hour?, intervalMin?, enabled, nextRunAt, running, lastRunAt, lastStatus(ok|error|""), lastMessage, durationMs}], tz, pgStat, settings:{log_retention_days, login_stats_retention_days, query_stats_retention_days, pg_stat_reset_daily, monitoring_collect_hour, qc_collect_hour, qc_collect_interval_min}}`.
 
-Первыми идут задания загрузки данных ЛИС (поле `hour` — час ежедневного запуска, `enabled=false` и `nextRunAt=null`, если
+Первыми идут задания загрузки данных ЛИС (поле `hour` — час ежедневного запуска, `intervalMin` — интервал внутридневного
+запуска в минутах для `collect_qc`, `enabled=false` и `nextRunAt=null`, если
 планировщик выключен `SCHEDULER_ENABLED=false`; ручной запуск доступен всегда):
 
 | job | расписание | что делает |
 |---|---|---|
 | `collect_monitoring` | ежедневно в `monitoring_collect_hour`:00 | результаты пациентов за вчера по всем активным конфигурациям мониторинга |
-| `collect_qc` | ежедневно в `qc_collect_hour`:00 | точки контроля качества (`get_lis_qc_data`) за последние 7 дней по тестам мониторинга, все приборы |
+| `collect_qc` | каждые `qc_collect_interval_min` мин (2 дн.) + ежедневно в `qc_collect_hour`:00 (7 дн.) | точки контроля качества (`get_lis_qc_data`, одним запросом `TestCode=ALL`, фильтрация по тестам мониторинга и их алиасам) |
 
-Часы (0–23, часовой пояс сервера, по умолчанию 2; `qc_collect_hour` — миграция 00016) меняются через `PUT /api/admin/settings`
-(неверное значение → 400 `bad_collect_hour`) и применяются без перезапуска. Задание запускается один раз в сутки на первом
-такте планировщика (раз в минуту) после наступления часа. Результат пишется в журнал с модулем `monitoring`.
+Часы (0–23, часовой пояс сервера, по умолчанию 2; `qc_collect_hour` — миграция 00016) и интервал внутридневной дозагрузки КК
+(`qc_collect_interval_min`, 0 — выкл. или 5–1440 мин, по умолчанию 15; миграция 00019) меняются через `PUT /api/admin/settings`
+(неверное значение → 400 `bad_collect_hour` / `bad_qc_collect_interval_min`) и применяются без перезапуска. Ежедневное задание
+запускается один раз в сутки на первом такте планировщика (раз в минуту) после наступления часа; внутридневная дозагрузка
+`collect_qc` идёт каждые `qc_collect_interval_min` минут (окно 2 дня: вчера + сегодня). Результат пишется в журнал с модулем `monitoring`.
 
 Задания обслуживания БД (cron в часовом поясе `APP_TIMEZONE`):
 
@@ -603,8 +606,10 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 ## Контроль качества (/api/qc)
 
 Данные контроля качества из ЛИС (метод `lis_qc_method`, по умолчанию `get_lis_qc_data`). Хранятся в таблице `qc_points`
-(ключ — `pointId` из ЛИС, повторная загрузка обновляет точки без дублей). Сбор: ежедневно регламентным заданием `collect_qc` (час
-`qc_collect_hour`) — последние 7 дней (включая сегодня) по каждому тесту из конфигураций мониторинга; при создании конфигурации — первичная загрузка за 30 дней.
+(ключ — `pointId` из ЛИС, повторная загрузка обновляет точки без дублей). Сбор: регламентным заданием `collect_qc` —
+внутридневно каждые `qc_collect_interval_min` мин (по умолчанию 15 мин, окно 2 дня: вчера и сегодня) и ежедневно в час
+`qc_collect_hour` (полная сверка за 7 дней); массовая загрузка выполняется одним запросом с `TestCode=ALL` и фильтрацией
+по тестам мониторинга и их алиасам. При создании конфигурации — первичная загрузка за 30 дней по коду теста и его алиасам.
 Каждый запрос к ЛИС пишется в статистику запросов (вид `qc_fetch`). Доступны только тесты из мониторинга.
 
 | Метод | Права | Описание |
@@ -780,7 +785,7 @@ seriesName, prevSeriesId, prevSeriesName}`; `comparison` — по прибору
 | `bad_qc_rule_level` | 400 | Уровень правила не `warning`/`reject` |
 | `bad_days` | 400 | Период дашборда не 1/7/14/30 |
 | `too_many_aliases` | 400 | Больше 20 алиасов контроля качества |
-| `bad_qc_max_gap_hours` / `bad_reagent_photo_max_mb` | 400 | Настройка вне допустимого диапазона |
+| `bad_qc_max_gap_hours` / `bad_reagent_photo_max_mb` / `bad_qc_collect_interval_min` | 400 | Настройка вне допустимого диапазона |
 | `internal_error` | 500 | Внутренняя ошибка сервера |
 
 ## Методы API ЛИС

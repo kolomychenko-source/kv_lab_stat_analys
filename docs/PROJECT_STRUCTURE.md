@@ -252,6 +252,7 @@ mock-lis/qc.go                       имитация get_lis_qc_data: 2 уро�
 backend/
   migrations/00018_reagents_dashboard.sql  qc_aliases, monitoring_raw_values.done_at, настройки qc_max_gap_hours / reagent_*,
                                            таблицы reagent_udf_fields, reagent_lots, reagent_lot_photos
+  migrations/00019_qc_collect_interval.sql настройка qc_collect_interval_min (внутридневная дозагрузка КК, по умолчанию 15 мин)
   internal/reagents/reagents.go      регистрации вскрытия реагентов, UDF-атрибуты (проверка значений), фото, поиск предыдущего лота
   internal/reagents/stock.go         запрос складской системы о предыдущем лоте (Bearer, таймаут 5 с, ошибка не блокирует)
   internal/reagents/reagents_test.go тесты нормализации, UDF и проверки склада

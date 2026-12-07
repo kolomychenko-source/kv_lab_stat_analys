@@ -103,11 +103,13 @@ export interface MaintenanceJob {
   lastRunAt: string | null; lastStatus: '' | 'ok' | 'error' | string; lastMessage: string; durationMs: number;
   /** Час ежедневного запуска (задания загрузки данных ЛИС: collect_monitoring, collect_qc). */
   hour?: number;
+  /** Интервал внутридневного запуска в минутах (collect_qc; 0 или отсутствует — только раз в сутки). */
+  intervalMin?: number;
 }
 export interface MaintenanceStatus {
   jobs: MaintenanceJob[]; tz: string; pgStat: boolean;
   settings: { log_retention_days: number; login_stats_retention_days: number; query_stats_retention_days: number; pg_stat_reset_daily: boolean;
-    monitoring_collect_hour?: number; qc_collect_hour?: number };
+    monitoring_collect_hour?: number; qc_collect_hour?: number; qc_collect_interval_min?: number };
 }
 export interface SlowQuery { query: string; calls: number; mean_exec_time: number; total_exec_time: number; stddev_exec_time: number; rows: number }
 export interface DbStatsResponse { available: boolean; items: SlowQuery[] }

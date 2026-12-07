@@ -1741,5 +1741,9 @@
   "error.stock_bad_response": "Некорректный ответ склада",
   "error.bad_qc_max_gap_hours": "Интервал без контроля: 1–720 ч",
   "error.bad_reagent_photo_max_mb": "Размер фото: 1–50 МБ",
-  "error.bad_days": "Недопустимый период"
+  "error.bad_days": "Недопустимый период",
+  "maintenance.scheduleInterval": "Каждые {min} мин (полная сверка в {hour}:00)",
+  "settings.key.qc_collect_interval_min": "Интервал дозагрузки контроля, мин",
+  "settings.hint.qc_collect_interval_min": "5–1440 (0 — только раз в сутки). Частая дозагрузка точек КК за последние 2 дня одним запросом ALL",
+  "error.bad_qc_collect_interval_min": "Интервал дозагрузки контроля: 0 (выкл.) или 5–1440 мин"
 }
