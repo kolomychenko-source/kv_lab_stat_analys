@@ -296,6 +296,10 @@
 | `reagent_stock_check_enabled` | Включить запрос складской системы при смене лота реагента (`true|false`, по умолчанию `false`) |
 | `reagent_stock_check_url` | URL складской системы (контракт — раздел «Реагенты») |
 | `reagent_stock_check_token` | Bearer-токен складской системы (секрет) |
+| `reagent_stock_check_extra_params` | Дополнительные query-параметры запроса к складу (`k=v&k2=v2`), напр. `method=get_wh_product_cart_info` |
+| `reagent_stock_check_lot_param` | Имя query-параметра с номером лота (по умолчанию `lot`), напр. `barcode` |
+| `reagent_stock_check_field_quantity` | Путь к количеству в ответе: `arr[].field` — сумма `field` по массиву `arr` (напр. `quantity_location[].quantity`), `a.b` — число; пусто — поле `quantity` |
+| `reagent_stock_check_field_available` | Путь к доступности (bool или число > 0); пусто — `available` (если путь количества не задан), иначе `quantity > 0` |
 | `reagent_photo_max_mb` | Максимальный размер фото упаковки, МБ (по умолчанию 5; 1–50) |
 
 ### POST /api/admin/settings/test-lis

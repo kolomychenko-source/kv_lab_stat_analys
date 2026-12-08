@@ -106,3 +106,51 @@ func TestCheckStock(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+// Складская система с другим форматом ответа (KVAPI get_wh_product_cart_info): маппинг полей.
+func TestCheckStockMapping(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("method") != "get_wh_product_cart_info" || q.Get("barcode") != "1001566" || q.Has("lot") {
+			_, _ = w.Write([]byte(`{"serial_number":"x","quantity_location":[]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"serial_number":"445955","quantity_location":[{"storage_name":"A","quantity":2},{"storage_name":"B","quantity":1}],"exp_date":"2022-02-24"}`))
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	cfg := StockConfig{Enabled: true, URL: srv.URL, Mapping: FieldMapping{
+		ExtraParams: "method=get_wh_product_cart_info", LotParam: "barcode", QuantityField: "quantity_location[].quantity"}}
+	r := CheckStock(ctx, cfg, StockQuery{Lot: "1001566"}, nil)
+	if r.Status != "ok" || !r.Available || r.Quantity != 3 {
+		t.Fatalf("%+v", r)
+	}
+	r = CheckStock(ctx, cfg, StockQuery{Lot: "999"}, nil)
+	if r.Status != "ok" || r.Available || r.Quantity != 0 {
+		t.Fatalf("пустой склад: %+v", r)
+	}
+	// путь не найден в ответе — ошибка формата
+	cfg.Mapping.QuantityField = "no_such[].quantity"
+	if r := CheckStock(ctx, cfg, StockQuery{Lot: "1001566"}, nil); r.Status != "error" || r.Error != "stock_bad_response" {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestExtractStockFields(t *testing.T) {
+	raw := map[string]any{"quantity": 5.0, "data": map[string]any{"qty": "2,5", "ok": false}, "available": true}
+	if n, ok := extractQuantity(raw, ""); !ok || n != 5 {
+		t.Fatal(n)
+	}
+	if n, ok := extractQuantity(raw, "data.qty"); !ok || n != 2.5 {
+		t.Fatal(n)
+	}
+	if extractAvailable(raw, FieldMapping{}, 0) != true {
+		t.Fatal("прежний формат: available")
+	}
+	if extractAvailable(raw, FieldMapping{AvailableField: "data.ok"}, 5) != false {
+		t.Fatal("путь доступности")
+	}
+	if extractAvailable(raw, FieldMapping{QuantityField: "quantity"}, 0) != false {
+		t.Fatal("quantity > 0")
+	}
+}

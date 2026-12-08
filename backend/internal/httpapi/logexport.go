@@ -251,6 +251,10 @@ var settingDescriptions = map[string]string{
         "reagent_stock_check_url":       "Адрес API складской системы",
         "reagent_stock_check_token":     "Токен API складской системы (секрет)",
         "reagent_photo_max_mb":          "Максимальный размер фото реагента, МБ",
+        "reagent_stock_check_extra_params":    "Дополнительные параметры URL запроса к складу",
+        "reagent_stock_check_lot_param":       "Параметр поиска лота в запросе к складу",
+        "reagent_stock_check_field_quantity":  "Путь к полю количества в ответе склада",
+        "reagent_stock_check_field_available": "Путь к полю доступности в ответе склада",
 }
 
 func (s *Server) settingsModules(ctx context.Context) []map[string]any {

@@ -1764,7 +1764,15 @@
   "settings.tab.analysis": "Анализ",
   "settings.tab.ldap": "LDAP",
   "settings.tab.lis": "ЛИС",
-  "settings.tab.reagents": "Реагенты",
+  "settings.tab.reagents": "Интеграция со складом",
   "settings.tab.system": "Система",
-  "settings.unsavedConfirm": "Есть несохранённые изменения. Продолжить без сохранения?"
+  "settings.unsavedConfirm": "Есть несохранённые изменения. Продолжить без сохранения?",
+  "settings.key.reagent_stock_check_extra_params": "Дополнительные параметры URL",
+  "settings.key.reagent_stock_check_lot_param": "Параметр поиска (лот)",
+  "settings.key.reagent_stock_check_field_quantity": "Поле количества (JSONPath)",
+  "settings.key.reagent_stock_check_field_available": "Поле доступности (JSONPath)",
+  "settings.hint.reagent_stock_check_extra_params": "Query-параметры запроса к складу, напр. method=get_wh_product_cart_info",
+  "settings.hint.reagent_stock_check_lot_param": "Имя параметра, в который передаётся номер лота (по умолчанию lot)",
+  "settings.hint.reagent_stock_check_field_quantity": "Путь к полю количества, напр. quantity_location[].quantity или quantity",
+  "settings.hint.reagent_stock_check_field_available": "Путь к полю доступности (bool); если пусто — quantity > 0"
 }
