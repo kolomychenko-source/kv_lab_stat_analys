@@ -1765,7 +1765,7 @@
   "settings.tab.ldap": "LDAP",
   "settings.tab.lis": "ЛИС",
   "settings.tab.reagents": "Интеграция со складом",
-  "settings.tab.system": "Система",
+  "settings.tab.system": "Логирование",
   "settings.unsavedConfirm": "Есть несохранённые изменения. Продолжить без сохранения?",
   "settings.key.reagent_stock_check_extra_params": "Дополнительные параметры URL",
   "settings.key.reagent_stock_check_lot_param": "Параметр поиска (лот)",
@@ -1796,5 +1796,8 @@
   "settings.opt.reagent_stock_check_auth_type.bearer": "Bearer-токен",
   "settings.opt.reagent_stock_check_auth_type.header": "Произвольный заголовок",
   "settings.opt.reagent_stock_check_auth_type.basic": "Basic Auth (логин/пароль)",
-  "settings.opt.reagent_stock_check_auth_type.none": "Без авторизации"
+  "settings.opt.reagent_stock_check_auth_type.none": "Без авторизации",
+  "maintenance.tab.jobs": "Регламентные задания",
+  "maintenance.tab.pgstat": "Статистика PostgreSQL",
+  "maintenance.tab.logs": "Журнал событий"
 }

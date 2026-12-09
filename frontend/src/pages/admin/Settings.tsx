@@ -17,7 +17,7 @@ const MASK = '*'.repeat(8);
 type Kind = 'text' | 'number' | 'bool' | 'secret' | 'select';
 interface Def { key: string; kind: Kind; mono?: boolean; step?: string; options?: string[] }
 
-const SECTIONS: { id: string; defs: Def[]; check?: 'lis' | 'ldap' | 'stock' }[] = [
+const SECTIONS: { id: string; defs: Def[]; check?: 'lis' | 'ldap' | 'stock'; gridClass?: string }[] = [
   {
     id: 'lis', check: 'lis', defs: [
       { key: 'lis_api_url', kind: 'text', mono: true },
@@ -77,7 +77,7 @@ const SECTIONS: { id: string; defs: Def[]; check?: 'lis' | 'ldap' | 'stock' }[] 
     ],
   },
   {
-    id: 'logging', defs: [
+    id: 'logging', gridClass: 'form-grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4', defs: [
       { key: 'log_db_min_level', kind: 'select', options: ['debug', 'info', 'warning', 'error', 'critical'] },
       { key: 'log_retention_days', kind: 'number' },
       { key: 'login_stats_retention_days', kind: 'number' },
@@ -197,7 +197,7 @@ export default function Settings() {
             <section key={s.id} className="card p-5">
               <h2 className="text-[1.1429rem] font-semibold m-0 mb-1">{t(`settings.section.${s.id}`)}</h2>
               <p className="sub m-0 mb-4">{t(`settings.sectionHint.${s.id}`)}</p>
-              <div className="form-grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3">{s.defs.map(renderField)}</div>
+              <div className={s.gridClass ?? 'form-grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3'}>{s.defs.map(renderField)}</div>
               {s.check && (
                 <div className="mt-4 pt-4 border-t border-line">
                   <CheckButton run={check(s.check)} label={t('settings.check')} />
