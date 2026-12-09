@@ -1,6 +1,7 @@
 package reagents
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,16 @@ type StockConfig struct {
 	URL     string
 	Token   string
 	Mapping FieldMapping
+	// Method — GET/POST; пусто — GET. При ParamsIn=form/json запрос всегда POST.
+	Method string
+	// ParamsIn — где передаются параметры: query (пусто) / form / json.
+	ParamsIn string
+	// AuthType — bearer / header / basic / none; пусто — bearer, если задан Token.
+	AuthType string
+	// AuthHeader — имя заголовка при AuthType=header; пусто — Authorization.
+	AuthHeader string
+	// AuthLogin — логин Basic Auth (пароль — Token).
+	AuthLogin string
 }
 
 // FieldMapping — настраиваемый формат запроса и ответа складской системы (reagent_stock_check_*).
@@ -38,6 +49,9 @@ func (f FieldMapping) IsEmpty() bool {
 	return f.ExtraParams == "" && f.LotParam == "" && f.QuantityField == "" && f.AvailableField == ""
 }
 
+// setting — значение настройки без пробелов по краям.
+func setting(m map[string]string, key string) string { return strings.TrimSpace(m[key]) }
+
 // StockConfigFrom читает настройки из карты system_settings.
 func StockConfigFrom(m map[string]string) StockConfig {
 	c := StockConfig{
@@ -51,6 +65,11 @@ func StockConfigFrom(m map[string]string) StockConfig {
 		QuantityField:  strings.TrimSpace(m["reagent_stock_check_field_quantity"]),
 		AvailableField: strings.TrimSpace(m["reagent_stock_check_field_available"]),
 	}
+	c.Method = strings.ToUpper(setting(m, "reagent_stock_check_method"))
+	c.ParamsIn = strings.ToLower(setting(m, "reagent_stock_check_params_in"))
+	c.AuthType = strings.ToLower(setting(m, "reagent_stock_check_auth_type"))
+	c.AuthHeader = setting(m, "reagent_stock_check_auth_header")
+	c.AuthLogin = setting(m, "reagent_stock_check_auth_login")
 	return c
 }
 
@@ -127,16 +146,58 @@ func doStock(ctx context.Context, c StockConfig, q StockQuery, client *http.Clie
 	if q.EquipmentID > 0 {
 		v.Set("equipmentId", fmt.Sprint(q.EquipmentID))
 	}
-	u.RawQuery = v.Encode()
+	method := http.MethodGet
+	switch strings.ToUpper(strings.TrimSpace(c.Method)) {
+	case "", http.MethodGet:
+	case http.MethodPost:
+		method = http.MethodPost
+	default:
+		return errors.New("stock_bad_method")
+	}
+	var reqBody io.Reader
+	contentType := ""
+	switch strings.ToLower(strings.TrimSpace(c.ParamsIn)) {
+	case "", "query":
+		u.RawQuery = v.Encode()
+	case "form":
+		// форма в теле: метод всегда POST, параметры (включая query базового URL) — в теле
+		method = http.MethodPost
+		u.RawQuery = ""
+		reqBody = strings.NewReader(v.Encode())
+		contentType = "application/x-www-form-urlencoded"
+	case "json":
+		method = http.MethodPost
+		u.RawQuery = ""
+		obj := make(map[string]any, len(v))
+		for k, vals := range v {
+			if len(vals) > 0 {
+				obj[k] = vals[0]
+			}
+		}
+		if q.EquipmentID > 0 {
+			obj["equipmentId"] = q.EquipmentID
+		}
+		b, err := json.Marshal(obj)
+		if err != nil {
+			return errors.New("stock_bad_params")
+		}
+		reqBody = bytes.NewReader(b)
+		contentType = "application/json"
+	default:
+		return errors.New("stock_bad_params_in")
+	}
 	ctx, cancel := context.WithTimeout(ctx, StockTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), reqBody)
 	if err != nil {
 		return errors.New("stock_bad_url")
 	}
 	req.Header.Set("Accept", "application/json")
-	if c.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.Token)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	if err := applyStockAuth(req, c); err != nil {
+		return err
 	}
 	if client == nil {
 		client = &http.Client{Timeout: StockTimeout}
@@ -174,6 +235,32 @@ func doStock(ctx context.Context, c StockConfig, q StockQuery, client *http.Clie
 		if b, err := json.Marshal(p); err == nil {
 			res.Packages = b
 		}
+	}
+	return nil
+}
+
+// applyStockAuth — аутентификация запроса к складу. Пустой AuthType при заданном токене — Bearer (прежнее поведение).
+func applyStockAuth(req *http.Request, c StockConfig) error {
+	auth := strings.ToLower(strings.TrimSpace(c.AuthType))
+	if auth == "" && c.Token != "" {
+		auth = "bearer"
+	}
+	switch auth {
+	case "", "none":
+	case "bearer":
+		if c.Token != "" {
+			req.Header.Set("Authorization", "Bearer "+c.Token)
+		}
+	case "header":
+		name := strings.TrimSpace(c.AuthHeader)
+		if name == "" {
+			name = "Authorization"
+		}
+		req.Header.Set(name, c.Token)
+	case "basic":
+		req.SetBasicAuth(c.AuthLogin, c.Token)
+	default:
+		return errors.New("stock_bad_auth_type")
 	}
 	return nil
 }

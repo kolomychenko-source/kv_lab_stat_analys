@@ -255,6 +255,11 @@ var settingDescriptions = map[string]string{
         "reagent_stock_check_lot_param":       "Параметр поиска лота в запросе к складу",
         "reagent_stock_check_field_quantity":  "Путь к полю количества в ответе склада",
         "reagent_stock_check_field_available": "Путь к полю доступности в ответе склада",
+        "reagent_stock_check_method":          "HTTP-метод запроса к складу",
+        "reagent_stock_check_params_in":       "Место передачи параметров запроса к складу",
+        "reagent_stock_check_auth_type":       "Способ аутентификации на складе",
+        "reagent_stock_check_auth_header":     "Заголовок аутентификации склада",
+        "reagent_stock_check_auth_login":      "Логин Basic Auth склада",
 }
 
 func (s *Server) settingsModules(ctx context.Context) []map[string]any {

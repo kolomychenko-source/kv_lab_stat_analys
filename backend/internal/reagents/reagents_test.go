@@ -2,6 +2,7 @@ package reagents
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -152,5 +153,86 @@ func TestExtractStockFields(t *testing.T) {
 	}
 	if extractAvailable(raw, FieldMapping{QuantityField: "quantity"}, 0) != false {
 		t.Fatal("quantity > 0")
+	}
+}
+
+// POST + form + Basic Auth.
+func TestCheckStockPostFormBasic(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, pass, ok := r.BasicAuth()
+		if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" ||
+			!ok || user != "wh" || pass != "secret" || r.URL.RawQuery != "" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_ = r.ParseForm()
+		if r.PostForm.Get("barcode") != "L1" || r.PostForm.Get("method") != "get_stock" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(`{"quantity": 5}`))
+	}))
+	defer srv.Close()
+	cfg := StockConfig{Enabled: true, URL: srv.URL, Token: "secret", Method: "POST", ParamsIn: "form", AuthType: "basic", AuthLogin: "wh",
+		Mapping: FieldMapping{ExtraParams: "method=get_stock", LotParam: "barcode", QuantityField: "quantity"}}
+	r := CheckStock(context.Background(), cfg, StockQuery{Lot: "L1"}, nil)
+	if r.Status != "ok" || r.Quantity != 5 || !r.Available {
+		t.Fatalf("%+v", r)
+	}
+}
+
+// Произвольный заголовок аутентификации.
+func TestCheckStockHeaderAuth(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-API-Key") != "tok" || r.Header.Get("Authorization") != "" || r.Method != http.MethodGet {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(`{"quantity": 0, "available": false}`))
+	}))
+	defer srv.Close()
+	cfg := StockConfig{Enabled: true, URL: srv.URL, Token: "tok", AuthType: "header", AuthHeader: "X-API-Key"}
+	r := CheckStock(context.Background(), cfg, StockQuery{Lot: "L1"}, nil)
+	if r.Status != "ok" || r.Available || r.Quantity != 0 {
+		t.Fatalf("%+v", r)
+	}
+}
+
+// JSON-тело: метод POST, equipmentId числом.
+func TestCheckStockJSONBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]any
+		if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" || json.NewDecoder(r.Body).Decode(&in) != nil ||
+			in["lot"] != "L9" || in["equipmentId"] != float64(7) || in["method"] != "x" || r.Header.Get("Authorization") != "" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(`{"available": true, "quantity": 1}`))
+	}))
+	defer srv.Close()
+	cfg := StockConfig{Enabled: true, URL: srv.URL, ParamsIn: "json", AuthType: "none", Token: "tok", Mapping: FieldMapping{ExtraParams: "method=x"}}
+	r := CheckStock(context.Background(), cfg, StockQuery{Lot: "L9", EquipmentID: 7}, nil)
+	if r.Status != "ok" || !r.Available {
+		t.Fatalf("%+v", r)
+	}
+}
+
+// Неподдерживаемые метод, место параметров и тип аутентификации.
+func TestCheckStockBadMethod(t *testing.T) {
+	ctx := context.Background()
+	base := StockConfig{Enabled: true, URL: "http://127.0.0.1:1"}
+	for _, c := range []struct {
+		mod  func(*StockConfig)
+		code string
+	}{
+		{func(c *StockConfig) { c.Method = "PATCH" }, "stock_bad_method"},
+		{func(c *StockConfig) { c.ParamsIn = "xml" }, "stock_bad_params_in"},
+		{func(c *StockConfig) { c.AuthType = "digest" }, "stock_bad_auth_type"},
+	} {
+		cfg := base
+		c.mod(&cfg)
+		if r := CheckStock(ctx, cfg, StockQuery{Lot: "L"}, nil); r.Status != "error" || r.Error != c.code {
+			t.Fatalf("%s: %+v", c.code, r)
+		}
 	}
 }

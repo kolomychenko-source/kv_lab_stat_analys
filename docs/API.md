@@ -300,6 +300,11 @@
 | `reagent_stock_check_lot_param` | Имя query-параметра с номером лота (по умолчанию `lot`), напр. `barcode` |
 | `reagent_stock_check_field_quantity` | Путь к количеству в ответе: `arr[].field` — сумма `field` по массиву `arr` (напр. `quantity_location[].quantity`), `a.b` — число; пусто — поле `quantity` |
 | `reagent_stock_check_field_available` | Путь к доступности (bool или число > 0); пусто — `available` (если путь количества не задан), иначе `quantity > 0` |
+| `reagent_stock_check_method` | HTTP-метод: `GET` (по умолчанию) или `POST`; другие значения — ошибка `stock_bad_method` |
+| `reagent_stock_check_params_in` | Где передавать параметры: `query` (по умолчанию), `form` (тело `application/x-www-form-urlencoded`), `json` (JSON-тело, значения — строки); при `form`/`json` метод всегда `POST` |
+| `reagent_stock_check_auth_type` | Аутентификация: `bearer` (по умолчанию при заданном токене), `header` (токен в заголовке), `basic` (логин + токен как пароль), `none` |
+| `reagent_stock_check_auth_header` | Имя заголовка для `auth_type=header` (по умолчанию `Authorization`), напр. `X-API-Key` |
+| `reagent_stock_check_auth_login` | Логин Basic Auth (секрет; пароль — `reagent_stock_check_token`) |
 | `reagent_photo_max_mb` | Максимальный размер фото упаковки, МБ (по умолчанию 5; 1–50) |
 
 ### POST /api/admin/settings/test-lis
@@ -732,7 +737,7 @@ seriesName, prevSeriesId, prevSeriesName}`; `comparison` — по прибору
 
 **Проверка склада (необязательно).** При смене лота и `reagent_stock_check_enabled=true` бэкенд выполняет
 `GET {reagent_stock_check_url}?lot=<предыдущий лот>&article=<артикул>&reagentName=<название>&equipmentId=<id>` с заголовком
-`Authorization: Bearer <reagent_stock_check_token>`, таймаут 5 с. Ожидаемый ответ: `{"available": true, "quantity": 2, "packages": [{"packageNo": "PK-0010"}, {"packageNo": "PK-0011"}]}`
+`Authorization: Bearer <reagent_stock_check_token>`, таймаут 5 с (метод, место параметров и аутентификация настраиваются ключами `reagent_stock_check_method/params_in/auth_type/auth_header/auth_login`). Ожидаемый ответ: `{"available": true, "quantity": 2, "packages": [{"packageNo": "PK-0010"}, {"packageNo": "PK-0011"}]}`
 (`packages` необязателен и сохраняется как есть — строки или объекты).
 Результат сохраняется в регистрации (`stockCheck: {status: ok|error|disabled, lot, available, quantity, packages, error, checkedAt}`);
 ошибка склада регистрацию не блокирует. Контракт предварительный — согласовать с реальной складской системой.
