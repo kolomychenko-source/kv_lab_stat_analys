@@ -112,7 +112,7 @@ kv_lab_stat_analys/
 ├── .gitignore                      # node_modules, dist, .env, SETUP_INFO.txt, backups/
 ├── .gitattributes                  # LF для sh/sql/go
 ├── .dockerignore
-├── VERSION                         # Текущая версия (0.1.0)
+├── VERSION                         # Текущая версия (0.2.0, история — CHANGELOG.md)
 ├── README.md                       # Возможности, стек, быстрый старт, документация
 └── ROADMAP.md                      # Дорожная карта (✅ только проверенное кодом)
 ```

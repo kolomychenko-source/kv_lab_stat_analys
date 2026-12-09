@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ENV_FILE=".env"
 INFO_FILE="SETUP_INFO.txt"
-VERSION="$(cat VERSION 2>/dev/null || echo 0.1.0)"
+VERSION="$(cat VERSION 2>/dev/null || echo 0.2.0)"
 
 echo "=================================================="
 echo "  kv_lab_stat_analys v${VERSION} — настройка окружения"

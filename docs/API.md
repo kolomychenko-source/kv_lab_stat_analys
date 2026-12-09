@@ -28,7 +28,7 @@
 
 **Ответ 200:**
 ```json
-{ "user": { ... }, "version": "0.1.0" }
+{ "user": { ... }, "version": "0.2.0" }
 ```
 
 ### Персональные настройки интерфейса — /api/me/ui-prefs
@@ -52,7 +52,7 @@
 
 **Ответ 200:**
 ```json
-{ "status": "ok", "db": true, "version": "0.1.0" }
+{ "status": "ok", "db": true, "version": "0.2.0" }
 ```
 Если БД недоступна: HTTP 503, `"status": "degraded"`.
 

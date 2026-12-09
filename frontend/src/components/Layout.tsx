@@ -8,6 +8,7 @@ import { t } from '../i18n';
 import ErrorBoundary from './ErrorBoundary';
 import Modal from './Modal';
 import { useAuth } from '../lib/store';
+import { api } from '../lib/api';
 
 type Icon = ComponentType<{ className?: string }>;
 type Item = { to: string; label: string; icon: Icon };
@@ -62,6 +63,13 @@ export default function Layout() {
   const collapsed = collapsedS === 'true';
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  // версия приложения из /api/health — запрашивается один раз при монтировании
+  const [version, setVersion] = useState('');
+  useEffect(() => {
+    let alive = true;
+    api.get<{ version?: string }>('/health').then((r) => { if (alive && r.data?.version) setVersion(r.data.version); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   useEffect(() => { document.documentElement.classList.toggle('dark', theme === 'dark'); }, [theme]);
   useEffect(() => { document.documentElement.style.setProperty('--font-size-base', `${font}px`); }, [font]);
@@ -137,6 +145,7 @@ export default function Layout() {
             </button>
           )}
         </div>
+        {version && <div className={`text-muted text-[0.7857rem] ${c ? 'text-center' : 'mt-2'}`} title={`v${version}`}>v{version}</div>}
       </div>
     </>
   );

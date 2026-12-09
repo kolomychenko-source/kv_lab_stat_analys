@@ -9,7 +9,7 @@ try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
 $EnvFile  = '.env'
 $InfoFile = 'SETUP_INFO.txt'
-$Version  = '0.1.0'
+$Version  = '0.2.0'
 if (Test-Path 'VERSION') {
     $v = (Get-Content 'VERSION' -TotalCount 1)
     if ($v) { $Version = $v.Trim() }
