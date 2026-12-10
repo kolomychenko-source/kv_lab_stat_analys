@@ -1,7 +1,7 @@
 import { useEffect, useState, type ComponentType } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Activity, BarChart3, LayoutDashboard, TestTubes, CalendarClock, FileText, FlaskConical, GitCompare, LogOut, Menu, Moon, PanelLeftClose,
+  Activity, BarChart3, LayoutDashboard, TestTubes, CalendarClock, FileText, FlaskConical, GitCompare, Microscope, LogOut, Menu, Moon, PanelLeftClose,
   PanelLeftOpen, Ruler, ScrollText, Settings, ShieldCheck, Sun, TrendingUp, Users, UsersRound, Wrench, X,
 } from 'lucide-react';
 import { t } from '../i18n';
@@ -88,6 +88,7 @@ export default function Layout() {
   ];
   const catalogs: Item[] = [
     { to: '/tests', label: t('nav.tests'), icon: FlaskConical },
+    { to: '/equipment', label: t('nav.equipment'), icon: Microscope },
     { to: '/age-ranges', label: t('nav.ageRanges'), icon: UsersRound },
   ];
   const admin: Item[] = [

@@ -194,6 +194,7 @@ type DoneValue struct {
 	Age         int
 	SampleNo    *string
 	Unit        *string
+	Activation  *string
 }
 
 // UnconfirmedItem — один результат пациента, не подтверждённый контролем (GET /api/dashboard/unconfirmed).
@@ -204,11 +205,13 @@ type UnconfirmedItem struct {
 	EquipmentID   int64     `json:"equipmentId"`
 	EquipmentName string    `json:"equipmentName"`
 	SampleNo      *string   `json:"sampleNo"` // nil — ЛИС не передала номер пробы
-	Value         float64   `json:"value"`
-	Unit          string    `json:"unit,omitempty"`
-	Sex           string    `json:"sex"`
-	Age           int       `json:"age"`
-	Reason        string    `json:"reason"` // no_qc_gap | qc_rejected | lot_no_qc
+	// ActivationDate — дата активации пробы из ЛИС как есть (nil — не передана).
+	ActivationDate *string `json:"activationDate"`
+	Value          float64 `json:"value"`
+	Unit           string  `json:"unit,omitempty"`
+	Sex            string  `json:"sex"`
+	Age            int     `json:"age"`
+	Reason         string  `json:"reason"` // no_qc_gap | qc_rejected | lot_no_qc
 }
 
 // UnconfirmedFilter — фильтры и страница детального списка неподтверждённых результатов.
@@ -516,7 +519,7 @@ func (s *Service) Dashboard(ctx context.Context, p DashboardParams) (*Dashboard,
 				d.Unconfirmed.ByReason[reason]++
 				if p.CollectItems {
 					it := UnconfirmedItem{DoneAt: v.DoneAt.UTC(), TestCode: ti.code, Name: ti.name, EquipmentID: eq.ID,
-						EquipmentName: eq.Name, SampleNo: v.SampleNo, Value: v.Value, Sex: v.Sex, Age: v.Age, Reason: reason}
+						EquipmentName: eq.Name, SampleNo: v.SampleNo, ActivationDate: v.Activation, Value: v.Value, Sex: v.Sex, Age: v.Age, Reason: reason}
 					if v.Unit != nil {
 						it.Unit = *v.Unit
 					}
@@ -678,7 +681,7 @@ func (s *Store) ListDoneValues(ctx context.Context, cfgIDs []int, from, to time.
 	if len(cfgIDs) == 0 {
 		return []DoneValue{}, 0, nil
 	}
-	rows, err := s.db.Query(ctx, `SELECT config_id, equipment_id, equipment_name, done_at, value::float8, sex, age, sample_no, unit
+	rows, err := s.db.Query(ctx, `SELECT config_id, equipment_id, equipment_name, done_at, value::float8, sex, age, sample_no, unit, activation_date
 		FROM monitoring_raw_values WHERE config_id = ANY($1) AND equipment_id IS NOT NULL AND done_at >= $2 AND done_at <= $3 ORDER BY done_at LIMIT 500000`,
 		cfgIDs, from, to)
 	if err != nil {
@@ -687,7 +690,7 @@ func (s *Store) ListDoneValues(ctx context.Context, cfgIDs []int, from, to time.
 	out := []DoneValue{}
 	for rows.Next() {
 		var v DoneValue
-		if err := rows.Scan(&v.ConfigID, &v.EquipmentID, &v.EqName, &v.DoneAt, &v.Value, &v.Sex, &v.Age, &v.SampleNo, &v.Unit); err != nil {
+		if err := rows.Scan(&v.ConfigID, &v.EquipmentID, &v.EqName, &v.DoneAt, &v.Value, &v.Sex, &v.Age, &v.SampleNo, &v.Unit, &v.Activation); err != nil {
 			rows.Close()
 			return nil, 0, err
 		}

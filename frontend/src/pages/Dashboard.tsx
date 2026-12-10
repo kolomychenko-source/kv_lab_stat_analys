@@ -57,6 +57,12 @@ function LightKpi({ light, label, value, help, onClick }: { light: Light; label:
   );
 }
 
+/** Дата активации пробы из ЛИС приходит без часового пояса ("2026-12-04T18:55:38.853") — показываем как есть, до секунд. */
+const fmtActivation = (s: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/.exec(s);
+  return m ? `${m[3]}.${m[2]}.${m[1]} ${m[4]}:${m[5]}${m[6] ? `:${m[6]}` : ''}` : s;
+};
+
 /** Дата начала периода для перехода в «Контроль качества» (не меньше 7 дней — чтобы был виден контекст). */
 const qcFrom = (days: number) => isoDate(new Date(Date.now() - Math.max(days, 7) * 86400000));
 
@@ -184,6 +190,7 @@ export default function Dashboard() {
     { key: 'test', title: t('dashboard.colTest'), render: (r) => <span><b>{r.testCode}</b> {r.name}</span>, value: (r) => r.testCode, filterType: 'values', wrap: true },
     { key: 'eq', title: t('dashboard.colEquipment'), render: (r) => r.equipmentName || r.equipmentId, value: (r) => r.equipmentName, filterType: 'values' },
     { key: 'sampleNo', title: t('dashboard.colSampleNo'), render: (r) => (r.sampleNo ? <span className="font-mono">{r.sampleNo}</span> : <span className="text-muted">—</span>), value: (r) => r.sampleNo ?? '', filterType: 'text' },
+    { key: 'activationDate', title: t('dashboard.colActivationDate'), render: (r) => (r.activationDate ? <span className="whitespace-nowrap">{fmtActivation(r.activationDate)}</span> : <span className="text-muted">—</span>), value: (r) => r.activationDate ?? '', filterType: 'none' },
     { key: 'value', title: t('dashboard.colValue'), render: (r) => <span className="whitespace-nowrap">{fmt(r.value, 4)}{r.unit ? <span className="text-muted"> {r.unit}</span> : null}</span>, value: (r) => r.value, align: 'right', filterType: 'number' },
     { key: 'patient', title: t('dashboard.colSexAge'), render: (r) => `${sexText(r.sex)}, ${r.age}`, value: (r) => `${r.sex} ${r.age}`, filterType: 'none' },
     { key: 'reason', title: t('dashboard.colReason'), render: (r) => <span className={r.reason === 'no_qc_gap' ? 'tag-low' : 'tag-high'}>{reasonText(r.reason)}</span>, value: (r) => reasonText(r.reason), filterType: 'values', wrap: true },
@@ -342,7 +349,6 @@ export default function Dashboard() {
 
               <section id="dash-unconfirmed-list" className="card p-4 grid gap-2 scroll-mt-4">
                 <h2 className="text-[1.1429rem] font-semibold m-0">{t('dashboard.unconfirmedListTitle', { n: uq.data?.total ?? 0 })}</h2>
-                <div className="field-hint m-0">{t('dashboard.sampleNoHint')}</div>
                 <ErrorBox error={uq.error} />
                 <div className="filter-row">
                   <Field label={t('dashboard.colTest')} className="w-full sm:w-[240px]">

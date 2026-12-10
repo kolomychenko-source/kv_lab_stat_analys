@@ -203,6 +203,8 @@ type RawValue struct {
 	// SampleNo — номер пробы (nil — ЛИС не передала); Unit — единица измерения.
 	SampleNo *string `json:"sampleNo"`
 	Unit     *string `json:"unit"`
+	// ActivationDate — дата активации пробы из ЛИС (activation_date, без часового пояса, как есть).
+	ActivationDate *string `json:"activationDate"`
 }
 
 // SeriesKey — ключ серии: пол (M/F) × возрастная группа (nil — все выбранные) × прибор (nil — сводно).

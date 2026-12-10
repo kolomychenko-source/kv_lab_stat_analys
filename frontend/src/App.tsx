@@ -12,6 +12,7 @@ import Compare from './pages/Compare';
 import Trend from './pages/Trend';
 import Schedules from './pages/Schedules';
 import Tests from './pages/Tests';
+import Equipment from './pages/Equipment';
 import AgeRanges from './pages/AgeRanges';
 import RIList from './pages/RIList';
 import RIDetail from './pages/RIDetail';
@@ -69,6 +70,7 @@ export default function App() {
         <Route path="/qc" element={<QualityControl />} />
         <Route path="/reagents" element={<Reagents />} />
         <Route path="/tests" element={<Tests />} />
+        <Route path="/equipment" element={<Equipment />} />
         <Route path="/age-ranges" element={<AgeRanges />} />
         <Route path="/admin/settings" element={<AdminOnly><Settings /></AdminOnly>} />
         <Route path="/admin/users" element={<AdminOnly><Users /></AdminOnly>} />

@@ -65,6 +65,8 @@ type value struct {
         // SampleNo — номер пробы. Реальный KVAPI его пока не передаёт; в mock — для локальной проверки
         // колонки «Номер пробы» (бэкенд принимает также sampleNumber/barcode/requestNo/requestNumber/folderNo/sample_no).
         SampleNo string `json:"sampleNo,omitempty"`
+        // ActivationDate — дата активации пробы (как в KVAPI: без часового пояса, с миллисекундами).
+        ActivationDate string `json:"activation_date,omitempty"`
 }
 
 // equipmentStats — элемент byEquipment (агрегаты по анализатору), как в KVAPI.
@@ -243,7 +245,9 @@ func dayValues(t *testDef, day time.Time) []value {
                 out = append(out, value{Age: age, Sex: sex, RequestDate: day.Format("2006-01-02"), Value: v, ValueRaw: raw,
                         Unit: t.Unit, NormLow: &lo, NormHigh: &hi, NormStatus: status, Equipment: eq.Name,
                         DoneDate: done.Format("2006-01-02T15:04:05"),
-                        SampleNo: fmt.Sprintf("%s-%s-%04d", day.Format("060102"), t.Code, i+1)})
+                        SampleNo: fmt.Sprintf("%s-%s-%04d", day.Format("060102"), t.Code, i+1),
+                        // активация пробы — за 5–64 мин до выполнения
+                        ActivationDate: done.Add(-time.Duration(5+i%60) * time.Minute).Format("2006-01-02T15:04:05.000")})
         }
         return out
 }

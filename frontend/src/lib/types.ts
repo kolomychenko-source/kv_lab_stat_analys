@@ -501,7 +501,7 @@ export type UnconfirmedReason = 'no_qc_gap' | 'qc_rejected' | 'lot_no_qc';
 /** Строка GET /api/dashboard/unconfirmed — результат пациента без подтверждения контролем. */
 export interface UnconfirmedItem {
   doneAt: string; testCode: string; name: string; equipmentId: number; equipmentName: string;
-  sampleNo: string | null; value: number; unit?: string; sex: string; age: number; reason: UnconfirmedReason;
+  sampleNo: string | null; activationDate: string | null; value: number; unit?: string; sex: string; age: number; reason: UnconfirmedReason;
 }
 export interface UnconfirmedPage { items: UnconfirmedItem[]; total: number; page: number; pageSize: number }
 export interface DashboardResponse { dashboard: Dashboard; alerts: { counts: { critical: number; warning: number }; items: MonitoringAlert[] } }
@@ -519,3 +519,12 @@ export interface ReagentLot {
 }
 export interface ReagentAnalysis { previous: ReagentLot | null; lotChanged: boolean; stockCheck: StockCheck | null; warnings: string[] }
 export interface ReagentCreateResult extends ReagentAnalysis { lot: ReagentLot }
+
+/** Запись локального справочника анализаторов (GET /api/equipment). */
+export interface EquipmentItem {
+  id: number; lisEquipmentId: number | null; code: string; name: string; alias: string; model: string; producer: string;
+  isActive: boolean; notes: string; createdAt: string; updatedAt: string;
+}
+
+/** Итог синхронизации справочника анализаторов с ЛИС (POST /api/equipment/sync). */
+export interface EquipmentSyncResult { inserted: number; updated: number; skipped: number }

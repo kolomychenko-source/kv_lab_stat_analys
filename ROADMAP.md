@@ -232,6 +232,9 @@
   клик по строке сводки → список по тесту и прибору. Номер пробы: миграция 00023 (`sample_no`, `unit`), парсер KVAPI
   (`sampleNo|sampleNumber|barcode|requestNo|requestNumber|folderNo|sample_no`), mock-lis. Проверки: ✅ go test/vet, интеграционный
   тест на локальном PostgreSQL, tsc, npm run build / ⬜ браузер / ⬜ стенд / ⬜ реальный KVAPI с номером пробы (метод пока не отдаёт).
+- ✅ Номер пробы из `sample_barcode` KVAPI, дата активации пробы (`activation_date`, миграция 00024) в списке результатов без
+  подтверждения. Справочник «Анализаторы» (`/equipment`, миграция 00025): CRUD, поиск, фильтр активных, синхронизация из ЛИС
+  (UPSERT по `lis_equipment_id`). Проверки: ✅ go test/vet, интеграционный тест, локальный сервер + mock-lis (curl) / ⬜ браузер / ⬜ стенд.
 
 ## Дальнейшие идеи (не начаты)
 

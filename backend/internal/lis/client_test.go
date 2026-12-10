@@ -115,3 +115,26 @@ func TestValueSampleNo(t *testing.T) {
 		}
 	}
 }
+
+// TestValueSampleBarcode — sample_barcode (текущий KVAPI) используется как номер пробы, activation_date читается как есть.
+func TestValueSampleBarcode(t *testing.T) {
+	body := `{"count":2,"values":[
+		{"age":57,"sex":2,"sample_barcode":"1346781355","activation_date":"2026-12-04T18:55:38.853","requestDate":"2026-12-04","value":7.694,"unit":"ммоль/л","done_date":"2026-12-05T10:11:48.307"},
+		{"age":40,"sex":1,"sample_barcode":1346781356,"barcode":"X","requestDate":"2026-12-04","value":5.1}]}`
+	var r Response
+	if err := json.Unmarshal([]byte(body), &r); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Values[0].Sample(); got != "1346781355" {
+		t.Fatalf("номер пробы %q", got)
+	}
+	if got := r.Values[0].Activation(); got != "2026-12-04T18:55:38.853" {
+		t.Fatalf("дата активации %q", got)
+	}
+	if got := r.Values[1].Sample(); got != "1346781356" {
+		t.Fatalf("sample_barcode должен иметь приоритет: %q", got)
+	}
+	if got := r.Values[1].Activation(); got != "" {
+		t.Fatalf("дата активации должна быть пустой: %q", got)
+	}
+}

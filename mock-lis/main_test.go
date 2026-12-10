@@ -139,6 +139,9 @@ func TestDoneDateAndStock(t *testing.T) {
 		if !strings.HasPrefix(v.SampleNo, "261116-10-D-") {
 			t.Fatalf("sampleNo %q", v.SampleNo)
 		}
+		if a, err := time.Parse("2006-01-02T15:04:05.000", v.ActivationDate); err != nil || !a.Before(d) {
+			t.Fatalf("activation_date %q: %v", v.ActivationDate, err)
+		}
 	}
 	var s struct {
 		Available bool    `json:"available"`

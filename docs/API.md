@@ -215,6 +215,29 @@
 
 Ошибки: `lis_url_not_set` (400); ошибка ЛИС — 502 `{error: "lis_request_failed", details}`. Запрос пишется в журнал запросов (kind `lis_equipment`).
 
+## Справочник анализаторов (локальный)
+
+Редактируемый справочник анализаторов в БД приложения (таблица `equipment_catalog`, миграция 00025). Может синхронизироваться
+с ЛИС по `lis_equipment_id`. Чтение — все пользователи, изменение и синхронизация — администратор (как прочие справочники).
+
+| Метод | Права | Описание |
+|---|---|---|
+| GET /api/equipment | все | Список по названию. Query: `search` — подстрока названия, кода или псевдонима (без учёта регистра); `only_active` — `1` только активные, `0` (по умолчанию) — все |
+| POST /api/equipment | admin | Создать запись; ответ 201 `{id}` |
+| PUT /api/equipment/{id} | admin | Обновить запись; `{ok:true}` |
+| DELETE /api/equipment/{id} | admin | Удалить запись; `{ok:true}`. Импортированная из ЛИС запись вернётся при следующей синхронизации |
+| POST /api/equipment/sync | admin | Загрузить приборы из ЛИС (`get_lis_equipment`, все, включая неактивные) и выполнить UPSERT по `lis_equipment_id`. Ответ `{inserted, updated, skipped}` |
+
+Элемент: `{id, lisEquipmentId, code, name, alias, model, producer, isActive, notes, createdAt, updatedAt}` (`lisEquipmentId` — `null`
+у записей, созданных вручную). Тело POST/PUT: `{code, name, alias, model, producer, isActive, notes}` (принимается и `is_active`;
+по умолчанию `true`); `name` обязателен; длина: `code`/`alias` ≤ 64, `name`/`model`/`producer` ≤ 255, `notes` ≤ 4000.
+
+Синхронизация: у существующих записей обновляются только `code`, `name`, `model`, `producer`; `alias`, `notes`, `is_active` не
+меняются. `skipped` — приборы ЛИС без id/названия, дубли и записи без изменений.
+
+Ошибки: 400 `bad_json`, `bad_id`, `name_required`, `too_long`, `lis_url_not_set`; 404 `not_found`; ошибка ЛИС — 502
+`{error: "lis_request_failed", details}`.
+
 ## Референсные интервалы (РИ-1, РИ-2)
 
 Расчёт собственных P2,5/P97,5 по данным ЛИС и сравнение с нормами производителя (`normLow`/`normHigh` из values[]). Методика — [REFERENCE_INTERVALS_DESIGN.md](REFERENCE_INTERVALS_DESIGN.md). Расчёт идёт в фоне: данные загружаются из ЛИС помесячно по каждой возрастной группе (`get_lis_test_stats_by_sex_age`, kind `lis_stats` с `riStudyId` в params), итог фиксируется событием kind `ri_study`.
@@ -517,13 +540,14 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 - `sex` — `M|F` (пусто/`both` — оба); `ageRangeId` — число или не указан/`all`/`0` — все;
 - не более 50 000 строк, новые даты сверху.
 
-Элемент: `{id, configId, statDate, sex, age, ageRangeId, equipmentId, equipmentName, value, refLow, refHigh, normStatus, doneAt, sampleNo, unit}` — референс и `normStatus`
+Элемент: `{id, configId, statDate, sex, age, ageRangeId, equipmentId, equipmentName, value, refLow, refHigh, normStatus, doneAt, sampleNo, unit, activationDate}` — референс и `normStatus`
 (`normal|high|low`) берутся из ЛИС как есть. `doneAt` — дата и время выполнения результата из поля `done_date` (или `doneDate`) элемента
 `values[]` ответа ЛИС; `null`, если ЛИС его не передала. Форматы: RFC 3339, `YYYY-MM-DD HH:MM[:SS]`, `YYYY-MM-DDTHH:MM[:SS]`,
 `dd.MM.yyyy HH:mm[:ss]`; без часового пояса — время в часовом поясе сервиса. Используется для отметки результатов, не подтверждённых контролем (см. «Дашборд»).
-`sampleNo` (колонка `sample_no`, миграция 00023) — номер пробы: первое непустое из полей `sampleNo`, `sampleNumber`, `barcode`,
-`requestNo`, `requestNumber`, `folderNo`, `sample_no` элемента `values[]` (строка или число); `null`, если ЛИС его не передала
-(текущий метод KVAPI номер пробы не отдаёт — поле заполнится после расширения метода). `unit` — единица измерения из `values[].unit`.
+`sampleNo` (колонка `sample_no`, миграция 00023) — номер пробы: первое непустое из полей `sample_barcode` (текущий KVAPI), `sampleNo`,
+`sampleNumber`, `barcode`, `requestNo`, `requestNumber`, `folderNo`, `sample_no` элемента `values[]` (строка или число); `null`, если ЛИС
+его не передала. `unit` — единица измерения из `values[].unit`. `activationDate` (колонка `activation_date`, миграция 00024) — дата
+активации пробы из `values[].activation_date` строкой как есть (KVAPI передаёт без часового пояса, например `2026-12-04T18:55:38.853`).
 
 ### Тревоги
 - `GET /api/monitoring/alerts?configId=&from=&to=&ack=false&severity=critical,warning` — список (до 5000 записей).
@@ -713,8 +737,8 @@ seriesName, prevSeriesId, prevSeriesName}`; `comparison` — по прибору
 | `page`, `page_size` | с 1; `page_size` по умолчанию 100, не более 500 (иначе 400 `bad_page`/`bad_page_size`) |
 
 Ответ: `{items, total, page, pageSize}`; элемент:
-`{doneAt, testCode, name, equipmentId, equipmentName, sampleNo, value, unit, sex, age, reason}` — `sampleNo` и `unit` — `null`/пусто,
-если ЛИС их не передала; `reason` — машинный код (перевод — на фронтенде).
+`{doneAt, testCode, name, equipmentId, equipmentName, sampleNo, activationDate, value, unit, sex, age, reason}` — `sampleNo`,
+`activationDate` и `unit` — `null`/пусто, если ЛИС их не передала (`activationDate` — строка из ЛИС без часового пояса); `reason` — машинный код (перевод — на фронтенде).
 
 ## Реагенты (Этап 14)
 

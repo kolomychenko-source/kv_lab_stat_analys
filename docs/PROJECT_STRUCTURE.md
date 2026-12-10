@@ -254,6 +254,10 @@ backend/
                                            таблицы reagent_udf_fields, reagent_lots, reagent_lot_photos
   migrations/00019_qc_collect_interval.sql настройка qc_collect_interval_min (внутридневная дозагрузка КК, по умолчанию 15 мин)
   migrations/00023_raw_sample_no.sql  monitoring_raw_values.sample_no / unit — номер пробы и ед. изм. результата пациента
+  migrations/00024_raw_activation_date.sql  monitoring_raw_values.activation_date — дата активации пробы (строка из ЛИС)
+  migrations/00025_equipment_catalog.sql   таблица equipment_catalog — локальный справочник анализаторов
+  internal/httpapi/equipment.go      /api/equipment — CRUD справочника анализаторов и синхронизация из ЛИС
+  frontend/src/pages/Equipment.tsx   страница «Анализаторы» (/equipment): таблица, поиск, фильтр активных, модальное окно, синхронизация
   internal/reagents/reagents.go      регистрации вскрытия реагентов, UDF-атрибуты (проверка значений), фото, поиск предыдущего лота
   internal/reagents/stock.go         запрос складской системы о предыдущем лоте (Bearer, таймаут 5 с, ошибка не блокирует)
   internal/reagents/reagents_test.go тесты нормализации, UDF и проверки склада

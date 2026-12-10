@@ -86,6 +86,7 @@ func (s *Server) Router() http.Handler {
 		r.Get("/api/age-ranges", s.listAgeRanges)
 		r.Get("/api/lis/tests", s.searchLisTests)
 		r.Get("/api/lis/equipment", s.listLisEquipment)
+		r.Get("/api/equipment", s.listEquipment)
 
 		r.Get("/api/reports", s.listReports)
 		r.Post("/api/reports", s.createReport)
@@ -120,6 +121,10 @@ func (s *Server) Router() http.Handler {
 			r.Post("/api/age-ranges", s.createAgeRange)
 			r.Put("/api/age-ranges/{id}", s.updateAgeRange)
 			r.Delete("/api/age-ranges/{id}", s.deleteAgeRange)
+			r.Post("/api/equipment", s.createEquipment)
+			r.Post("/api/equipment/sync", s.syncEquipment)
+			r.Put("/api/equipment/{id}", s.updateEquipment)
+			r.Delete("/api/equipment/{id}", s.deleteEquipment)
 
 			r.Delete("/api/reports/{id}", s.deleteReport)
 

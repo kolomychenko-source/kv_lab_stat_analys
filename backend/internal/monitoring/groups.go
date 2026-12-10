@@ -137,12 +137,12 @@ func (s *Store) UpsertRawValues(ctx context.Context, cfgID int, date, sex string
 	if len(values) > 0 {
 		rows := make([][]any, len(values))
 		for i, v := range values {
-			rows[i] = []any{cfgID, date, sex, v.Age, v.AgeRangeID, v.Value, v.RefLow, v.RefHigh, v.NormStatus, v.EquipmentID, v.EquipmentName, v.DoneAt, v.SampleNo, v.Unit}
+			rows[i] = []any{cfgID, date, sex, v.Age, v.AgeRangeID, v.Value, v.RefLow, v.RefHigh, v.NormStatus, v.EquipmentID, v.EquipmentName, v.DoneAt, v.SampleNo, v.Unit, v.ActivationDate}
 		}
 		// Вставка пачками по chunk строк (ограничение числа параметров запроса).
 		b := &strings.Builder{}
-		args := make([]any, 0, len(rows)*14)
-		b.WriteString(`INSERT INTO monitoring_raw_values (config_id, stat_date, sex, age, age_range_id, value, ref_low, ref_high, norm_status, equipment_id, equipment_name, done_at, sample_no, unit) VALUES `)
+		args := make([]any, 0, len(rows)*15)
+		b.WriteString(`INSERT INTO monitoring_raw_values (config_id, stat_date, sex, age, age_range_id, value, ref_low, ref_high, norm_status, equipment_id, equipment_name, done_at, sample_no, unit, activation_date) VALUES `)
 		const chunk = 500
 		flush := func() error {
 			if len(args) == 0 {
@@ -151,13 +151,13 @@ func (s *Store) UpsertRawValues(ctx context.Context, cfgID int, date, sex string
 			q := strings.TrimSuffix(b.String(), ",")
 			_, err := tx.Exec(ctx, q, args...)
 			b.Reset()
-			b.WriteString(`INSERT INTO monitoring_raw_values (config_id, stat_date, sex, age, age_range_id, value, ref_low, ref_high, norm_status, equipment_id, equipment_name, done_at, sample_no, unit) VALUES `)
+			b.WriteString(`INSERT INTO monitoring_raw_values (config_id, stat_date, sex, age, age_range_id, value, ref_low, ref_high, norm_status, equipment_id, equipment_name, done_at, sample_no, unit, activation_date) VALUES `)
 			args = args[:0]
 			return err
 		}
 		for i, r := range rows {
 			n := len(args)
-			fmt.Fprintf(b, "($%d,$%d::date,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d),", n+1, n+2, n+3, n+4, n+5, n+6, n+7, n+8, n+9, n+10, n+11, n+12, n+13, n+14)
+			fmt.Fprintf(b, "($%d,$%d::date,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d),", n+1, n+2, n+3, n+4, n+5, n+6, n+7, n+8, n+9, n+10, n+11, n+12, n+13, n+14, n+15)
 			args = append(args, r...)
 			if (i+1)%chunk == 0 {
 				if err := flush(); err != nil {
@@ -200,7 +200,7 @@ func (s *Store) ListRawValues(ctx context.Context, cfgID int, from, to, sex stri
 		where = append(where, c)
 	}
 	rows, err := s.db.Query(ctx, `SELECT id, config_id, to_char(stat_date,'YYYY-MM-DD'), sex, age, age_range_id, value::float8,
-                ref_low::float8, ref_high::float8, norm_status, equipment_id, equipment_name, done_at, sample_no, unit FROM monitoring_raw_values WHERE `+strings.Join(where, " AND ")+
+                ref_low::float8, ref_high::float8, norm_status, equipment_id, equipment_name, done_at, sample_no, unit, activation_date FROM monitoring_raw_values WHERE `+strings.Join(where, " AND ")+
 		fmt.Sprintf(` ORDER BY stat_date DESC, sex, age, id LIMIT %d`, MaxRawRows), args...)
 	if err != nil {
 		return nil, err
@@ -210,7 +210,7 @@ func (s *Store) ListRawValues(ctx context.Context, cfgID int, from, to, sex stri
 	for rows.Next() {
 		var v RawValue
 		if err := rows.Scan(&v.ID, &v.ConfigID, &v.StatDate, &v.Sex, &v.Age, &v.AgeRangeID, &v.Value,
-			&v.RefLow, &v.RefHigh, &v.NormStatus, &v.EquipmentID, &v.EquipmentName, &v.DoneAt, &v.SampleNo, &v.Unit); err != nil {
+			&v.RefLow, &v.RefHigh, &v.NormStatus, &v.EquipmentID, &v.EquipmentName, &v.DoneAt, &v.SampleNo, &v.Unit, &v.ActivationDate); err != nil {
 			return nil, err
 		}
 		out = append(out, v)

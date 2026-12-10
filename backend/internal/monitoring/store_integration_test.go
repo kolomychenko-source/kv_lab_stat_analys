@@ -355,9 +355,9 @@ func TestRawSampleNoIntegration(t *testing.T) {
 	defer func() { _ = st.DeleteConfig(ctx, id) }()
 	eq := int64(4242)
 	done := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
-	sn, un := "S-001", "ммоль/л"
+	sn, un, ad := "S-001", "ммоль/л", "2026-12-01T09:10:00.123"
 	vals := []RawValue{
-		{Age: 40, Value: 5.1, EquipmentID: &eq, EquipmentName: "IT-EQ", DoneAt: &done, SampleNo: &sn, Unit: &un},
+		{Age: 40, Value: 5.1, EquipmentID: &eq, EquipmentName: "IT-EQ", DoneAt: &done, SampleNo: &sn, Unit: &un, ActivationDate: &ad},
 		{Age: 41, Value: 5.2, EquipmentID: &eq, EquipmentName: "IT-EQ", DoneAt: &done},
 	}
 	if err := st.UpsertRawValues(ctx, id, "2026-12-01", "M", vals); err != nil {
@@ -371,7 +371,7 @@ func TestRawSampleNoIntegration(t *testing.T) {
 	for _, v := range got {
 		if v.SampleNo != nil {
 			withNo++
-			if *v.SampleNo != sn || v.Unit == nil || *v.Unit != un {
+			if *v.SampleNo != sn || v.Unit == nil || *v.Unit != un || v.Activation == nil || *v.Activation != ad {
 				t.Fatalf("номер пробы/единица: %+v", v)
 			}
 		}

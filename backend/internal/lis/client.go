@@ -51,6 +51,10 @@ type Value struct {
 	RequestNumber FlexString `json:"requestNumber,omitempty"`
 	FolderNo      FlexString `json:"folderNo,omitempty"`
 	SampleNoSnake FlexString `json:"sample_no,omitempty"`
+	// SampleBarcode — штрихкод пробы (текущий KVAPI: sample_barcode).
+	SampleBarcode FlexString `json:"sample_barcode,omitempty"`
+	// ActivationDate — дата и время активации пробы (activation_date), как пришли из ЛИС (без часового пояса).
+	ActivationDate *string `json:"activation_date,omitempty"`
 }
 
 // FlexString — строковое поле JSON, принимающее также число (номер пробы может прийти числом); null — "".
@@ -79,15 +83,23 @@ func (f *FlexString) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// Sample — номер пробы из первого непустого поля (sampleNo, sampleNumber, barcode, requestNo, requestNumber,
+// Sample — номер пробы из первого непустого поля (sample_barcode, sampleNo, sampleNumber, barcode, requestNo, requestNumber,
 // folderNo, sample_no); "" — ЛИС номер не передала.
 func (v Value) Sample() string {
-	for _, s := range []FlexString{v.SampleNo, v.SampleNumber, v.Barcode, v.RequestNo, v.RequestNumber, v.FolderNo, v.SampleNoSnake} {
+	for _, s := range []FlexString{v.SampleBarcode, v.SampleNo, v.SampleNumber, v.Barcode, v.RequestNo, v.RequestNumber, v.FolderNo, v.SampleNoSnake} {
 		if t := strings.TrimSpace(string(s)); t != "" {
 			return t
 		}
 	}
 	return ""
+}
+
+// Activation — дата активации пробы как пришла из ЛИС ("" — не передана).
+func (v Value) Activation() string {
+	if v.ActivationDate == nil {
+		return ""
+	}
+	return strings.TrimSpace(*v.ActivationDate)
 }
 
 // Done — дата и время выполнения результата как пришли из ЛИС ("" — не переданы).
