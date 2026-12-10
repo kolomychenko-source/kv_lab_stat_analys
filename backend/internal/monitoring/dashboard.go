@@ -192,6 +192,41 @@ type DoneValue struct {
 	Value       float64
 	Sex         string
 	Age         int
+	SampleNo    *string
+	Unit        *string
+}
+
+// UnconfirmedItem — один результат пациента, не подтверждённый контролем (GET /api/dashboard/unconfirmed).
+type UnconfirmedItem struct {
+	DoneAt        time.Time `json:"doneAt"`
+	TestCode      string    `json:"testCode"`
+	Name          string    `json:"name"`
+	EquipmentID   int64     `json:"equipmentId"`
+	EquipmentName string    `json:"equipmentName"`
+	SampleNo      *string   `json:"sampleNo"` // nil — ЛИС не передала номер пробы
+	Value         float64   `json:"value"`
+	Unit          string    `json:"unit,omitempty"`
+	Sex           string    `json:"sex"`
+	Age           int       `json:"age"`
+	Reason        string    `json:"reason"` // no_qc_gap | qc_rejected | lot_no_qc
+}
+
+// UnconfirmedFilter — фильтры и страница детального списка неподтверждённых результатов.
+type UnconfirmedFilter struct {
+	TestCode    string // код теста мониторинга (без учёта регистра); пусто — все
+	ConfigID    int    // конфигурация мониторинга (её код теста); 0 — не задано
+	EquipmentID int64  // 0 — все приборы
+	Reason      string // "" — все причины
+	Page        int    // с 1
+	PageSize    int
+}
+
+// UnconfirmedPage — страница детального списка.
+type UnconfirmedPage struct {
+	Items    []UnconfirmedItem `json:"items"`
+	Total    int               `json:"total"`
+	Page     int               `json:"page"`
+	PageSize int               `json:"pageSize"`
 }
 
 // DashboardParams — параметры построения дашборда.
@@ -201,6 +236,8 @@ type DashboardParams struct {
 	MaxGap     time.Duration // qc_max_gap_hours
 	Rules      []WestgardRule
 	LotChanges []LotChange // смены лотов за QCStateLookbackDays (по возрастанию времени)
+	// CollectItems — собрать построчный список неподтверждённых результатов (Dashboard.items).
+	CollectItems bool
 }
 
 // DashCell — ячейка светофора тест × прибор.
@@ -277,6 +314,9 @@ type Dashboard struct {
 	Rejects     []DashReject       `json:"rejects"`
 	LotChanges  []LotChange        `json:"lotChanges"`
 	Unconfirmed UnconfirmedSummary `json:"unconfirmed"`
+
+	items    []UnconfirmedItem // построчно (только при CollectItems)
+	cfgCodes map[int]string    // конфигурация → код теста мониторинга
 }
 
 // DashEquipment — столбец светофора.
@@ -332,6 +372,7 @@ func (s *Service) Dashboard(ctx context.Context, p DashboardParams) (*Dashboard,
 	tests := []*testInfo{}
 	byCode := map[string]*testInfo{}
 	cfgTest := map[int]*testInfo{}
+	d.cfgCodes = map[int]string{}
 	for _, c := range cfgs {
 		code := strings.TrimSpace(c.TestCode)
 		if code == "" {
@@ -351,6 +392,7 @@ func (s *Service) Dashboard(ctx context.Context, p DashboardParams) (*Dashboard,
 		}
 		ti.cfgIDs = append(ti.cfgIDs, c.ID)
 		cfgTest[c.ID] = ti
+		d.cfgCodes[c.ID] = ti.code
 	}
 	sort.Slice(tests, func(i, j int) bool {
 		return strings.ToLower(firstNonEmpty(tests[i].name, tests[i].code)) < strings.ToLower(firstNonEmpty(tests[j].name, tests[j].code))
@@ -472,6 +514,14 @@ func (s *Service) Dashboard(ctx context.Context, p DashboardParams) (*Dashboard,
 				}
 				ur.Unconfirmed++
 				d.Unconfirmed.ByReason[reason]++
+				if p.CollectItems {
+					it := UnconfirmedItem{DoneAt: v.DoneAt.UTC(), TestCode: ti.code, Name: ti.name, EquipmentID: eq.ID,
+						EquipmentName: eq.Name, SampleNo: v.SampleNo, Value: v.Value, Sex: v.Sex, Age: v.Age, Reason: reason}
+					if v.Unit != nil {
+						it.Unit = *v.Unit
+					}
+					d.items = append(d.items, it)
+				}
 				switch reason {
 				case ReasonNoQCGap:
 					ur.NoQCGap++
@@ -546,6 +596,74 @@ func (s *Service) Dashboard(ctx context.Context, p DashboardParams) (*Dashboard,
 	return d, nil
 }
 
+// MaxUnconfirmedPageSize — предел размера страницы детального списка.
+const MaxUnconfirmedPageSize = 500
+
+// Unconfirmed — построчный список неподтверждённых результатов за период (та же логика причин, что в сводке
+// дашборда — ResultReason), с фильтрами; сортировка по времени выполнения по убыванию, постранично.
+func (s *Service) Unconfirmed(ctx context.Context, p DashboardParams, f UnconfirmedFilter) (*UnconfirmedPage, error) {
+	p.CollectItems = true
+	d, err := s.Dashboard(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return FilterUnconfirmed(d.items, d.cfgCodes, f), nil
+}
+
+// FilterUnconfirmed фильтрует, сортирует (по убыванию времени выполнения) и разбивает на страницы.
+func FilterUnconfirmed(items []UnconfirmedItem, cfgCodes map[int]string, f UnconfirmedFilter) *UnconfirmedPage {
+	if f.Page < 1 {
+		f.Page = 1
+	}
+	if f.PageSize <= 0 {
+		f.PageSize = 100
+	}
+	if f.PageSize > MaxUnconfirmedPageSize {
+		f.PageSize = MaxUnconfirmedPageSize
+	}
+	code := strings.TrimSpace(f.TestCode)
+	cfgCode, cfgOK := "", true
+	if f.ConfigID > 0 {
+		cfgCode, cfgOK = cfgCodes[f.ConfigID]
+	}
+	out := []UnconfirmedItem{}
+	if cfgOK {
+		for _, it := range items {
+			if code != "" && !strings.EqualFold(it.TestCode, code) {
+				continue
+			}
+			if f.ConfigID > 0 && !strings.EqualFold(it.TestCode, cfgCode) {
+				continue
+			}
+			if f.EquipmentID != 0 && it.EquipmentID != f.EquipmentID {
+				continue
+			}
+			if f.Reason != "" && it.Reason != f.Reason {
+				continue
+			}
+			out = append(out, it)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if !out[i].DoneAt.Equal(out[j].DoneAt) {
+			return out[i].DoneAt.After(out[j].DoneAt)
+		}
+		if out[i].TestCode != out[j].TestCode {
+			return out[i].TestCode < out[j].TestCode
+		}
+		return out[i].EquipmentID < out[j].EquipmentID
+	})
+	pg := &UnconfirmedPage{Total: len(out), Page: f.Page, PageSize: f.PageSize, Items: []UnconfirmedItem{}}
+	if from := (f.Page - 1) * f.PageSize; from < len(out) {
+		to := from + f.PageSize
+		if to > len(out) {
+			to = len(out)
+		}
+		pg.Items = out[from:to]
+	}
+	return pg
+}
+
 func firstNonEmpty(a ...string) string {
 	for _, s := range a {
 		if strings.TrimSpace(s) != "" {
@@ -560,7 +678,7 @@ func (s *Store) ListDoneValues(ctx context.Context, cfgIDs []int, from, to time.
 	if len(cfgIDs) == 0 {
 		return []DoneValue{}, 0, nil
 	}
-	rows, err := s.db.Query(ctx, `SELECT config_id, equipment_id, equipment_name, done_at, value::float8, sex, age
+	rows, err := s.db.Query(ctx, `SELECT config_id, equipment_id, equipment_name, done_at, value::float8, sex, age, sample_no, unit
 		FROM monitoring_raw_values WHERE config_id = ANY($1) AND equipment_id IS NOT NULL AND done_at >= $2 AND done_at <= $3 ORDER BY done_at LIMIT 500000`,
 		cfgIDs, from, to)
 	if err != nil {
@@ -569,7 +687,7 @@ func (s *Store) ListDoneValues(ctx context.Context, cfgIDs []int, from, to time.
 	out := []DoneValue{}
 	for rows.Next() {
 		var v DoneValue
-		if err := rows.Scan(&v.ConfigID, &v.EquipmentID, &v.EqName, &v.DoneAt, &v.Value, &v.Sex, &v.Age); err != nil {
+		if err := rows.Scan(&v.ConfigID, &v.EquipmentID, &v.EqName, &v.DoneAt, &v.Value, &v.Sex, &v.Age, &v.SampleNo, &v.Unit); err != nil {
 			rows.Close()
 			return nil, 0, err
 		}

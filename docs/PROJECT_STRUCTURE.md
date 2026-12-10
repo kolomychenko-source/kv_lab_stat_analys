@@ -253,6 +253,7 @@ backend/
   migrations/00018_reagents_dashboard.sql  qc_aliases, monitoring_raw_values.done_at, настройки qc_max_gap_hours / reagent_*,
                                            таблицы reagent_udf_fields, reagent_lots, reagent_lot_photos
   migrations/00019_qc_collect_interval.sql настройка qc_collect_interval_min (внутридневная дозагрузка КК, по умолчанию 15 мин)
+  migrations/00023_raw_sample_no.sql  monitoring_raw_values.sample_no / unit — номер пробы и ед. изм. результата пациента
   internal/reagents/reagents.go      регистрации вскрытия реагентов, UDF-атрибуты (проверка значений), фото, поиск предыдущего лота
   internal/reagents/stock.go         запрос складской системы о предыдущем лоте (Bearer, таймаут 5 с, ошибка не блокирует)
   internal/reagents/reagents_test.go тесты нормализации, UDF и проверки склада
@@ -264,7 +265,8 @@ backend/
   internal/lis/client.go             поле done_date / doneDate в values[]
   internal/monitoring/collector.go   разбор done_date (форматы, часовой пояс сервиса) → done_at
 frontend/src/
-  pages/Dashboard.tsx                стартовая страница: светофор с переходом в /qc, неподтверждённые результаты, отбраковки, смены лотов, тревоги
+  pages/Dashboard.tsx                стартовая страница на вкладках (?tab=): «Обзор» (KPI, отбраковки, смены лотов, тревоги), «Анализаторы»
+                                     (светофор с фильтром по цвету), «Результаты без подтверждения» (сводка + построчный список)
   pages/Reagents.tsx                 раздел «Реагенты»: список, регистрация с предпроверкой и складом, фото, справочник UDF
   pages/MonitoringConfig.tsx         поле «Алиасы контроля качества»
   pages/admin/Settings.tsx           секции «Состояние контроля» и «Реагенты и склад» (проверка соединения)

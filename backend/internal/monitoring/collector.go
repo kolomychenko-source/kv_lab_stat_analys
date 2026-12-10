@@ -29,6 +29,8 @@ type obs struct {
 	equipID    *int64 // прибор (nil — не удалось определить id)
 	equipName  string
 	doneAt     *time.Time // дата и время выполнения (done_date), nil — не передано
+	sampleNo   *string    // номер пробы (если ЛИС передала)
+	unit       *string    // единица измерения (если ЛИС передала)
 }
 
 // recentEquipDays — сколько суток прибор считается «работающим»: если у него были точки за этот срок,
@@ -119,6 +121,12 @@ func (s *Service) fetchSex(ctx context.Context, cfg Config, from, to time.Time, 
 		}
 		o.equipName = v.EquipmentName()
 		o.doneAt = ParseDoneAt(v.Done(), s.loc)
+		if sn := v.Sample(); sn != "" {
+			o.sampleNo = &sn
+		}
+		if un := strings.TrimSpace(v.Unit); un != "" {
+			o.unit = &un
+		}
 		if cfg.EquipmentID != nil {
 			// ЛИС уже отфильтровала по прибору конфигурации
 			id := *cfg.EquipmentID
@@ -329,7 +337,7 @@ func groupValues(cfg Config, ranges []AgeRange, vals []obs) (all []float64, byRa
 		}
 		all = append(all, v.value)
 		raw = append(raw, RawValue{ConfigID: cfg.ID, StatDate: v.date, Sex: v.sex, Age: v.age, AgeRangeID: first,
-			EquipmentID: v.equipID, EquipmentName: v.equipName, DoneAt: v.doneAt,
+			EquipmentID: v.equipID, EquipmentName: v.equipName, DoneAt: v.doneAt, SampleNo: v.sampleNo, Unit: v.unit,
 			Value: v.value, RefLow: v.refLow, RefHigh: v.refHigh, NormStatus: v.normStatus})
 	}
 	return all, byRange, raw

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -134,6 +135,9 @@ func TestDoneDateAndStock(t *testing.T) {
 		d, err := time.Parse("2006-01-02T15:04:05", v.DoneDate)
 		if err != nil || d.Format("2006-01-02") != "2026-11-16" || d.Hour() < 7 || d.Hour() > 23 {
 			t.Fatalf("done_date %q: %v", v.DoneDate, err)
+		}
+		if !strings.HasPrefix(v.SampleNo, "261116-10-D-") {
+			t.Fatalf("sampleNo %q", v.SampleNo)
 		}
 	}
 	var s struct {

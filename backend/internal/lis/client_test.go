@@ -2,6 +2,7 @@ package lis
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -94,5 +95,23 @@ func TestParseKVAPIResponseWithObjectFilterParams(t *testing.T) {
 	// строковый вариант (старый формат/mock) по-прежнему разбирается
 	if _, err := Parse([]byte(`{"filterParams":"TestCode=10-D","count":0,"values":[]}`)); err != nil {
 		t.Fatalf("string filterParams: %v", err)
+	}
+}
+
+func TestValueSampleNo(t *testing.T) {
+	body := `{"count":4,"values":[
+		{"age":40,"sex":1,"requestDate":"2026-11-16","value":5.1,"sampleNo":"S-001"},
+		{"age":41,"sex":2,"requestDate":"2026-11-16","value":5.2,"barcode":123456789},
+		{"age":42,"sex":1,"requestDate":"2026-11-16","value":5.3,"sample_no":" 77 ","folderNo":null},
+		{"age":43,"sex":2,"requestDate":"2026-11-16","value":5.4}]}`
+	var r Response
+	if err := json.Unmarshal([]byte(body), &r); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"S-001", "123456789", "77", ""}
+	for i, w := range want {
+		if got := r.Values[i].Sample(); got != w {
+			t.Fatalf("значение %d: номер пробы %q, ожидался %q", i, got, w)
+		}
 	}
 }

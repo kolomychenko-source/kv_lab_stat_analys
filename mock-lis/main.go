@@ -12,6 +12,7 @@ package main
 
 import (
         "encoding/json"
+        "fmt"
         "hash/fnv"
         "log"
         "math"
@@ -61,6 +62,9 @@ type value struct {
         NormStatus  string   `json:"normStatus"`
         Equipment   string   `json:"equipment"` // как в KVAPI: название анализатора (прибора)
         DoneDate    string   `json:"done_date"` // дата и время выполнения результата
+        // SampleNo — номер пробы. Реальный KVAPI его пока не передаёт; в mock — для локальной проверки
+        // колонки «Номер пробы» (бэкенд принимает также sampleNumber/barcode/requestNo/requestNumber/folderNo/sample_no).
+        SampleNo string `json:"sampleNo,omitempty"`
 }
 
 // equipmentStats — элемент byEquipment (агрегаты по анализатору), как в KVAPI.
@@ -238,7 +242,8 @@ func dayValues(t *testDef, day time.Time) []value {
                 done := day.Add(7*time.Hour + time.Duration(i*16*3600/max(n, 1))*time.Second)
                 out = append(out, value{Age: age, Sex: sex, RequestDate: day.Format("2006-01-02"), Value: v, ValueRaw: raw,
                         Unit: t.Unit, NormLow: &lo, NormHigh: &hi, NormStatus: status, Equipment: eq.Name,
-                        DoneDate: done.Format("2006-01-02T15:04:05")})
+                        DoneDate: done.Format("2006-01-02T15:04:05"),
+                        SampleNo: fmt.Sprintf("%s-%s-%04d", day.Format("060102"), t.Code, i+1)})
         }
         return out
 }

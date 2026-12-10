@@ -124,3 +124,34 @@ func TestNormalizeQCAliases(t *testing.T) {
 		t.Fatal("ожидалась ошибка too_many_aliases")
 	}
 }
+
+func TestFilterUnconfirmed(t *testing.T) {
+	base := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	items := []UnconfirmedItem{
+		{DoneAt: base, TestCode: "GLU", EquipmentID: 1, Reason: ReasonNoQCGap},
+		{DoneAt: base.Add(time.Hour), TestCode: "GLU", EquipmentID: 2, Reason: ReasonQCRejected},
+		{DoneAt: base.Add(2 * time.Hour), TestCode: "ALT", EquipmentID: 1, Reason: ReasonLotNoQC},
+		{DoneAt: base.Add(3 * time.Hour), TestCode: "glu", EquipmentID: 1, Reason: ReasonNoQCGap},
+	}
+	codes := map[int]string{7: "GLU"}
+	pg := FilterUnconfirmed(items, codes, UnconfirmedFilter{})
+	if pg.Total != 4 || !pg.Items[0].DoneAt.Equal(base.Add(3*time.Hour)) {
+		t.Fatalf("сортировка по убыванию: %+v", pg)
+	}
+	if pg := FilterUnconfirmed(items, codes, UnconfirmedFilter{TestCode: "glu", EquipmentID: 1}); pg.Total != 2 {
+		t.Fatalf("тест+прибор: %d", pg.Total)
+	}
+	if pg := FilterUnconfirmed(items, codes, UnconfirmedFilter{ConfigID: 7, Reason: ReasonQCRejected}); pg.Total != 1 || pg.Items[0].EquipmentID != 2 {
+		t.Fatalf("конфигурация+причина: %+v", pg)
+	}
+	if pg := FilterUnconfirmed(items, codes, UnconfirmedFilter{ConfigID: 99}); pg.Total != 0 {
+		t.Fatalf("неизвестная конфигурация: %d", pg.Total)
+	}
+	pg = FilterUnconfirmed(items, codes, UnconfirmedFilter{Page: 2, PageSize: 3})
+	if pg.Total != 4 || len(pg.Items) != 1 || pg.Items[0].TestCode != "GLU" || pg.Items[0].EquipmentID != 1 {
+		t.Fatalf("страница 2: %+v", pg)
+	}
+	if pg := FilterUnconfirmed(items, codes, UnconfirmedFilter{Page: 5, PageSize: 3}); len(pg.Items) != 0 || pg.Total != 4 {
+		t.Fatalf("за пределами: %+v", pg)
+	}
+}

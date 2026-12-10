@@ -327,3 +327,60 @@ func TestGroupTreeIntegration(t *testing.T) {
 		t.Fatalf("дубль id: ждали bad_group_order, получили %v", err)
 	}
 }
+
+// TestRawSampleNoIntegration — номер пробы и единица сохраняются в monitoring_raw_values и читаются для дашборда.
+func TestRawSampleNoIntegration(t *testing.T) {
+	url := os.Getenv("MONITORING_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("MONITORING_TEST_DATABASE_URL не задан")
+	}
+	ctx := context.Background()
+	if err := db.Migrate(url); err != nil {
+		t.Fatalf("миграции: %v", err)
+	}
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	st := New(pool, nil, time.UTC).Store()
+	in := ConfigInput{TestCode: "IT-SAMPLE", Sex: "M"}
+	if err := in.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	id, err := st.CreateConfig(ctx, in, nil)
+	if err != nil {
+		t.Fatalf("CreateConfig: %v", err)
+	}
+	defer func() { _ = st.DeleteConfig(ctx, id) }()
+	eq := int64(4242)
+	done := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+	sn, un := "S-001", "ммоль/л"
+	vals := []RawValue{
+		{Age: 40, Value: 5.1, EquipmentID: &eq, EquipmentName: "IT-EQ", DoneAt: &done, SampleNo: &sn, Unit: &un},
+		{Age: 41, Value: 5.2, EquipmentID: &eq, EquipmentName: "IT-EQ", DoneAt: &done},
+	}
+	if err := st.UpsertRawValues(ctx, id, "2026-12-01", "M", vals); err != nil {
+		t.Fatalf("UpsertRawValues: %v", err)
+	}
+	got, _, err := st.ListDoneValues(ctx, []int{id}, done.Add(-time.Hour), done.Add(time.Hour), "2026-12-01")
+	if err != nil || len(got) != 2 {
+		t.Fatalf("ListDoneValues: len=%d err=%v", len(got), err)
+	}
+	withNo := 0
+	for _, v := range got {
+		if v.SampleNo != nil {
+			withNo++
+			if *v.SampleNo != sn || v.Unit == nil || *v.Unit != un {
+				t.Fatalf("номер пробы/единица: %+v", v)
+			}
+		}
+	}
+	if withNo != 1 {
+		t.Fatalf("ожидалось одно значение с номером пробы, получено %d", withNo)
+	}
+	raw, err := st.ListRawValues(ctx, id, "2026-12-01", "2026-12-01", "", nil, nil)
+	if err != nil || len(raw) != 2 {
+		t.Fatalf("ListRawValues: len=%d err=%v", len(raw), err)
+	}
+}

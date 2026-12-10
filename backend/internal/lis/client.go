@@ -43,6 +43,51 @@ type Value struct {
 	// DoneDate — дата и время выполнения результата (done_date; принимается и doneDate).
 	DoneDate      string `json:"done_date,omitempty"`
 	DoneDateCamel string `json:"doneDate,omitempty"`
+	// Номер пробы: текущий KVAPI его не передаёт; поддерживаются возможные имена поля (строка или число).
+	SampleNo      FlexString `json:"sampleNo,omitempty"`
+	SampleNumber  FlexString `json:"sampleNumber,omitempty"`
+	Barcode       FlexString `json:"barcode,omitempty"`
+	RequestNo     FlexString `json:"requestNo,omitempty"`
+	RequestNumber FlexString `json:"requestNumber,omitempty"`
+	FolderNo      FlexString `json:"folderNo,omitempty"`
+	SampleNoSnake FlexString `json:"sample_no,omitempty"`
+}
+
+// FlexString — строковое поле JSON, принимающее также число (номер пробы может прийти числом); null — "".
+type FlexString string
+
+// UnmarshalJSON принимает строку, число или null.
+func (f *FlexString) UnmarshalJSON(b []byte) error {
+	s := strings.TrimSpace(string(b))
+	if s == "" || s == "null" {
+		*f = ""
+		return nil
+	}
+	if s[0] == '"' {
+		var v string
+		if err := json.Unmarshal(b, &v); err != nil {
+			return err
+		}
+		*f = FlexString(strings.TrimSpace(v))
+		return nil
+	}
+	var n json.Number
+	if err := json.Unmarshal(b, &n); err != nil {
+		return err
+	}
+	*f = FlexString(n.String())
+	return nil
+}
+
+// Sample — номер пробы из первого непустого поля (sampleNo, sampleNumber, barcode, requestNo, requestNumber,
+// folderNo, sample_no); "" — ЛИС номер не передала.
+func (v Value) Sample() string {
+	for _, s := range []FlexString{v.SampleNo, v.SampleNumber, v.Barcode, v.RequestNo, v.RequestNumber, v.FolderNo, v.SampleNoSnake} {
+		if t := strings.TrimSpace(string(s)); t != "" {
+			return t
+		}
+	}
+	return ""
 }
 
 // Done — дата и время выполнения результата как пришли из ЛИС ("" — не переданы).

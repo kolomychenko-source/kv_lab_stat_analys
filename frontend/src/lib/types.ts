@@ -497,6 +497,13 @@ export interface Dashboard {
   rejects: DashReject[]; lotChanges: DashLotChange[];
   unconfirmed: { results: number; unconfirmed: number; noDoneAt: number; byReason: Record<string, number>; rows: UnconfirmedRow[] };
 }
+export type UnconfirmedReason = 'no_qc_gap' | 'qc_rejected' | 'lot_no_qc';
+/** Строка GET /api/dashboard/unconfirmed — результат пациента без подтверждения контролем. */
+export interface UnconfirmedItem {
+  doneAt: string; testCode: string; name: string; equipmentId: number; equipmentName: string;
+  sampleNo: string | null; value: number; unit?: string; sex: string; age: number; reason: UnconfirmedReason;
+}
+export interface UnconfirmedPage { items: UnconfirmedItem[]; total: number; page: number; pageSize: number }
 export interface DashboardResponse { dashboard: Dashboard; alerts: { counts: { critical: number; warning: number }; items: MonitoringAlert[] } }
 
 // ---------- Реагенты (Этап 14) ----------

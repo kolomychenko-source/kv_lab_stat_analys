@@ -4,10 +4,11 @@ import type { CheckResult } from '../lib/types';
 import { errText } from '../lib/api';
 import { CheckCircle, ChevronLeft, ChevronRight, HelpCircle, Info } from 'lucide-react';
 
-export function Kpi({ label, value, unit, tone, help }: { label: string; value: ReactNode; unit?: string; tone?: 'ok' | 'bad' | 'warn' | 'med'; /** Пояснение (всплывающая подсказка у иконки). */ help?: string }) {
+export function Kpi({ label, value, unit, tone, help, onClick, title }: { label: string; value: ReactNode; unit?: string; tone?: 'ok' | 'bad' | 'warn' | 'med'; /** Пояснение (всплывающая подсказка у иконки). */ help?: string;
+  /** Клик по карточке (переход к данным); карточка становится доступной с клавиатуры. */ onClick?: () => void; title?: string }) {
   const color = tone === 'ok' ? 'text-ok' : tone === 'bad' ? 'text-bad' : tone === 'warn' ? 'text-warning' : tone === 'med' ? 'text-med' : '';
   return (
-    <div className="card p-4 min-w-0">
+    <div className={`card p-4 min-w-0 ${onClick ? 'kpi-click' : ''}`} title={title} {...clickProps(onClick)}>
       <div className="label flex items-center gap-1">
         <span className="truncate">{label}</span>
         {help && <span title={help} aria-label={help} className="print-hide inline-flex shrink-0 cursor-help text-muted hover:text-ink"><Info className="w-[14px] h-[14px]" /></span>}
@@ -16,6 +17,17 @@ export function Kpi({ label, value, unit, tone, help }: { label: string; value: 
       {unit && <div className="text-[0.8571rem] text-muted">{unit}</div>}
     </div>
   );
+}
+
+/** Свойства кликабельного блока-«кнопки» (div с role=button: внутри могут быть свои кнопки). */
+export function clickProps(onClick?: () => void) {
+  if (!onClick) return {};
+  return {
+    role: 'button' as const, tabIndex: 0, onClick,
+    onKeyDown: (e: { key: string; preventDefault: () => void; target: EventTarget; currentTarget: EventTarget }) => {
+      if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onClick(); }
+    },
+  };
 }
 
 /** HelpBlock — раскрывающееся пояснение «Как читать…» (текст по i18n-ключу или списком пунктов). */

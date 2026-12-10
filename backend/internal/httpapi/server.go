@@ -107,6 +107,7 @@ func (s *Server) Router() http.Handler {
 		r.Mount("/api/qc", s.qcRouter())
 		r.Mount("/api/reagents", s.reagentsRouter())
 		r.Get("/api/dashboard", s.dashboard)
+		r.Get("/api/dashboard/unconfirmed", s.dashboardUnconfirmed)
 
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireAdmin)

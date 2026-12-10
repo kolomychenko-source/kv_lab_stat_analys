@@ -517,10 +517,13 @@ Patient-Based Real-Time Quality Control: ежедневный расчёт оп�
 - `sex` — `M|F` (пусто/`both` — оба); `ageRangeId` — число или не указан/`all`/`0` — все;
 - не более 50 000 строк, новые даты сверху.
 
-Элемент: `{id, configId, statDate, sex, age, ageRangeId, equipmentId, equipmentName, value, refLow, refHigh, normStatus, doneAt}` — референс и `normStatus`
+Элемент: `{id, configId, statDate, sex, age, ageRangeId, equipmentId, equipmentName, value, refLow, refHigh, normStatus, doneAt, sampleNo, unit}` — референс и `normStatus`
 (`normal|high|low`) берутся из ЛИС как есть. `doneAt` — дата и время выполнения результата из поля `done_date` (или `doneDate`) элемента
 `values[]` ответа ЛИС; `null`, если ЛИС его не передала. Форматы: RFC 3339, `YYYY-MM-DD HH:MM[:SS]`, `YYYY-MM-DDTHH:MM[:SS]`,
 `dd.MM.yyyy HH:mm[:ss]`; без часового пояса — время в часовом поясе сервиса. Используется для отметки результатов, не подтверждённых контролем (см. «Дашборд»).
+`sampleNo` (колонка `sample_no`, миграция 00023) — номер пробы: первое непустое из полей `sampleNo`, `sampleNumber`, `barcode`,
+`requestNo`, `requestNumber`, `folderNo`, `sample_no` элемента `values[]` (строка или число); `null`, если ЛИС его не передала
+(текущий метод KVAPI номер пробы не отдаёт — поле заполнится после расширения метода). `unit` — единица измерения из `values[].unit`.
 
 ### Тревоги
 - `GET /api/monitoring/alerts?configId=&from=&to=&ack=false&severity=critical,warning` — список (до 5000 записей).
@@ -696,6 +699,22 @@ seriesName, prevSeriesId, prevSeriesName}`; `comparison` — по прибору
   `no_qc_gap` — с последней постановки прошло больше `qc_max_gap_hours` (или контроля не было вовсе). Результаты без `doneAt`
   не оцениваются и считаются в `noDoneAt`.
 - `alerts` — непросмотренные тревоги PBRTQC за период: `{counts:{critical,warning,info}, items}` (элементы как в `/api/monitoring/alerts`).
+
+### GET /api/dashboard/unconfirmed?days=7&test=10-D&eq=67097919&reason=qc_rejected&page=1&page_size=100
+Построчный список результатов пациентов, не подтверждённых контролем, — те же правила и причины, что в `dashboard.unconfirmed`
+(общая функция оценки). Права — все пользователи. Сортировка — по `doneAt` по убыванию, постранично.
+
+| Параметр | Описание |
+|---|---|
+| `days` | `1|7|14|30`, по умолчанию 7 (иначе 400 `bad_days`) |
+| `test` / `config` | код теста конфигурации мониторинга / ID конфигурации (иначе 400 `bad_config`) |
+| `eq` | ID прибора ЛИС (иначе 400 `bad_eq`) |
+| `reason` | `no_qc_gap|qc_rejected|lot_no_qc` (иначе 400 `bad_reason`) |
+| `page`, `page_size` | с 1; `page_size` по умолчанию 100, не более 500 (иначе 400 `bad_page`/`bad_page_size`) |
+
+Ответ: `{items, total, page, pageSize}`; элемент:
+`{doneAt, testCode, name, equipmentId, equipmentName, sampleNo, value, unit, sex, age, reason}` — `sampleNo` и `unit` — `null`/пусто,
+если ЛИС их не передала; `reason` — машинный код (перевод — на фронтенде).
 
 ## Реагенты (Этап 14)
 

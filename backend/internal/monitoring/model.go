@@ -200,6 +200,9 @@ type RawValue struct {
 	NormStatus    *string  `json:"normStatus"`
 	// DoneAt — дата и время выполнения результата (done_date из ЛИС), nil — не передано.
 	DoneAt *time.Time `json:"doneAt"`
+	// SampleNo — номер пробы (nil — ЛИС не передала); Unit — единица измерения.
+	SampleNo *string `json:"sampleNo"`
+	Unit     *string `json:"unit"`
 }
 
 // SeriesKey — ключ серии: пол (M/F) × возрастная группа (nil — все выбранные) × прибор (nil — сводно).
